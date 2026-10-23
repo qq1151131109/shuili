@@ -83,6 +83,8 @@
 | `threejs-learning` | threejs 园区示例(377★) | threejs+vue3 数字孪生园区展示(教程向,2024 停更) | MIT | 1330060 (2024-06-17) |
 | `hydroMap` | 千桐智水·水利一张图 | 行业最对口:水系分区/对象检索/监测告警/水情等专题(GIS 一张图非三维;开源版仅前端;demo: hydro-map-demo.qiantong.tech,hydromap/hydromap123) | Apache-2.0 | f7e6cbe (2026-10-20) |
 
+**首个落地产物**:基于 TvT.js 的水库数字孪生 Lite 插件已完成并实测(程序化地形/坝体/水面/站点,约 59 FPS),成品在 `demos/reservoir-twin/`。
+
 **实测结论(2026-10-23,macOS 无独显,Chromium WebGL)**:
 - TvT.js:`yarn install` 后 `npx cross-env FES_ENV=predev fes dev --port 8100` 起样例中心,341 个示例可点开,WebGL 实测 ~120fps,带 FPS/内存 HUD 与代码面板。样例源码都在 `src/plugins/<插件>/pages/*.vue`,单文件可拷。
 - Meteor3DEditor:`pnpm install` 后 `pnpm --filter @meteor3d/scene-editor dev --port 8101`(vite 只绑 localhost),场景编辑器完整可用。

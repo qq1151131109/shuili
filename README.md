@@ -2,13 +2,14 @@
 
 水利方向的开源技术调研、水尺识别 Demo、Web 三维演示和 Unreal Engine 视觉验证工程。
 
-> 当前处于原型验证阶段。UE 新场景尚未通过视觉质量与性能验收；监测与推演数据为模拟值，不代表真实测量或经过校准的工程计算。
+> 当前处于原型验证阶段。UE 新场景尚未通过视觉质量与性能验收；浏览器版水库演示与监测推演数据均为模拟值，不代表真实测量或经过校准的工程计算。
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
 | 根目录 | 水尺全自动识别 Demo（OCR 刻度识别 + 水线检测，FastAPI 服务），见下方[水尺识别](#水尺全自动识别-demo)章节 |
+| `demos/reservoir-twin/` | **水库数字孪生 Lite**：TvT.js（Three.js/Vue3）插件，程序化水库场景 + 监测站点 + 情景推演，见[下方章节](#水库数字孪生-lite浏览器三维) |
 | `demo/` | Three.js + Spark 的独立网页演示，包含本地运行所需的库与示例场景 |
 | `reference/README.md` | 开源参考项目清单、来源与许可注意事项；各仓库副本不纳入版本库 |
 | `ue-project/ReservoirDemo/` | UE 5.8 C++ 项目描述、配置和相机交互源码 |
@@ -38,6 +39,20 @@ python3 visual-pilot/scripts/fetch_evaluation_assets.py
 ```
 
 来源、许可和逐文件校验信息见 `visual-pilot/manifest.json`。树木、外部模型等额外下载资产不随本次提交上传。
+
+## 水库数字孪生 Lite（浏览器三维）
+
+面向县域水库的浏览器三维演示，基于 [TvT.js](https://github.com/hawk86104/three-vue-tres)（Apache-2.0）做成插件，不依赖 UE、不依赖独显、不依赖外部模型或贴图。
+
+- 程序化河谷地形与库区水面（按地形裁剪出真实湖岸线）、重力坝 + 4 孔溢洪道、坝顶道路/防浪墙/水位尺、控制楼、泄槽与消力池
+- 6 个监测站点（库水位/雨量/闸门开度/坝体渗压/坝顶位移/出库流量），点击飞行 + 详情卡 + 近 30 次过程线
+- 情景推演：库水位、闸门开度、入库流量三组滑杆；超汛限黄色预警、超 187.2 m 红色预警、溢流水幕与消力池水花联动
+- 领导模式自动巡航、复位视角、1 s 数据心跳
+- 本机实测（macOS 无独显，1280×720）约 59 FPS
+
+运行方式：把 `demos/reservoir-twin/` 拷入 TvT.js 的 `src/plugins/reservoir/`，预览图拷到 `public/plugins/reservoir/preview/`，然后 `npx cross-env FES_ENV=predev fes dev --port 8100`，访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。完整说明与改造指南见 [demos/reservoir-twin/README.md](demos/reservoir-twin/README.md)。
+
+> 演示数据，非真实测值；库容、泄流为简化公式估算，不可用于调度决策。
 
 ## 水尺全自动识别 Demo
 
