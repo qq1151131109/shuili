@@ -1,218 +1,112 @@
 import * as THREE from 'three'
+import { Water } from 'three/addons/objects/Water.js'
+import { getHeightTexture, TERRAIN_BOUNDS } from './terrain'
 
-const waterVertex = /* glsl */ `
-uniform float uTime;
-uniform float uAmp;
-varying vec3 vWorldPos;
-varying vec3 vNormalW;
-
-void main() {
-  vec3 local = position;
-  vec4 world = modelMatrix * vec4(local, 1.0);
-  float t = uTime;
-
-  float w1 = sin(world.x * 0.11 + t * 1.1) * 0.16;
-  float w2 = sin(world.z * 0.15 - t * 0.8) * 0.12;
-  float w3 = sin((world.x + world.z) * 0.06 + t * 0.55) * 0.10;
-  world.y += (w1 + w2 + w3) * uAmp;
-
-  float dx = cos(world.x * 0.11 + t * 1.1) * 0.16 * 0.11
-           + cos((world.x + world.z) * 0.06 + t * 0.55) * 0.10 * 0.06;
-  float dz = cos(world.z * 0.15 - t * 0.8) * 0.12 * 0.15
-           + cos((world.x + world.z) * 0.06 + t * 0.55) * 0.10 * 0.06;
-
-  vNormalW = normalize(vec3(-dx * uAmp, 1.0, -dz * uAmp));
-  vWorldPos = world.xyz;
-  gl_Position = projectionMatrix * viewMatrix * world;
-}
-`
-
-const waterFragment = /* glsl */ `
-uniform float uTime;
-uniform vec3 uDeep;
-uniform vec3 uShallow;
-uniform vec3 uSky;
-uniform vec3 uSun;
-uniform float uOpacity;
-uniform float uWarn;
-uniform float uLevel;
-
-varying vec3 vWorldPos;
-varying vec3 vNormalW;
-
-// 与 terrain.js 中 terrainHeight 完全一致，用于裁出真实湖岸线
-float terrainH(vec2 p) {
-  float ax = abs(p.x);
-  float h = 4.0 + ax * ax * 0.00075;
-  h += 6.0 * sin(p.x * 0.013 + 1.7) * cos(p.y * 0.011 - 0.4);
-  h += 3.0 * sin(p.x * 0.031 - 2.1) * sin(p.y * 0.027 + 1.2);
-  h += 1.2 * sin(p.x * 0.071 + 0.6) * cos(p.y * 0.063 + 1.9);
-  h += 2.2 * sin(p.x * 0.043 + 0.9) * cos(p.y * 0.037 - 1.4);
-  h += 0.9 * sin(p.x * 0.11 - 0.6) * cos(p.y * 0.097 + 0.3);
-  h += 0.35 * sin(p.x * 0.27 + 1.2) * sin(p.y * 0.23 - 0.8);
-  h -= 26.0 * exp(-(pow(p.x / 165.0, 2.0) + pow((p.y + 120.0) / 155.0, 2.0)));
-  if (p.y < -290.0) { float up = min(1.0, (-p.y - 290.0) / 90.0); h += 95.0 * up * up; }
-  if (p.y > 96.0) h -= 8.5 * exp(-pow(p.x / 45.0, 2.0)) * min(1.0, (p.y - 96.0) / 40.0);
-  h += 12.0 * exp(-pow((p.y - 78.0) / 34.0, 2.0)) * min(1.0, max(0.0, (ax - 120.0) / 60.0));
-  return h;
+function normalTexture() {
+  const size = 256, bytes = new Uint8Array(size * size * 4)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x / size * Math.PI * 2, v = y / size * Math.PI * 2
+    const nx = Math.cos(u * 5 + Math.sin(v * 3)) * 0.045 + Math.cos(u * 13 + v * 7) * 0.025
+    const ny = Math.sin(v * 7 + Math.cos(u * 4)) * 0.04 + Math.sin(v * 17 - u * 9) * 0.02
+    const k = (y * size + x) * 4
+    bytes[k] = (nx * 0.5 + 0.5) * 255; bytes[k + 1] = (ny * 0.5 + 0.5) * 255
+    bytes[k + 2] = Math.sqrt(1 - nx * nx - ny * ny) * 127 + 128; bytes[k + 3] = 255
+  }
+  const tex = new THREE.DataTexture(bytes, size, size)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.generateMipmaps = true
+  tex.needsUpdate = true
+  return tex
 }
 
-void main() {
-  float groundY = terrainH(vWorldPos.xz);
-  float depth = uLevel - groundY;
-  if (depth < 0.0) discard;
-
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 N = normalize(vNormalW);
-  float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
-
-  float r1 = sin(vWorldPos.x * 0.50 + uTime * 1.6) * 0.035;
-  float r2 = cos(vWorldPos.z * 0.55 - uTime * 1.2) * 0.035;
-  float r3 = sin((vWorldPos.x - vWorldPos.z) * 0.22 + uTime * 0.9) * 0.02;
-  N = normalize(N + vec3(r1 + r3, 0.0, r2 + r3));
-
-  float dNorm = clamp(depth / 13.0, 0.0, 1.0);
-  vec3 col = mix(uShallow, uDeep, pow(dNorm, 0.55));
-  col = mix(col, uSky, fresnel * 0.62);
-
-  vec3 H = normalize(normalize(uSun) + V);
-  float ndh = max(dot(N, H), 0.0);
-  col += vec3(1.0, 0.94, 0.82) * pow(ndh, 220.0) * 2.6;
-  col += vec3(0.75, 0.92, 1.0) * pow(ndh, 900.0) * 1.4;
-
-  float streak = sin(vWorldPos.x * 1.6 + uTime * 2.1) * sin(vWorldPos.z * 1.3 - uTime * 1.7);
-  col += vec3(0.35, 0.55, 0.60) * smoothstep(0.86, 1.0, streak) * 0.07;
-
-  // 近岸浅水提亮 + 轻浪花
-  float shore = smoothstep(0.0, 0.35, depth) * (1.0 - smoothstep(0.35, 2.2, depth));
-  col += vec3(0.42, 0.62, 0.58) * shore * 0.5;
-  float foam = (1.0 - smoothstep(0.1, 1.1, depth)) * (0.5 + 0.5 * sin(vWorldPos.x * 2.3 + uTime * 2.0) * sin(vWorldPos.z * 2.1 - uTime * 1.6));
-  col = mix(col, vec3(0.78, 0.90, 0.90), clamp(foam, 0.0, 1.0) * 0.28);
-
-  col += vec3(0.55, 0.72, 0.78) * pow(max(dot(N, normalize(uSun + V)), 0.0), 60.0) * 0.35;
-  col = mix(col, vec3(0.42, 0.16, 0.12), uWarn * 0.2);
-  float shoreFade = smoothstep(0.0, 0.9, depth);
-  gl_FragColor = vec4(col, uOpacity * shoreFade);
+export function createWaterMaterial(options = {}) {
+  return { options }
 }
-`
 
-export function createWaterMaterial({
-  deep = '#0d2f32',
-  shallow = '#2f6f63',
-  sky = '#a9c9d4',
-  sun = [260, 320, 180],
-  opacity = 0.93,
-  amp = 1,
-} = {}) {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uAmp: { value: amp },
-      uDeep: { value: new THREE.Color(deep) },
-      uShallow: { value: new THREE.Color(shallow) },
-      uSky: { value: new THREE.Color(sky) },
-      uSun: { value: new THREE.Vector3(...sun).normalize() },
-      uOpacity: { value: opacity },
-      uWarn: { value: 0 },
-      uLevel: { value: 0 },
-    },
-    vertexShader: waterVertex,
-    fragmentShader: waterFragment,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.FrontSide,
+export function createWaterSurface({ width, depth, y, centerZ, material, segmentsX = 1, segmentsZ = 1 }) {
+  const mesh = new Water(new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ), {
+    textureWidth: 512, textureHeight: 512, waterNormals: normalTexture(),
+    sunDirection: new THREE.Vector3(-260, 300, 220).normalize(),
+    sunColor: '#fff1d9', waterColor: '#1f6665', distortionScale: 0.9,
+    alpha: 1, size: 1.5, fog: false,
   })
-}
-
-export function createWaterSurface({ width, depth, y, centerZ, material, segmentsX = 200, segmentsZ = 160 }) {
-  const geometry = new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ)
-  const mesh = new THREE.Mesh(geometry, material)
+  const mat = mesh.material
+  mat.fragmentShader = mat.fragmentShader.replace('float rf0 = 0.3;', 'float rf0 = 0.06;').replace('vec3 outgoingLight = albedo;', 'vec3 outgoingLight = albedo * vec3(0.65, 0.87, 0.9);')
+  mat.uniforms.uHeight = { value: getHeightTexture() }
+  mat.uniforms.uBounds = { value: new THREE.Vector4(TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.minZ, TERRAIN_BOUNDS.maxX - TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.maxZ - TERRAIN_BOUNDS.minZ) }
+  mat.uniforms.uLevel = { value: y }
+  mat.uniforms.uWarn = { value: 0 }
+  mat.uniforms.uTime = mat.uniforms.time
+  mat.fragmentShader = mat.fragmentShader.replace('uniform sampler2D mirrorSampler;', `uniform sampler2D mirrorSampler;
+    uniform sampler2D uHeight;
+    uniform vec4 uBounds;
+    uniform float uLevel;
+    uniform float uWarn;`)
+  mat.fragmentShader = mat.fragmentShader.replace('vec4 noise = getNoise', `vec2 heightUV = (worldPosition.xz - uBounds.xy) / uBounds.zw;
+    vec2 packedHeight = texture2D(uHeight, heightUV).rg;
+    float ground = (packedHeight.r * 65280.0 + packedHeight.g * 255.0) / 65535.0 * 384.0 - 64.0;
+    float depth = uLevel - ground;
+    if (depth < 0.12) discard;
+    vec4 noise = getNoise`)
+  mat.fragmentShader = mat.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, alpha );', `outgoingLight = mix(outgoingLight, vec3(0.18, 0.34, 0.29), (1.0 - smoothstep(0.0, 5.0, depth)) * 0.2);
+    outgoingLight = mix(outgoingLight, vec3(0.21, 0.12, 0.09), uWarn * 0.12);
+    gl_FragColor = vec4(outgoingLight, alpha);`)
+  const renderReflection = mesh.onBeforeRender
+  let reflectionTarget
+  mesh.userData.disposeWater = () => {
+    reflectionTarget?.dispose()
+    mat.uniforms.normalSampler.value.dispose()
+  }
+  mesh.onBeforeRender = function (renderer, scene, camera) {
+    const hidden = []
+    scene.traverse((object) => {
+      if (object !== mesh && (object.isWater || object.name.startsWith('anchor-'))) {
+        if (object.visible) { hidden.push(object); object.visible = false }
+      }
+    })
+    const setTarget = renderer.setRenderTarget
+    if (!reflectionTarget) renderer.setRenderTarget = function (target, ...args) {
+      if (target?.texture === mat.uniforms.mirrorSampler.value) reflectionTarget = target
+      return setTarget.call(renderer, target, ...args)
+    }
+    try { renderReflection.call(mesh, renderer, scene, camera) }
+    finally {
+      renderer.setRenderTarget = setTarget
+      hidden.forEach((object) => { object.visible = true })
+    }
+  }
   mesh.rotation.x = -Math.PI / 2
   mesh.position.set(0, y, centerZ)
-  mesh.renderOrder = 2
-  if (material.uniforms?.uLevel) material.uniforms.uLevel.value = y
-  mesh.name = 'water-surface'
+  mesh.name = centerZ < 0 ? 'reservoir-water' : 'tailwater'
+  // Existing scene assembly keeps the descriptor to drive its uniforms.
+  material.uniforms = mat.uniforms
   return mesh
 }
 
-const spillVertex = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+const vertex = `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`
+const fragment = `
+  uniform float uTime; uniform float uFlow; uniform vec3 uColor;
+  varying vec2 vUv;
+  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
+  void main(){
+    float n=noise(vec2(vUv.x*30.0,vUv.y*8.0-uTime*4.8));
+    float threads=pow(abs(sin(vUv.x*110.0+noise(vec2(vUv.x*12.0,uTime))*3.0)),12.0);
+    float edge=smoothstep(0.0,0.08,vUv.x)*(1.0-smoothstep(0.92,1.0,vUv.x));
+    float a=edge*clamp(uFlow*2.0,0.0,1.0)*(0.45+n*0.45);
+    vec3 col=mix(vec3(0.13,0.40,0.43),uColor, n*0.65+threads*0.28);
+    gl_FragColor=vec4(col,a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`
+
+export function createSpillMaterial() {
+  return new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uFlow: { value: 0 }, uColor: { value: new THREE.Color('#d4e9e7') } }, vertexShader: vertex, fragmentShader: fragment, transparent: true, depthWrite: false, side: THREE.DoubleSide })
 }
-`
-
-const spillFragment = /* glsl */ `
-uniform float uTime;
-uniform float uFlow;
-uniform vec3 uColor;
-varying vec2 vUv;
-
-void main() {
-  float n = 0.0;
-  for (int i = 0; i < 3; i++) {
-    float fi = float(i);
-    float stripe = sin((vUv.y - uTime * (0.7 + fi * 0.22)) * (18.0 + fi * 5.0) + fi * 2.1 + sin(vUv.x * 6.0 + fi * 1.7) * 0.9);
-    n += smoothstep(0.35, 1.0, stripe) * (0.55 - fi * 0.12);
-  }
-  float edge = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.90, vUv.x);
-  float tail = smoothstep(0.0, 0.06, vUv.y);
-  float alpha = uFlow * (0.22 + n * 0.85) * edge * tail;
-  vec3 col = mix(uColor, vec3(0.86, 0.95, 1.0), n * 0.8);
-  gl_FragColor = vec4(col, alpha * 0.62);
-}
-`
-
-export function createSpillMaterial(color = '#bfe6f2') {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uFlow: { value: 0 },
-      uColor: { value: new THREE.Color(color) },
-    },
-    vertexShader: spillVertex,
-    fragmentShader: spillFragment,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  })
-}
-
-const foamFragment = /* glsl */ `
-uniform float uTime;
-uniform float uFlow;
-varying vec2 vUv;
-
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-void main() {
-  vec2 uv = vUv;
-  float n = 0.0;
-  for (int i = 0; i < 4; i++) {
-    float fi = float(i);
-    vec2 p = uv * (18.0 + fi * 9.0) + vec2(uTime * (0.4 + fi * 0.2), -uTime * (0.3 + fi * 0.15));
-    n += hash(floor(p)) * (0.5 - fi * 0.08);
-  }
-  vec2 c = (uv - 0.5) * 2.0;
-  float ellipse = 1.0 - smoothstep(0.55, 1.15, length(c * vec2(1.0, 1.35)));
-  float alpha = uFlow * smoothstep(0.4, 0.98, n) * ellipse * 0.55;
-  gl_FragColor = vec4(vec3(0.92, 0.97, 1.0), alpha);
-}
-`
-
 export function createFoamMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uFlow: { value: 0 },
-    },
-    vertexShader: spillVertex,
-    fragmentShader: foamFragment,
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  })
+  const mat = createSpillMaterial()
+  mat.fragmentShader = fragment.replace('float a=edge*clamp(uFlow*2.0,0.0,1.0)*(0.45+n*0.45);', 'float radial=1.0-smoothstep(0.25,1.0,length((vUv-0.5)*2.0)); float a=radial*uFlow*smoothstep(0.35,0.8,n)*0.65;')
+  return mat
 }

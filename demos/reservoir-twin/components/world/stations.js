@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 const TONE_COLORS = {
-  normal: '#5fe3ff',
+  normal: '#76d4c0',
   warn: '#ffb454',
   danger: '#ff5f5f',
 }
@@ -82,7 +82,7 @@ export function createStationMarker(def) {
     side: THREE.DoubleSide,
   })
 
-  const pillarHeight = 17
+  const pillarHeight = 8
   const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.9, pillarHeight, 10, 1, true), material)
   pillar.position.y = pillarHeight / 2
   group.add(pillar)
@@ -95,18 +95,18 @@ export function createStationMarker(def) {
     depthWrite: false,
     side: THREE.DoubleSide,
   })
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(5.4, 0.34, 8, 48), ringMat)
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.12, 6, 32), ringMat)
   ring.rotation.x = -Math.PI / 2
   ring.position.y = 0.25
   group.add(ring)
 
-  const pulse = new THREE.Mesh(new THREE.TorusGeometry(5.4, 0.18, 8, 48), ringMat.clone())
+  const pulse = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.1, 6, 32), ringMat.clone())
   pulse.rotation.x = -Math.PI / 2
   pulse.position.y = 0.25
   group.add(pulse)
 
   const nodeMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
-  const node = new THREE.Mesh(new THREE.OctahedronGeometry(1.5, 0), nodeMat)
+  const node = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), nodeMat)
   node.position.y = pillarHeight + 1
   group.add(node)
 
@@ -152,5 +152,5 @@ export function createStationMarker(def) {
     }
   }
 
-  return { group, sprite, ring, pulse, node, hit, update, def }
+  return { group, sprite, ring, pulse, node, pillar, hit, update, def }
 }

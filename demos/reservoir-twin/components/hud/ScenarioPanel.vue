@@ -1,255 +1,64 @@
 <template>
-    <section class="rt-scenario">
-        <div class="rt-scenario-head">
-            <div class="rt-scenario-title">
-                情景推演
-                <span class="rt-chip" :class="{ 'is-live': !dirty }">{{ dirty ? '情景推演中 · 非实时' : '跟随实时水位' }}</span>
+    <section class="rt-scenario rt-panel" data-testid="scenario-panel" :data-expanded="expanded" aria-labelledby="rt-scenario-title">
+        <div class="rt-scenario-toolbar">
+            <div class="rt-scenario-heading"><h2 id="rt-scenario-title">情景演示</h2><span class="rt-small-badge">{{ dirty ? '自定义 / 预置情景' : '基准快照' }}</span></div>
+            <div class="rt-presets" role="group" aria-label="载入演示情景">
+                <button v-for="preset in presets" :key="preset.id" type="button" class="rt-btn" :data-testid="`preset-${preset.id}`" :aria-pressed="activePreset === preset.id" :class="{ 'is-active': activePreset === preset.id }" @click="$emit('preset', preset.id)">{{ preset.label }}</button>
             </div>
-            <button type="button" class="rt-reset" @click="$emit('reset')">恢复实时</button>
+            <div class="rt-scenario-actions">
+                <button type="button" class="rt-btn rt-play" data-testid="toggle-simulation" :aria-pressed="playing" @click="$emit('toggle-play')">{{ playing ? '暂停推演' : '播放推演' }}</button>
+                <button type="button" class="rt-btn" data-testid="reset-baseline" @click="$emit('reset')">恢复基准</button>
+                <button ref="expandButton" type="button" class="rt-btn rt-expand" data-testid="toggle-scenario" :aria-expanded="expanded" aria-controls="rt-scenario-controls" @click="expanded = !expanded">{{ expanded ? '收起参数' : '展开参数' }} <span aria-hidden="true">{{ expanded ? '−' : '+' }}</span></button>
+            </div>
         </div>
-
-        <div class="rt-controls">
-            <label class="rt-control">
-                <span class="rt-control-label">
-                    库水位设定
-                    <b>{{ scenario.levelTarget.toFixed(1) }} <i>m</i></b>
-                </span>
-                <input
-                    type="range"
-                    :value="scenario.levelTarget"
-                    min="168"
-                    max="190"
-                    step="0.1"
-                    @input="$emit('update', 'levelTarget', Number($event.target.value))"
-                />
-                <span class="rt-control-hint">死水位 168 · 正常 183.5 · 汛限 185</span>
-            </label>
-
-            <label class="rt-control">
-                <span class="rt-control-label">
-                    闸门开度
-                    <b>{{ scenario.gate.toFixed(0) }} <i>%</i></b>
-                </span>
-                <input
-                    type="range"
-                    :value="scenario.gate"
-                    min="0"
-                    max="100"
-                    step="1"
-                    @input="$emit('update', 'gate', Number($event.target.value))"
-                />
-                <span class="rt-control-hint">4 孔闸门 · 联动泄槽水流</span>
-            </label>
-
-            <label class="rt-control">
-                <span class="rt-control-label">
-                    入库流量
-                    <b>{{ scenario.inflow.toFixed(0) }} <i>m³/s</i></b>
-                </span>
-                <input
-                    type="range"
-                    :value="scenario.inflow"
-                    min="0"
-                    max="800"
-                    step="10"
-                    @input="$emit('update', 'inflow', Number($event.target.value))"
-                />
-                <span class="rt-control-hint">演示用上游来水假设</span>
-            </label>
+        <div class="rt-summary" data-testid="scenario-summary">
+            <div class="rt-stat"><span>库水位</span><b data-testid="readout-level">{{ readouts.level.toFixed(2) }}<small>m</small></b></div>
+            <div class="rt-stat"><span>入库 / 下泄</span><b><span data-testid="readout-inflow">{{ scenario.inflow.toFixed(0) }}</span><i>/</i><span data-testid="readout-discharge">{{ readouts.discharge.toFixed(0) }}</span><small>m³/s</small></b></div>
+            <div class="rt-stat"><span>闸门开度</span><b data-testid="readout-gate">{{ scenario.gate.toFixed(0) }}<small>%</small></b></div>
+            <div class="rt-stat rt-volume-stat"><span>库容估算</span><b>{{ readouts.volume.toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }}<small>万m³</small></b></div>
+            <div class="rt-simulation-state"><span :class="{ 'is-playing': playing }">{{ playing ? '演示计算中' : '演示计算暂停' }}</span><small data-testid="simulation-elapsed">情景 {{ elapsed / 60 }} min · 1 s = 1 min</small></div>
         </div>
-
-        <div class="rt-stats">
-            <div class="rt-stat">
-                <span>当前库水位</span>
-                <b>{{ readouts.level.toFixed(2) }}<i>m</i></b>
+        <div v-show="expanded" id="rt-scenario-controls" class="rt-scenario-drawer" @keydown.esc.stop="collapse">
+            <div class="rt-controls">
+                <div class="rt-control">
+                    <label for="rt-level-input">手动设定起始水位 <b>{{ scenario.levelTarget.toFixed(1) }} <small>m</small></b></label>
+                    <input id="rt-level-input" name="levelTarget" data-testid="slider-level" type="range" :value="scenario.levelTarget" min="168" max="190" step="0.1" aria-describedby="rt-level-hint" @input="$emit('update', 'levelTarget', Number($event.target.value))" />
+                    <small id="rt-level-hint">即时设定并重置过程线 · 汛限 185 m</small>
+                </div>
+                <div class="rt-control">
+                    <label for="rt-gate-input">闸门开度 <b>{{ scenario.gate.toFixed(0) }} <small>%</small></b></label>
+                    <input id="rt-gate-input" name="gate" data-testid="slider-gate" type="range" :value="scenario.gate" min="0" max="100" step="1" aria-describedby="rt-gate-hint" @input="$emit('update', 'gate', Number($event.target.value))" />
+                    <small id="rt-gate-hint">联动 4 孔闸门、下泄估算与三维水流</small>
+                </div>
+                <div class="rt-control">
+                    <label for="rt-inflow-input">入库流量 <b>{{ scenario.inflow.toFixed(0) }} <small>m³/s</small></b></label>
+                    <input id="rt-inflow-input" name="inflow" data-testid="slider-inflow" type="range" :value="scenario.inflow" min="0" max="800" step="10" aria-describedby="rt-inflow-hint" @input="$emit('update', 'inflow', Number($event.target.value))" />
+                    <small id="rt-inflow-hint">点击播放后，净入库量持续影响水位</small>
+                </div>
             </div>
-            <div class="rt-stat">
-                <span>库容（推算）</span>
-                <b>{{ readouts.volume.toLocaleString('zh-CN', { maximumFractionDigits: 0 }) }}<i>万m³</i></b>
-            </div>
-            <div class="rt-stat">
-                <span>下泄流量</span>
-                <b>{{ readouts.discharge.toFixed(0) }}<i>m³/s</i></b>
-            </div>
-            <div class="rt-stat">
-                <span>汛限水位</span>
-                <b>185.00<i>m</i></b>
-            </div>
+            <div class="rt-calculation-note"><span>简化水量平衡 ΔV =（入库 − 下泄）× Δt；库容曲线反算水位，雨量为固定情景值。</span><span>净入库 {{ readouts.netFlow >= 0 ? '+' : '' }}{{ readouts.netFlow.toFixed(0) }} m³/s · 雨量 {{ readouts.rain.toFixed(1) }} mm/h</span></div>
+            <p class="rt-scenario-notice" role="status" data-testid="scenario-notice">{{ notice }}</p>
         </div>
     </section>
 </template>
 
 <script setup>
+import { ref } from 'vue'
 defineProps({
     scenario: { type: Object, required: true },
     readouts: { type: Object, required: true },
     dirty: { type: Boolean, default: false },
+    playing: { type: Boolean, default: false },
+    elapsed: { type: Number, default: 0 },
+    activePreset: { type: String, default: 'routine' },
+    notice: { type: String, default: '' },
 })
-defineEmits(['update', 'reset'])
+defineEmits(['update', 'reset', 'preset', 'toggle-play'])
+const expanded = ref(false)
+const expandButton = ref(null)
+const presets = [{ id: 'routine', label: '日常巡检' }, { id: 'storm', label: '暴雨预警' }, { id: 'release', label: '开闸泄洪' }]
+function collapse() {
+    expanded.value = false
+    expandButton.value?.focus()
+}
 </script>
-
-<style scoped>
-.rt-scenario {
-    position: absolute;
-    left: 300px;
-    right: 334px;
-    bottom: 18px;
-    padding: 14px 18px 12px;
-    border-radius: 16px;
-    border: 1px solid rgba(95, 227, 255, 0.16);
-    background: linear-gradient(180deg, rgba(5, 20, 30, 0.86), rgba(4, 16, 24, 0.7));
-    backdrop-filter: blur(16px);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
-    color: #dff5ff;
-    z-index: 9;
-}
-.rt-scenario-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 10px;
-}
-.rt-scenario-title {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 1px;
-}
-.rt-chip {
-    padding: 2px 8px;
-    border-radius: 999px;
-    font-size: 9px;
-    font-weight: 400;
-    letter-spacing: 0.5px;
-    border: 1px solid rgba(255, 180, 84, 0.4);
-    background: rgba(70, 44, 10, 0.45);
-    color: #ffc579;
-}
-.rt-chip.is-live {
-    border-color: rgba(111, 227, 180, 0.32);
-    background: rgba(12, 48, 36, 0.4);
-    color: #7fe8bd;
-}
-.rt-reset {
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 8px;
-    border: 1px solid rgba(95, 227, 255, 0.22);
-    background: rgba(10, 38, 52, 0.5);
-    color: #a9e6f8;
-    font-size: 10px;
-    letter-spacing: 0.5px;
-    cursor: pointer;
-    transition: all 0.16s ease;
-}
-.rt-reset:hover {
-    border-color: rgba(95, 227, 255, 0.6);
-    color: #fff;
-}
-.rt-controls {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-}
-.rt-control {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-.rt-control-label {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    font-size: 10px;
-    letter-spacing: 0.5px;
-    color: rgba(175, 220, 235, 0.78);
-}
-.rt-control-label b {
-    font-family: 'SF Mono', Menlo, monospace;
-    font-size: 13px;
-    font-weight: 600;
-    color: #8fe9ff;
-}
-.rt-control-label b i {
-    font-style: normal;
-    font-size: 9px;
-    font-weight: 400;
-    color: rgba(160, 210, 228, 0.6);
-    margin-left: 2px;
-}
-.rt-control input[type='range'] {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 100%;
-    height: 4px;
-    border-radius: 2px;
-    background: linear-gradient(90deg, rgba(95, 227, 255, 0.55), rgba(95, 227, 255, 0.12));
-    outline: none;
-    cursor: pointer;
-}
-.rt-control input[type='range']::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: #bff4ff;
-    border: 2px solid #2ba7c9;
-    box-shadow: 0 0 12px rgba(95, 227, 255, 0.6);
-    cursor: grab;
-}
-.rt-control input[type='range']::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: #bff4ff;
-    border: 2px solid #2ba7c9;
-    box-shadow: 0 0 12px rgba(95, 227, 255, 0.6);
-    cursor: grab;
-}
-.rt-control-hint {
-    font-size: 8px;
-    letter-spacing: 0.3px;
-    color: rgba(140, 190, 210, 0.5);
-}
-.rt-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    margin-top: 11px;
-    padding-top: 10px;
-    border-top: 1px solid rgba(95, 227, 255, 0.1);
-}
-.rt-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-.rt-stat span {
-    font-size: 9px;
-    letter-spacing: 0.4px;
-    color: rgba(145, 196, 215, 0.62);
-}
-.rt-stat b {
-    font-family: 'SF Mono', Menlo, monospace;
-    font-size: 14px;
-    font-weight: 600;
-    color: #cdf3ff;
-}
-.rt-stat b i {
-    font-style: normal;
-    font-size: 9px;
-    font-weight: 400;
-    margin-left: 3px;
-    color: rgba(160, 210, 228, 0.55);
-}
-@media (max-width: 1180px) {
-    .rt-scenario {
-        left: 16px;
-        right: 16px;
-        bottom: 92px;
-    }
-}
-</style>

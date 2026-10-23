@@ -13,9 +13,9 @@ export const STATION_BY_ID = Object.fromEntries(STATION_DEFS.map((def) => [def.i
 /** 每个站点在世界坐标中的锚点（level 站的 y 随水位动态变化） */
 export const STATION_ANCHORS = {
   level: { x: -58, z: -26 },
-  rain: { x: -150, z: -182 },
+  rain: { x: -244, z: -220 },
   gate: { x: 0, y: 42.5, z: 66 },
-  seep: { x: 46, y: -1.2, z: 100 },
+  seep: { x: 62, y: 1.5, z: 104 },
   disp: { x: -152, y: 33.2, z: 64 },
   out: { x: 10, y: -0.8, z: 142 },
 }
@@ -23,22 +23,22 @@ export const STATION_ANCHORS = {
 /** 点击站点后的相机机位（位置 + 观察目标） */
 export const STATION_VIEWS = {
   level: { pos: [34, 98, 196], target: [-58, 28, -26] },
-  rain: { pos: [-18, 96, -30], target: [-150, 14, -182] },
+  rain: { pos: [-70, 145, -30], target: [-244, 40, -220] },
   gate: { pos: [96, 66, 168], target: [0, 30, 66] },
   seep: { pos: [128, 44, 200], target: [46, 2, 100] },
   disp: { pos: [-232, 74, 158], target: [-152, 34, 64] },
   out: { pos: [124, 82, 286], target: [4, 2, 116] },
 }
 
-export const OVERVIEW_VIEW = { pos: [242, 176, 312], target: [-12, 22, -22] }
+export const OVERVIEW_VIEW = { pos: [350, 245, 445], target: [-48, 22, -145] }
 
 /** 领导模式巡航机位 */
 export const CRUISE_VIEWS = [
-  { pos: [242, 176, 312], target: [-12, 22, -22], hold: 7 },
+  { pos: [350, 245, 445], target: [-48, 22, -145], hold: 7 },
   { pos: [58, 104, 250], target: [0, 24, 78], hold: 7 },
   { pos: [118, 84, 172], target: [0, 30, 66], hold: 6 },
-  { pos: [-30, 132, -282], target: [0, 26, -40], hold: 7 },
-  { pos: [-286, 168, -84], target: [0, 22, -50], hold: 7 },
+  { pos: [150, 220, -660], target: [-50, 24, -200], hold: 7 },
+  { pos: [-330, 225, 270], target: [-20, 22, -120], hold: 7 },
 ]
 
 /** 各站点的关注阈值（演示用） */

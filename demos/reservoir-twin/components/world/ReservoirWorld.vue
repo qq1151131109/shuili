@@ -9,6 +9,7 @@ import { useTresContext, useLoop } from '@tresjs/core'
 import { SCENE, createTerrain, terrainHeight } from '../../common/terrain'
 import { createWaterMaterial, createWaterSurface } from '../../common/water'
 import { createDam } from '../../common/dam'
+import { createLandscape } from '../../common/landscape'
 import { createStationMarker } from './stations'
 import { CRUISE_VIEWS, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
 
@@ -23,7 +24,7 @@ const props = defineProps({
 })
 const emit = defineEmits(['select'])
 
-const { scene, camera, controls } = useTresContext()
+const { scene, camera, controls, renderer } = useTresContext()
 const { onBeforeRender } = useLoop()
 
 const root = new THREE.Group()
@@ -45,12 +46,17 @@ let pointerNdc
 const markers = new Map() // id -> { marker, anchorGroup }
 const hitMeshes = []
 const clock = { elapsed: 0 }
+const stats = { fps: 0, frames: 0, startedAt: performance.now() }
 const tmpVec3 = new THREE.Vector3()
 const RESERVOIR_SPILL_CREST = 185.6
 
 let waterY = SCENE.elevationToY(props.level)
 let gateVisual = props.gate / 100
-let spillTarget = 0
+let landscape
+let stopLoop
+let animationHeartbeat
+let lastAnimationAt = performance.now()
+const previousFog = scene.value.fog
 let spillCurrent = 0
 let cruiseIndex = 0
 let cruiseTimer = 0
@@ -90,12 +96,12 @@ function flyTo(position, target, duration = 1.6) {
 }
 
 function buildSky() {
-    const geometry = new THREE.SphereGeometry(2400, 32, 24)
+    const geometry = new THREE.SphereGeometry(2800, 32, 24)
     const material = new THREE.ShaderMaterial({
         uniforms: {
-            uTop: { value: new THREE.Color('#2a5f8c') },
-            uHorizon: { value: new THREE.Color('#dfeaee') },
-            uSunDir: { value: new THREE.Vector3(260, 320, 180).normalize() },
+            uTop: { value: new THREE.Color('#648d9f') },
+            uHorizon: { value: new THREE.Color('#d9e2df') },
+            uSunDir: { value: new THREE.Vector3(-180, 290, -240).normalize() },
             uSunColor: { value: new THREE.Color('#ffe7c2') },
         },
         vertexShader: /* glsl */ `
@@ -131,11 +137,11 @@ function buildSky() {
 }
 
 function buildLights() {
-    const hemi = new THREE.HemisphereLight('#c6dced', '#3d4534', 1.0)
+    const hemi = new THREE.HemisphereLight('#dae7ef', '#58604f', 2.0)
     root.add(hemi)
 
-    sunLight = new THREE.DirectionalLight('#ffe8c8', 2.7)
-    sunLight.position.set(260, 320, 180)
+    sunLight = new THREE.DirectionalLight('#fff0d9', 3.0)
+    sunLight.position.set(-180, 290, -240)
     sunLight.castShadow = true
     sunLight.shadow.mapSize.set(2048, 2048)
     sunLight.shadow.camera.left = -360
@@ -150,7 +156,7 @@ function buildLights() {
     root.add(sunLight.target)
     sunLight.target.position.set(0, 0, 0)
 
-    const fill = new THREE.DirectionalLight('#9fc4ff', 0.28)
+    const fill = new THREE.DirectionalLight('#c4d7e4', 0.65)
     fill.position.set(-240, 140, -180)
     root.add(fill)
 }
@@ -273,6 +279,7 @@ function onPointerMove(event) {
 }
 
 function onPointerDown(event) {
+    fly.active = false
     pointerDownAt = { x: event.clientX, y: event.clientY }
 }
 
@@ -305,11 +312,14 @@ function updateStationPoses(t) {
         if (cam) {
             marker.sprite.getWorldPosition(tmpVec3)
             const distance = cam.position.distanceTo(tmpVec3)
-            const scale = THREE.MathUtils.clamp(distance * 0.13, 20, 82)
+            const scale = THREE.MathUtils.clamp(distance * 0.165, 15, 130)
             marker.sprite.scale.set(scale, scale * 0.25, 1)
         }
         const selected = props.selectedId === id
         const hovered = hoverId === id
+        marker.sprite.visible = (!props.selectedId && id === 'level') || selected || hovered
+        marker.pillar.visible = selected || hovered
+        marker.pulse.visible = selected || hovered
         const scale = selected ? 1.18 : hovered ? 1.08 : 1
         marker.ring.scale.setScalar(scale)
         marker.node.rotation.y = t * 1.2
@@ -328,17 +338,19 @@ onMounted(async () => {
     raycaster = new THREE.Raycaster()
     pointerNdc = new THREE.Vector2()
 
-    scene.value.fog = new THREE.Fog('#c8d8de', 640, 1900)
+    scene.value.fog = new THREE.Fog('#c5d4d2', 680, 2400)
     buildSky()
     buildLights()
     terrain = createTerrain()
     root.add(terrain)
+    landscape = createLandscape()
+    root.add(landscape)
     buildWater()
     buildDam()
     buildStations()
 
     ready.value = true
-    if (typeof window !== 'undefined') window.__rtWorld = { root, scene: scene.value, damRefs, lakeMesh, riverMesh, getCamera: () => activeCamera(), getControls: () => currentControl(), terrain, THREE }
+    if (typeof window !== 'undefined') window.__rtWorld = { root, scene: scene.value, damRefs, lakeMesh, riverMesh, landscape, getCamera: () => activeCamera(), getControls: () => currentControl(), getRenderer: () => renderer.instance, stats, terrain, THREE }
     await nextTick()
 
     const cam = activeCamera()
@@ -350,8 +362,16 @@ onMounted(async () => {
     }
     attachPointer()
 
-    const stopLoop = onBeforeRender(({ delta }) => {
-        const dt = Math.min(delta || 0.016, 0.05)
+    const animate = ({ delta }) => {
+        lastAnimationAt = performance.now()
+        const dt = Math.min(delta || 0.016, 2)
+        stats.frames += 1
+        const sampleTime = performance.now() - stats.startedAt
+        if (sampleTime >= 1000) {
+            stats.fps = Math.round(stats.frames * 1000 / sampleTime)
+            stats.frames = 0
+            stats.startedAt = performance.now()
+        }
         clock.elapsed += dt
         const t = clock.elapsed
 
@@ -371,7 +391,7 @@ onMounted(async () => {
         for (const leaf of damRefs.gateLeaves) {
             leaf.position.y = leaf.userData.baseY + gateVisual * 5.2
         }
-        const gateFlow = props.gate > 0.5
+        const gateFlow = props.gate > 0.5 && props.level > 182
         const overflow = props.level > RESERVOIR_SPILL_CREST
         const targetSpill = gateFlow || overflow
             ? Math.min(1, (props.gate / 100) * 0.9 + Math.max(0, props.level - RESERVOIR_SPILL_CREST) * 0.7 + 0.1)
@@ -385,7 +405,7 @@ onMounted(async () => {
         for (let i = 0; i < damRefs.beacons.length; i++) {
             const beacon = damRefs.beacons[i]
             const blink = (Math.sin(t * 2.4 + i * Math.PI) + 1) / 2
-            beacon.material.emissiveIntensity = 0.5 + blink * 2.2
+            beacon.material.emissiveIntensity = props.level >= 185 ? 0.5 + blink * 2.2 : 0.1
         }
 
         updateStationPoses(t)
@@ -411,17 +431,13 @@ onMounted(async () => {
                 flyTo(view.pos, view.target, 3.2)
             }
         }
-    })
-
-    onBeforeUnmount(() => {
-        stopLoop?.off?.()
-        if (canvasEl) {
-            canvasEl.removeEventListener('pointermove', onPointerMove)
-            canvasEl.removeEventListener('pointerdown', onPointerDown)
-            canvasEl.removeEventListener('pointerup', onPointerUp)
-            canvasEl.removeEventListener('pointerleave', onPointerLeave)
-        }
-    })
+    }
+    stopLoop = onBeforeRender(animate)
+    // Desktop webviews can suspend rAF while still showing a captured page.
+    animationHeartbeat = setInterval(() => {
+        const elapsed = performance.now() - lastAnimationAt
+        if (elapsed > 100) animate({ delta: elapsed / 1000 })
+    }, 100)
 })
 
 
@@ -429,11 +445,38 @@ watch(() => props.stations, updateLabels, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
 watch(() => props.resetNonce, () => flyTo(OVERVIEW_VIEW.pos, OVERVIEW_VIEW.target, 1.6))
 watch(() => props.cruise, (on) => {
+    if (!on && !props.selectedId) fly.active = false
     if (on) {
         cruiseIndex = 0
         cruiseTimer = 0
         const view = CRUISE_VIEWS[0]
         flyTo(view.pos, view.target, 2.4)
     }
+})
+onBeforeUnmount(() => {
+    stopLoop?.off?.()
+    clearInterval(animationHeartbeat)
+    if (canvasEl) {
+        canvasEl.removeEventListener('pointermove', onPointerMove)
+        canvasEl.removeEventListener('pointerdown', onPointerDown)
+        canvasEl.removeEventListener('pointerup', onPointerUp)
+        canvasEl.removeEventListener('pointerleave', onPointerLeave)
+        delete canvasEl.dataset.reservoirBound
+    }
+    scene.value.fog = previousFog
+    const textures = new Set(), materials = new Set(), geometries = new Set()
+    root.traverse((object) => {
+        object.userData.disposeWater?.()
+        if (object.geometry) geometries.add(object.geometry)
+        const list = Array.isArray(object.material) ? object.material : [object.material]
+        for (const material of list.filter(Boolean)) {
+            materials.add(material)
+            for (const value of Object.values(material)) if (value?.isTexture) textures.add(value)
+        }
+    })
+    geometries.forEach((g) => g.dispose())
+    materials.forEach((m) => m.dispose())
+    textures.forEach((t) => t.dispose())
+    if (window.__rtWorld?.root === root) delete window.__rtWorld
 })
 </script>

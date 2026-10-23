@@ -1,8 +1,8 @@
 <template>
-    <div class="rt-root">
-        <div class="rt-canvas">
+    <main class="rt-root" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset">
+        <div class="rt-canvas" data-testid="reservoir-scene" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点">
             <TresCanvas v-bind="canvasState">
-                <TresPerspectiveCamera :position="[242, 176, 312]" :fov="46" :near="0.5" :far="4000" />
+                <TresPerspectiveCamera :position="[350, 245, 445]" :fov="46" :near="0.5" :far="4000" />
                 <OrbitControls
                     :make-default="true"
                     :enable-damping="true"
@@ -10,9 +10,8 @@
                     :max-distance="1200"
                     :min-distance="40"
                     :max-polar-angle="1.48"
-                    :target="[-12, 22, -22]"
+                    :target="[-48, 22, -145]"
                 />
-
                 <ReservoirWorld
                     :level="liveLevel"
                     :gate="scenario.gate"
@@ -25,9 +24,6 @@
                 />
             </TresCanvas>
         </div>
-
-        <div class="rt-vignette" />
-
         <HudHeader
             :clock="clock"
             :level="liveLevel"
@@ -36,11 +32,8 @@
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
         />
-
-        <AlarmBanner :level="liveLevel" :limit="RESERVOIR.floodLimit" :tone="status.tone" :clock="clock" />
-
-        <StationList :stations="stations" :selected-id="selectedId" @select="selectStation" />
-
+        <AlarmBanner :level="liveLevel" :limit="RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" />
+        <StationList :stations="stations" :selected-id="selectedId" :playing="playing" @select="selectStation" />
         <StationDetail
             v-if="selectedStation"
             :station="selectedStation"
@@ -49,18 +42,22 @@
             :updated-at="updatedAt"
             @close="clearSelection"
         />
-
         <ScenarioPanel
             :scenario="scenario"
             :readouts="readouts"
             :dirty="dirty"
+            :playing="playing"
+            :elapsed="elapsed"
+            :active-preset="activePreset"
+            :notice="notice"
             @update="updateScenario"
+            @preset="applyPreset"
+            @toggle-play="togglePlay"
             @reset="resetScenario"
         />
-
-        <div class="rt-footnote">演示数据 · 非真实测值 · 场景为程序化生成</div>
-        <div class="rt-hint">左键旋转 · 滚轮缩放 · 点击监测点查看详情</div>
-    </div>
+        <footer class="rt-footnote">程序化场景 · 全部为演示数据 · 不用于调度决策</footer>
+        <div class="rt-hint">拖动旋转 / 滚轮缩放 / 选择测点定位</div>
+    </main>
 </template>
 
 <script setup>
@@ -75,177 +72,171 @@ import StationDetail from '../components/hud/StationDetail.vue'
 import ScenarioPanel from '../components/hud/ScenarioPanel.vue'
 import AlarmBanner from '../components/hud/AlarmBanner.vue'
 import { STATION_LIMITS } from '../data/stations'
-import {
-    RESERVOIR,
-    SCENARIO_DEFAULTS,
-    buildStationReadings,
-    levelStatus,
-    seedHistory,
-    totalDischarge,
-    volumeWan,
-} from '../data/simulation'
+import { RESERVOIR, SCENARIO_DEFAULTS, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 
 const canvasState = reactive({
-    clearColor: '#0b1a24',
+    clearColor: '#102330',
     shadows: true,
     alpha: false,
     antialias: true,
-    useLegacyLights: false,
+    dpr: 1,
     outputColorSpace: SRGBColorSpace,
     toneMapping: ACESFilmicToneMapping,
-    toneMappingExposure: 1.05,
+    toneMappingExposure: 0.98,
     shadowMapType: PCFSoftShadowMap,
 })
 
+const BASE_RAIN = 2.6
+// 每个实际秒推进 60 个情景秒；仅在用户播放时计算，不模拟实时采集。
+const STEP_SECONDS = 60
+const presets = {
+    routine: { label: '日常巡检', levelTarget: SCENARIO_DEFAULTS.levelTarget, gate: SCENARIO_DEFAULTS.gate, inflow: SCENARIO_DEFAULTS.inflow, rain: BASE_RAIN },
+    storm: { label: '暴雨预警', levelTarget: 185.9, gate: 0, inflow: 760, rain: 13.2 },
+    release: { label: '开闸泄洪', levelTarget: 187.0, gate: 65, inflow: 480, rain: 8.6 },
+}
 const scenario = reactive({ ...SCENARIO_DEFAULTS })
-const liveLevel = ref(SCENARIO_DEFAULTS.levelTarget)
-const rain = ref(2.6)
-const stations = ref(buildStationReadings({ level: liveLevel.value, rain: rain.value, gate: 0, noise: false }))
-
+const liveLevel = ref(scenario.levelTarget)
+const rain = ref(BASE_RAIN)
+const stations = ref([])
+const history = reactive({})
+const playing = ref(false)
+const elapsed = ref(0)
+const activePreset = ref('routine')
+const notice = ref('日常巡检 · 已载入基准，点击播放开始演示计算')
 const selectedId = ref('')
 const focus = reactive({ id: '', nonce: 0 })
 const cruise = ref(false)
 const resetNonce = ref(0)
-const clock = ref('')
-const updatedAt = ref('')
-
+const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+const clock = ref(timeFormatter.format(new Date()))
+const updatedAt = ref(clock.value)
 const statusMap = {
-    normal: { label: '正常运行', tone: 'normal' },
-    warn: { label: '超汛限预警', tone: 'warn' },
-    danger: { label: '红色预警', tone: 'danger' },
+    normal: { label: '情景平稳', tone: 'normal' },
+    warn: { label: '情景告警 · 超汛限', tone: 'warn' },
+    danger: { label: '情景告警 · 高水位', tone: 'danger' },
 }
-
 const status = computed(() => statusMap[levelStatus(liveLevel.value)])
-const dirty = computed(
-    () =>
-        scenario.levelTarget !== SCENARIO_DEFAULTS.levelTarget ||
-        scenario.gate !== SCENARIO_DEFAULTS.gate ||
-        scenario.inflow !== SCENARIO_DEFAULTS.inflow,
+const dirty = computed(() =>
+    liveLevel.value !== SCENARIO_DEFAULTS.levelTarget || scenario.gate !== SCENARIO_DEFAULTS.gate ||
+    scenario.inflow !== SCENARIO_DEFAULTS.inflow || rain.value !== BASE_RAIN || elapsed.value > 0,
 )
 const selectedStation = computed(() => stations.value.find((item) => item.id === selectedId.value) || null)
 const readouts = computed(() => ({
     level: liveLevel.value,
     volume: volumeWan(liveLevel.value),
     discharge: totalDischarge(liveLevel.value, scenario.gate),
+    netFlow: scenario.inflow - totalDischarge(liveLevel.value, scenario.gate),
+    rain: rain.value,
 }))
 
-// 历史曲线（每站 30 点）
-const history = reactive({})
-const historyVolatility = { level: 0.05, rain: 0.8, gate: 3, seep: 1.1, disp: 0.14, out: 6 }
-for (const station of stations.value) {
-    history[station.id] = seedHistory(station.value, station.decimals, historyVolatility[station.id] ?? 1)
+function refreshReadings(resetHistory = false) {
+    stations.value = buildStationReadings({ level: liveLevel.value, rain: rain.value, gate: scenario.gate, noise: false })
+    for (const station of stations.value) {
+        const value = Number(station.text)
+        if (resetHistory || !history[station.id]) history[station.id] = [value]
+        else {
+            history[station.id].push(value)
+            if (history[station.id].length > 30) history[station.id].shift()
+        }
+    }
+    updatedAt.value = timeFormatter.format(new Date())
 }
+refreshReadings(true)
 
 function tick() {
-    const delta = Math.max(-0.25, Math.min(0.25, scenario.levelTarget - liveLevel.value))
-    liveLevel.value = Math.round((liveLevel.value + delta) * 1000) / 1000
-    rain.value = Math.max(0, Math.min(14, rain.value + (Math.random() - 0.5) * 0.9))
-
-    stations.value = buildStationReadings({
-        level: liveLevel.value,
-        rain: rain.value,
-        gate: scenario.gate,
-    })
-
-    for (const station of stations.value) {
-        const list = history[station.id]
-        list.push(Number(station.text))
-        if (list.length > 30) list.shift()
+    if (!playing.value) return
+    // 将净入库水量加入既有演示库容曲线，再二分反算水位。
+    const currentVolume = volumeWan(liveLevel.value)
+    const targetVolume = currentVolume + readouts.value.netFlow * STEP_SECONDS / 10000
+    let low = RESERVOIR.deadLevel
+    let high = 190
+    const boundedVolume = Math.max(volumeWan(low), Math.min(volumeWan(high), targetVolume))
+    if (Math.abs(targetVolume - currentVolume) > 1e-10) {
+        if (targetVolume <= volumeWan(low)) liveLevel.value = low
+        else if (targetVolume >= volumeWan(high)) liveLevel.value = high
+        else {
+            for (let i = 0; i < 36; i += 1) {
+                const mid = (low + high) / 2
+                if (volumeWan(mid) < boundedVolume) low = mid
+                else high = mid
+            }
+            liveLevel.value = (low + high) / 2
+        }
     }
-    updatedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-}
-
-function updateClock() {
-    clock.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+    elapsed.value += STEP_SECONDS
+    if (targetVolume <= volumeWan(RESERVOIR.deadLevel) || targetVolume >= volumeWan(190)) {
+        playing.value = false
+        notice.value = '已到演示水位边界，计算暂停；可手动设定水位后继续'
+    }
+    refreshReadings()
 }
 
 function selectStation(id) {
+    if (!stations.value.some((station) => station.id === id)) return
     selectedId.value = id
     focus.id = id
     focus.nonce += 1
     cruise.value = false
 }
-
 function clearSelection() {
     selectedId.value = ''
+    focus.id = ''
 }
-
 function updateScenario(key, value) {
-    scenario[key] = value
+    const ranges = { levelTarget: [168, 190], gate: [0, 100], inflow: [0, 800] }
+    if (!ranges[key] || !Number.isFinite(value)) return
+    scenario[key] = Math.max(ranges[key][0], Math.min(ranges[key][1], value))
+    activePreset.value = 'custom'
+    if (key === 'levelTarget') {
+        liveLevel.value = scenario.levelTarget
+        elapsed.value = 0
+        refreshReadings(true)
+        notice.value = '已设定起始水位并重置过程线；播放后由来水量与下泄量联动'
+    } else {
+        refreshReadings()
+        notice.value = playing.value ? '参数已生效，按新的净入库量继续演示计算' : '参数已设定；点击播放查看水位联动'
+    }
 }
-
+function applyPreset(id) {
+    const preset = presets[id]
+    if (!preset) return
+    playing.value = false
+    Object.assign(scenario, { levelTarget: preset.levelTarget, gate: preset.gate, inflow: preset.inflow })
+    liveLevel.value = preset.levelTarget
+    rain.value = preset.rain
+    elapsed.value = 0
+    activePreset.value = id
+    refreshReadings(true)
+    notice.value = `${preset.label} · 已重新载入，历史已重置，演示计算待播放`
+    resetView()
+}
 function resetScenario() {
-    scenario.levelTarget = SCENARIO_DEFAULTS.levelTarget
-    scenario.gate = SCENARIO_DEFAULTS.gate
-    scenario.inflow = SCENARIO_DEFAULTS.inflow
+    applyPreset('routine')
+    notice.value = '基准已恢复 · 水位、雨量、闸门、来水量及历史已即时重置'
 }
-
+function togglePlay() {
+    playing.value = !playing.value
+    notice.value = playing.value ? '演示计算播放中 · 每秒推进 1 分钟情景时间' : '演示计算已暂停 · 读数与情景时间保持不变'
+}
 function toggleCruise() {
     cruise.value = !cruise.value
+    if (cruise.value) clearSelection()
 }
-
 function resetView() {
+    cruise.value = false
+    clearSelection()
     resetNonce.value += 1
 }
-
 let timer = null
-let clockTimer = null
 onMounted(() => {
-    updateClock()
-    timer = setInterval(tick, 1000)
-    clockTimer = setInterval(updateClock, 1000)
+    timer = setInterval(() => {
+        clock.value = timeFormatter.format(new Date())
+        tick()
+    }, 1000)
 })
 onBeforeUnmount(() => {
     if (timer) clearInterval(timer)
-    if (clockTimer) clearInterval(clockTimer)
 })
 </script>
 
-<style scoped>
-.rt-root {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    background: #0b1a24;
-    color: #dff5ff;
-    font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
-    user-select: none;
-}
-.rt-canvas {
-    position: absolute;
-    inset: 0;
-}
-.rt-vignette {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-        radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(2, 10, 16, 0.42) 100%),
-        linear-gradient(180deg, rgba(3, 12, 18, 0.48) 0%, transparent 18%, transparent 78%, rgba(2, 10, 16, 0.5) 100%);
-    z-index: 5;
-}
-.rt-footnote {
-    position: absolute;
-    left: 18px;
-    bottom: 20px;
-    font-size: 9px;
-    letter-spacing: 0.6px;
-    color: rgba(140, 190, 210, 0.42);
-    z-index: 8;
-}
-.rt-hint {
-    position: absolute;
-    right: 18px;
-    bottom: 20px;
-    font-size: 9px;
-    letter-spacing: 0.5px;
-    color: rgba(140, 190, 210, 0.42);
-    z-index: 8;
-}
-@media (max-width: 1180px) {
-    .rt-footnote,
-    .rt-hint {
-        display: none;
-    }
-}
-</style>
+<style src="../components/hud/reservoir.css"></style>

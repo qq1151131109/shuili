@@ -44,13 +44,13 @@ python3 visual-pilot/scripts/fetch_evaluation_assets.py
 
 面向县域水库的浏览器三维演示，基于 [TvT.js](https://github.com/hawk86104/three-vue-tres)（Apache-2.0）做成插件，不依赖 UE、不依赖独显、不依赖外部模型或贴图。
 
-- 程序化河谷地形与库区水面（按地形裁剪出真实湖岸线）、重力坝 + 4 孔溢洪道、坝顶道路/防浪墙/水位尺、控制楼、泄槽与消力池
-- 6 个监测站点（库水位/雨量/闸门开度/坝体渗压/坝顶位移/出库流量），点击飞行 + 详情卡 + 近 30 次过程线
-- 情景推演：库水位、闸门开度、入库流量三组滑杆；超汛限黄色预警、超 187.2 m 红色预警、溢流水幕与消力池水花联动
-- 领导模式自动巡航、复位视角、1 s 数据心跳
-- 本机实测（macOS 无独显，1280×720）约 59 FPS
+- 长形库湾、山林、消落带和沿岸道路；动态反射水面、四孔重力坝、连续桥面、检修台阶、控制楼及四股泄流
+- 6 个监测站点，点击定位与本次演示过程线；默认只展开关键水位标注，减少遮挡
+- 日常巡检／暴雨预警／开闸泄洪三个预置；手动水位、开度、来水量；播放后按简化净入库量联动水位
+- 可暂停、立即恢复基准、自动巡航；1280×720 与 1440×900 桌面布局已查看
+- 新版包含反射与山林，旧版59FPS不能沿用；自动化内嵌浏览器有后台节流，未作新版固定帧率承诺
 
-运行方式：把 `demos/reservoir-twin/` 拷入 TvT.js 的 `src/plugins/reservoir/`，预览图拷到 `public/plugins/reservoir/preview/`，然后 `npx cross-env FES_ENV=predev fes dev --port 8100`，访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。完整说明与改造指南见 [demos/reservoir-twin/README.md](demos/reservoir-twin/README.md)。
+独立启动：`cd demos/reservoir-twin && npm ci && npm run dev`，访问 <http://127.0.0.1:8102/>。`npm run build` 生成可离线部署的静态 `dist/`，本地交付包在 `deliverables/reservoir-demo-web.zip`。仍可作为 TvT.js 插件运行，说明及三分钟演示流程见 [demos/reservoir-twin/README.md](demos/reservoir-twin/README.md)，证据记录见 [ACCEPTANCE.md](demos/reservoir-twin/ACCEPTANCE.md)。
 
 > 演示数据，非真实测值；库容、泄流为简化公式估算，不可用于调度决策。
 

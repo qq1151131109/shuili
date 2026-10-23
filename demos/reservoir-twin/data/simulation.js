@@ -1,4 +1,4 @@
-import { STATION_DEFS, STATION_LIMITS, toneOf } from './stations'
+import { STATION_DEFS, STATION_LIMITS, toneOf } from './stations.js'
 
 export const RESERVOIR = {
   name: '青山水库',
@@ -20,14 +20,14 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
 
 /** 库容（万 m³），演示用曲线，非实测库容表 */
 export function volumeWan(level) {
-  return 80 + 5.7 * Math.pow(Math.max(1, level - RESERVOIR.deadLevel), 1.8)
+  return 80 + 5.7 * Math.pow(Math.max(0, level - RESERVOIR.deadLevel), 1.8)
 }
 
 /** 闸孔出流（m³/s）：4 孔 × 13 m 净宽，简单孔口出流公式 */
 export function gateDischarge(level, gatePercent) {
   const opening = clamp(gatePercent, 0, 100) / 100
   if (opening <= 0) return 0
-  const head = Math.max(0.15, level - RESERVOIR.gateSill)
+  const head = Math.max(0, level - RESERVOIR.gateSill)
   return 0.62 * 52 * opening * Math.sqrt(2 * 9.81 * head)
 }
 
@@ -61,7 +61,7 @@ export function buildStationReadings({ level, rain, gate, noise = true }) {
     gate,
     seep: 62 + (level - RESERVOIR.deadLevel) * 1.65 + jitter(0.6 * n),
     disp: 2.4 + (level - RESERVOIR.deadLevel) * 0.22 + jitter(0.08 * n),
-    out: totalDischarge(level, gate) + jitter(2.2 * n),
+    out: totalDischarge(level, gate),
   }
   return STATION_DEFS.map((def) => {
     const value = Math.max(0, values[def.id])
