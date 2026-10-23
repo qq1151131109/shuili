@@ -1,0 +1,56 @@
+# Local tools, engine sources, cloned references and infrastructure
+/tools/
+/reference/*
+!/reference/README.md
+/.zcode/
+/.video_agent/
+
+# Unreal generated files and packaged distributions
+**/Binaries/
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+/ue-project/ReservoirDemoPackaged/
+/ue-project/ReservoirDemo/Content/
+/ue-project/ReservoirDemo/Platforms/
+/ue-project/ReservoirDemo/Samples/
+/ue-project/ReservoirDemo/Plugins/
+/ue-project/ReservoirDemo/.vs/
+/ue-project/ReservoirDemo/*.sln
+/ue-project/ReservoirDemo/*.slnx
+
+# Downloaded source assets and reproducible scene outputs
+/visual-pilot/polyhaven/
+/visual-pilot/vegetation/
+/visual-pilot/research/
+/visual-pilot/models/
+/visual-pilot/renders/
+/visual-pilot/*.blend*
+/visual-pilot/terrain-grid.json
+/visual-pilot/scene-manifest.json
+/visual-pilot/ue-*.json
+/visual-pilot/capture-*.json
+/visual-pilot/capture-*.txt
+/visual-pilot/api-signatures.txt
+/visual-pilot/material-statistics.json
+/ue-assets/models/
+/ue-assets/scenes/
+/ue-assets/renders/
+
+# Logs, recordings, dumps and caches
+*.log
+*.uba
+*.dmp
+*.core
+core
+core.*
+*.mp4
+*.webm
+__pycache__/
+*.py[cod]
+node_modules/
+.venv/
+.env
+.env.*
+!.env.example
+.DS_Store

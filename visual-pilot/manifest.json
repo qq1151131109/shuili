@@ -1,0 +1,131 @@
+{
+  "license_source": "https://polyhaven.com/license",
+  "files": [
+    {
+      "asset": "concrete_panels",
+      "path": "polyhaven/concrete_panels/concrete_panels_diff_2k.jpg",
+      "source": "https://polyhaven.com/a/concrete_panels",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_panels/concrete_panels_diff_2k.jpg",
+      "bytes": 2715372,
+      "md5": "339b495f2f22fd1347986bd97e0da7ae"
+    },
+    {
+      "asset": "concrete_panels",
+      "path": "polyhaven/concrete_panels/concrete_panels_nor_dx_2k.png",
+      "source": "https://polyhaven.com/a/concrete_panels",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/concrete_panels/concrete_panels_nor_dx_2k.png",
+      "bytes": 22171799,
+      "md5": "9fdd4d358faeab4e18e16c75cb56702a"
+    },
+    {
+      "asset": "concrete_panels",
+      "path": "polyhaven/concrete_panels/concrete_panels_rough_2k.jpg",
+      "source": "https://polyhaven.com/a/concrete_panels",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_panels/concrete_panels_rough_2k.jpg",
+      "bytes": 896502,
+      "md5": "f0ee36434548ef509389f4fc300f249b"
+    },
+    {
+      "asset": "rock_face",
+      "path": "polyhaven/rock_face/rock_face_diff_2k.jpg",
+      "source": "https://polyhaven.com/a/rock_face",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face/rock_face_diff_2k.jpg",
+      "bytes": 2971109,
+      "md5": "e3964bcefad9a2a758263b077b47ed64"
+    },
+    {
+      "asset": "rock_face",
+      "path": "polyhaven/rock_face/rock_face_nor_dx_2k.png",
+      "source": "https://polyhaven.com/a/rock_face",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_face/rock_face_nor_dx_2k.png",
+      "bytes": 22682802,
+      "md5": "b2c7f3d8996571cfdf22e31aabc41ba5"
+    },
+    {
+      "asset": "rock_face",
+      "path": "polyhaven/rock_face/rock_face_rough_2k.jpg",
+      "source": "https://polyhaven.com/a/rock_face",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rock_face/rock_face_rough_2k.jpg",
+      "bytes": 980027,
+      "md5": "72bdf484361d84d661a99af4f0b93bea"
+    },
+    {
+      "asset": "forest_ground_04",
+      "path": "polyhaven/forest_ground_04/forest_ground_04_diff_2k.jpg",
+      "source": "https://polyhaven.com/a/forest_ground_04",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_diff_2k.jpg",
+      "bytes": 4529321,
+      "md5": "f6ce9c8af4316c2627a4b3fbab8ad944"
+    },
+    {
+      "asset": "forest_ground_04",
+      "path": "polyhaven/forest_ground_04/forest_ground_04_nor_dx_2k.png",
+      "source": "https://polyhaven.com/a/forest_ground_04",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/forest_ground_04/forest_ground_04_nor_dx_2k.png",
+      "bytes": 9986137,
+      "md5": "d269f8896df0410506721605931f6416"
+    },
+    {
+      "asset": "forest_ground_04",
+      "path": "polyhaven/forest_ground_04/forest_ground_04_rough_2k.jpg",
+      "source": "https://polyhaven.com/a/forest_ground_04",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forest_ground_04/forest_ground_04_rough_2k.jpg",
+      "bytes": 2509805,
+      "md5": "81daa9a1d8b35dd9ffdff3aa7a74fbd9"
+    },
+    {
+      "asset": "kiara_3_morning",
+      "path": "polyhaven/kiara_3_morning/kiara_3_morning_2k.hdr",
+      "source": "https://polyhaven.com/a/kiara_3_morning",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/kiara_3_morning_2k.hdr",
+      "bytes": 6671007,
+      "md5": "f43fdb89331ab813948ddfd6dbd80bfa"
+    },
+    {
+      "asset": "boulder_01",
+      "path": "polyhaven/boulder_01/boulder_01_2k.fbx",
+      "source": "https://polyhaven.com/a/boulder_01",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/fbx/2k/boulder_01/boulder_01_2k.fbx",
+      "bytes": 6482860,
+      "md5": "e20c1ed68dc10e039761d6bda58c8ef4"
+    },
+    {
+      "asset": "boulder_01",
+      "path": "polyhaven/boulder_01/textures/boulder_01_nor_gl_2k.exr",
+      "source": "https://polyhaven.com/a/boulder_01",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/boulder_01/boulder_01_nor_gl_2k.exr",
+      "bytes": 9451901,
+      "md5": "42b8a522a3418fac8bb9de32f5266867"
+    },
+    {
+      "asset": "boulder_01",
+      "path": "polyhaven/boulder_01/textures/boulder_01_diff_2k.jpg",
+      "source": "https://polyhaven.com/a/boulder_01",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/boulder_01/boulder_01_diff_2k.jpg",
+      "bytes": 3672483,
+      "md5": "63571077317c9a2d1db95894e0268a07"
+    },
+    {
+      "asset": "boulder_01",
+      "path": "polyhaven/boulder_01/textures/boulder_01_rough_2k.exr",
+      "source": "https://polyhaven.com/a/boulder_01",
+      "license": "CC0-1.0",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/boulder_01/boulder_01_rough_2k.exr",
+      "bytes": 1767701,
+      "md5": "ec8605524663b1933c4bf98169e92850"
+    }
+  ]
+}
