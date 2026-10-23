@@ -1,35 +1,20 @@
 # 青山水库 · 数字孪生客户演示
 
-基于 TvT.js 使用的 Vue 3 / TresJS / Three.js 技术栈，既能作为 TvT.js 插件，也能独立运行和打包。场景、纹理与植被在本地生成；运行时不请求外部模型、贴图、地图或账号服务。
+基于 TvT.js 的 Vue 3 / TresJS / Three.js 水库场景插件。场景、纹理与植被在本地生成；插件场景不请求外部模型、贴图、地图或账号服务。
 
 这是可交互的水库展示样板：程序化地形和建筑不对应真实水库，全部监测数据及水量计算均为演示值。
 
-## 独立启动（推荐）
+## 运行
 
-从仓库根目录执行：
+通过 TvT.js 加载水库插件，安装方法见下方“安装到 TvT.js”。当前本机基座在 `reference/04-frontend3d/three-vue-tres/`，正式插件源码维护在本目录。
 
-```bash
-cd demos/reservoir-twin
-npm ci
-npm run dev
-```
-
-访问 <http://127.0.0.1:8102/>。首次安装依赖需要联网，安装完后运行无需外网。
-
-## 静态交付
+在 TvT.js 目录启动：
 
 ```bash
-npm run build
-npm run preview
+npx cross-env FES_ENV=predev fes dev --port 8100
 ```
 
-`dist/` 即可部署的完整静态站点，资源引用使用相对路径，可部署在子目录。必须通过 HTTP 服务打开，不能双击 HTML 使用。已生成便于传送的压缩包位于 `deliverables/reservoir-demo-web.zip`（仓库根目录）。
-
-```bash
-python3 -m http.server 8102 --bind 127.0.0.1 --directory dist
-```
-
-使用上述命令前先停止占用 8102 的预览服务。第三方许可随静态交付包保留在 `THIRD_PARTY_NOTICES.txt`。
+访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。第三方许可说明保留在 `THIRD_PARTY_NOTICES.txt`。
 
 ## 建议演示顺序（约 3 分钟）
 
@@ -53,12 +38,13 @@ python3 -m http.server 8102 --bind 127.0.0.1 --directory dist
 
 ## 验证
 
+从仓库根目录执行：
+
 ```bash
-node checks/simulation.mjs
-npm run build
+node demos/reservoir-twin/checks/simulation.mjs
 ```
 
-验收记录见 [ACCEPTANCE.md](ACCEPTANCE.md)，包含浏览器实际操作及截图对应的覆盖范围。构建通过只证明产物可生成，不能代替视觉验收。
+该检查直接使用 Node.js 运行，无需单独安装插件依赖。验收记录见 [ACCEPTANCE.md](ACCEPTANCE.md)，包含浏览器实际操作及截图对应的覆盖范围。
 
 新版自动化内嵌浏览器存在 rAF 节流，无法据此给出可靠连续帧率；旧版“59 FPS”不适用于新版。默认 DPR=1、反射分辨率512、实例化植被及坝体合批用于控制开销。诊断句柄 `window.__rtWorld` 包含 `getRenderer()`、`stats`、`getCamera()` 和场景对象，仅用于本地排查，不代表性能承诺。
 
@@ -92,7 +78,7 @@ cp /path/to/shuili/demos/reservoir-twin/preview/reservoir.png public/plugins/res
 npx cross-env FES_ENV=predev fes dev --port 8100
 ```
 
-访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。不要把 `node_modules/`、`dist/` 或独立启动入口整体复制进插件目录。
+访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。
 
 ## 范围
 

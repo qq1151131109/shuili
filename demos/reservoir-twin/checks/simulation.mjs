@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
-import { gateDischarge, overflowDischarge, totalDischarge, volumeWan, buildStationReadings } from '../data/simulation.js'
+import { readFile } from 'node:fs/promises'
+
+const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+const stationsSource = await readFile(new URL('../data/stations.js', import.meta.url), 'utf8')
+const simulationSource = await readFile(new URL('../data/simulation.js', import.meta.url), 'utf8')
+const { gateDischarge, overflowDischarge, totalDischarge, volumeWan, buildStationReadings } = await import(
+  moduleUrl(simulationSource.replace("'./stations.js'", JSON.stringify(moduleUrl(stationsSource)))),
+)
 
 assert.equal(gateDischarge(168, 100), 0)
 assert.equal(gateDischarge(182, 100), 0)

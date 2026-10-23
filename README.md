@@ -50,7 +50,7 @@ python3 visual-pilot/scripts/fetch_evaluation_assets.py
 - 可暂停、立即恢复基准、自动巡航；1280×720 与 1440×900 桌面布局已查看
 - 新版包含反射与山林，旧版59FPS不能沿用；自动化内嵌浏览器有后台节流，未作新版固定帧率承诺
 
-独立启动：`cd demos/reservoir-twin && npm ci && npm run dev`，访问 <http://127.0.0.1:8102/>。`npm run build` 生成可离线部署的静态 `dist/`，本地交付包在 `deliverables/reservoir-demo-web.zip`。仍可作为 TvT.js 插件运行，说明及三分钟演示流程见 [demos/reservoir-twin/README.md](demos/reservoir-twin/README.md)，证据记录见 [ACCEPTANCE.md](demos/reservoir-twin/ACCEPTANCE.md)。
+通过 TvT.js 加载水库插件，访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。正式插件源码在 `demos/reservoir-twin/`，不单独维护应用启动入口或网页交付包。安装说明及三分钟演示流程见 [demos/reservoir-twin/README.md](demos/reservoir-twin/README.md)，证据记录见 [ACCEPTANCE.md](demos/reservoir-twin/ACCEPTANCE.md)。
 
 > 演示数据，非真实测值；库容、泄流为简化公式估算，不可用于调度决策。
 
