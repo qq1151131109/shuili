@@ -17,11 +17,14 @@
             <div class="rt-chart-axis"><span>最小 {{ minText }}</span><span>最大 {{ maxText }}</span></div>
         </div>
         <dl class="rt-detail-meta">
+            <div v-if="station.location"><dt>示意位置</dt><dd data-testid="detail-location">{{ station.location }}</dd></div>
             <div><dt>情景阈值</dt><dd>{{ limitText }}</dd></div>
             <div><dt>读数更新于</dt><dd data-testid="detail-updated-at">{{ updatedAt }}</dd></div>
             <div><dt>数据来源</dt><dd>本地演示计算</dd></div>
         </dl>
-        <p class="rt-detail-note">过程线仅记录本次演示；载入情景或恢复基准后重新开始。阈值与计算结果均不用于调度决策。</p>
+        <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
+        <p class="rt-detail-note">测点位置、水尺与读数均为示意，不代表真实采集。过程线仅记录本次演示；载入情景或恢复基准后重新开始，不用于调度决策。</p>
+        <button type="button" class="rt-btn rt-detail-scene" data-testid="detail-view-scene" @click="$emit('view-scene')">回到场景查看测点</button>
     </aside>
 </template>
 
@@ -33,7 +36,7 @@ const props = defineProps({
     limits: { type: Object, default: () => ({}) },
     updatedAt: { type: String, default: '' },
 })
-defineEmits(['close'])
+defineEmits(['close', 'view-scene'])
 const toneColor = computed(() => props.station.tone === 'danger' ? '#e9a49a' : props.station.tone === 'warn' ? '#ddbc86' : '#83bfae')
 const toneLabel = computed(() => props.station.tone === 'danger' ? '情景告警 · 超出演示高阈值' : props.station.tone === 'warn' ? '情景告警 · 超出演示关注值' : '演示读数 · 阈值内')
 const values = computed(() => props.history.length ? props.history : [props.station.value])

@@ -1,0 +1,27 @@
+// 站址尚未配置；Asia/Shanghai 仅为演示显示时区，不代表真实水库所在地。
+export const SITE_CONFIG = {
+    name: '水库演示站址（待配置）',
+    timezone: 'Asia/Shanghai',
+    coordinates: { lat: null, lon: null },
+    // 示意模型北向从 -Z 向 +X 旋转的角度；0 表示 +X 东、+Y 上、+Z 南，未经现场方向校准。
+    northOffsetDeg: 0,
+    // 仅供太阳/时间演示；不代表真实水库位置，也不作为实时天气请求坐标。
+    solarFallback: {
+        name: '太阳时间演示点（非真实站址）',
+        coordinates: { lat: 30, lon: 120 },
+        timezone: 'Asia/Shanghai',
+    },
+    cameras: [],
+    weather: {
+        enabled: false,
+        provider: null, // 'open-meteo' | 'proxy'；配置后仍须用户点击“跟随天气”。
+        // Open-Meteo 免费接口仅供非商用开发评估；商用须另行取得许可/订阅。
+        // 使用前核对 https://open-meteo.com/en/terms 与 https://open-meteo.com/en/pricing。
+        openMeteoNonCommercial: false,
+        // 商用：本站后端代理地址，如 '/api/weather'。密钥仅保存在服务端。
+        // 代理接收 latitude/longitude/timezone/current/timeformat 等查询参数，
+        // 返回与 Open-Meteo current/current_units 相同的公开天气字段和单位。
+        proxyUrl: '',
+        proxySourceLabel: '站址天气服务',
+    },
+}

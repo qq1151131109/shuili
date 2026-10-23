@@ -6,11 +6,14 @@
 import * as THREE from 'three'
 import { nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useTresContext, useLoop } from '@tresjs/core'
-import { SCENE, createTerrain, terrainHeight } from '../../common/terrain'
+import { SCENE, createTerrain } from '../../common/terrain'
 import { createWaterMaterial, createWaterSurface } from '../../common/water'
 import { createDam } from '../../common/dam'
 import { createLandscape } from '../../common/landscape'
+import { createWeatherEffects, environmentStyle } from '../../common/environment'
 import { createStationMarker } from './stations'
+import { boxCorners, fitPerspectiveView, stationViewBounds, suspendFlightDamping } from './camera.js'
+import { labelViewport, layoutStationLabel } from './labels.js'
 import { CRUISE_VIEWS, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
 
 const props = defineProps({
@@ -21,6 +24,9 @@ const props = defineProps({
     focus: { type: Object, default: () => ({ id: '', nonce: 0 }) },
     cruise: { type: Boolean, default: false },
     resetNonce: { type: Number, default: 0 },
+    quality: { type: String, default: 'auto' },
+    weather: { type: Object, default: () => ({ condition: 'clear', isDay: true }) },
+    daylight: { type: Object, default: null },
 })
 const emit = defineEmits(['select'])
 
@@ -33,6 +39,10 @@ const ready = shallowRef(false)
 
 let sky
 let sunLight
+let hemisphereLight
+let fillLight
+let weatherEffects
+let nightLamps
 let terrain
 let lakeMesh
 let riverMesh
@@ -61,6 +71,54 @@ let spillCurrent = 0
 let cruiseIndex = 0
 let cruiseTimer = 0
 let hoverId = ''
+let restoreDamping
+let resizeObserver
+let cameraMode = 'overview'
+let viewport = { width: 1, height: 1, obstacles: [] }
+let viewportAt = -Infinity
+const damBounds = new THREE.Box3()
+let fittedPose = null
+
+function finishFlight() {
+    fly.active = false
+    restoreDamping?.()
+    restoreDamping = null
+}
+
+function fittedView(view, bounds = damBounds) {
+    const cam = activeCamera()
+    const ctrl = currentControl()
+    if (!cam) return view
+    const fitted = fitPerspectiveView(cam, view, bounds)
+    if (ctrl) ctrl.maxDistance = Math.max(ctrl.maxDistance, new THREE.Vector3(...fitted.pos).distanceTo(new THREE.Vector3(...fitted.target)) * 1.08)
+    return fitted
+}
+
+function overview(duration = 1.6) {
+    cameraMode = 'overview'
+    const view = fittedView(OVERVIEW_VIEW)
+    fittedPose = view
+    flyTo(view.pos, view.target, duration)
+}
+
+function handleResize() {
+    const cam = activeCamera()
+    if (!cam || !canvasEl) return
+    viewport = labelViewport(canvasEl)
+    viewportAt = performance.now()
+    cam.aspect = viewport.width / Math.max(1, viewport.height)
+    cam.updateProjectionMatrix()
+    // 仅自动总览受 resize 调整；用户拖动/缩放后保留其视角。
+    if (cameraMode === 'overview' && !props.selectedId && !props.cruise) {
+        const ctrl = currentControl()
+        const unchanged = !fittedPose || fly.active || (cam.position.distanceTo(new THREE.Vector3(...fittedPose.pos)) < 1 && ctrl?.target.distanceTo(new THREE.Vector3(...fittedPose.target)) < 1)
+        if (unchanged) overview(0.65)
+        else cameraMode = 'manual'
+    } else if (props.cruise && cameraMode === 'cruise') {
+        const view = fittedView(CRUISE_VIEWS[cruiseIndex])
+        flyTo(view.pos, view.target, 0.65)
+    }
+}
 
 const fly = {
     active: false,
@@ -86,6 +144,7 @@ function flyTo(position, target, duration = 1.6) {
     const cam = activeCamera()
     const ctrl = currentControl()
     if (!cam || !ctrl) return
+    if (!fly.active) restoreDamping = suspendFlightDamping(ctrl)
     fly.fromPos.copy(cam.position)
     fly.fromTarget.copy(ctrl.target)
     fly.toPos.set(...position)
@@ -103,12 +162,19 @@ function buildSky() {
             uHorizon: { value: new THREE.Color('#d9e2df') },
             uSunDir: { value: new THREE.Vector3(-180, 290, -240).normalize() },
             uSunColor: { value: new THREE.Color('#ffe7c2') },
+            uSunVisibility: { value: 1 },
+            uCloudCover: { value: 0.12 },
+            uCloudBrightness: { value: 0.7 },
+            uTime: { value: 0 },
+            uSkyRadius: { value: 2800 },
         },
         vertexShader: /* glsl */ `
+            uniform float uSkyRadius;
             varying vec3 vDir;
             void main() {
                 vDir = normalize(position);
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                // 使用当前 render camera 的旋转，兼容水面反射的虚拟相机，去掉平移。
+                gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * normalize(position) * uSkyRadius, 1.0);
             }
         `,
         fragmentShader: /* glsl */ `
@@ -116,15 +182,29 @@ function buildSky() {
             uniform vec3 uHorizon;
             uniform vec3 uSunDir;
             uniform vec3 uSunColor;
+            uniform float uSunVisibility;
+            uniform float uCloudCover;
+            uniform float uCloudBrightness;
+            uniform float uTime;
             varying vec3 vDir;
+            float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float noise(vec2 p) {
+                vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+                return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1)), f.x), f.y);
+            }
             void main() {
                 vec3 dir = normalize(vDir);
                 float h = clamp(dir.y * 1.5, 0.0, 1.0);
                 vec3 col = mix(uHorizon, uTop, pow(h, 0.78));
+                vec2 cloudUV = dir.xz / max(0.22, dir.y + 0.38) * 3.0 + vec2(uTime * 0.002, 0.0);
+                float cloudNoise = noise(cloudUV) * 0.65 + noise(cloudUV * 2.1) * 0.35;
+                float cloud = smoothstep(1.0 - uCloudCover * 0.9, 1.15 - uCloudCover * 0.65, cloudNoise) * smoothstep(0.0, 0.28, dir.y);
+                col = mix(col, mix(uHorizon, vec3(uCloudBrightness), 0.35), cloud * uCloudCover * 0.5);
                 float sun = max(dot(dir, normalize(uSunDir)), 0.0);
-                col += uSunColor * pow(sun, 420.0) * 2.2;
-                col += uSunColor * pow(sun, 9.0) * 0.14;
+                col += uSunColor * (pow(sun, 420.0) * 2.2 + pow(sun, 9.0) * 0.14) * uSunVisibility;
                 gl_FragColor = vec4(col, 1.0);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
             }
         `,
         side: THREE.BackSide,
@@ -133,11 +213,17 @@ function buildSky() {
     })
     sky = new THREE.Mesh(geometry, material)
     sky.name = 'sky'
+    sky.frustumCulled = false
+    sky.renderOrder = -100
+    sky.onBeforeRender = (_renderer, _scene, renderCamera) => {
+        sky.material.uniforms.uSkyRadius.value = Math.min(2800, renderCamera.far * 0.9)
+    }
     root.add(sky)
 }
 
 function buildLights() {
     const hemi = new THREE.HemisphereLight('#dae7ef', '#58604f', 2.0)
+    hemisphereLight = hemi
     root.add(hemi)
 
     sunLight = new THREE.DirectionalLight('#fff0d9', 3.0)
@@ -158,7 +244,83 @@ function buildLights() {
 
     const fill = new THREE.DirectionalLight('#c4d7e4', 0.65)
     fill.position.set(-240, 140, -180)
+    fillLight = fill
     root.add(fill)
+}
+
+function buildNightLights() {
+    nightLamps = new THREE.Group()
+    nightLamps.name = 'night-lighting'
+    const glow = new THREE.MeshStandardMaterial({ color: '#d4c7a4', emissive: '#ffe1a4', emissiveIntensity: 0 })
+    nightLamps.userData.glow = glow
+    for (const x of [-140, -100, -60, 42, 82, 122, 158]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, 4.5, 6), new THREE.MeshStandardMaterial({ color: '#68757a' }))
+        pole.position.set(x, 35.4, 73)
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), glow)
+        bulb.position.set(x, 37.8, 73)
+        nightLamps.add(pole, bulb)
+    }
+    for (const x of [-112, 0, 112]) {
+        const light = new THREE.PointLight('#ffd8a0', 0, 170, 2)
+        light.position.set(x, 44, 80)
+        light.castShadow = false
+        nightLamps.add(light)
+    }
+    root.add(nightLamps)
+}
+
+function applyEnvironment() {
+    if (!sky || !sunLight) return
+    const style = environmentStyle(props.weather, props.daylight)
+    const uniforms = sky.material.uniforms
+    uniforms.uTop.value.copy(style.top)
+    uniforms.uHorizon.value.copy(style.horizon)
+    uniforms.uSunColor.value.copy(style.sun)
+    uniforms.uSunDir.value.set(...style.sunDirection)
+    uniforms.uSunVisibility.value = style.sunVisibility
+    uniforms.uCloudCover.value = style.cloudCover
+    uniforms.uCloudBrightness.value = style.cloudBrightness
+    sunLight.color.copy(style.sun)
+    if (!damBounds.isEmpty()) sunLight.target.position.copy(damBounds.getCenter(new THREE.Vector3()))
+    sunLight.position.copy(sunLight.target.position).addScaledVector(uniforms.uSunDir.value, 520)
+    // 低太阳角度也把坝体投影完整收进阴影相机；直射低于地平线时强度为零。
+    sunLight.updateWorldMatrix(true, false)
+    sunLight.target.updateWorldMatrix(true, false)
+    sunLight.shadow.updateMatrices(sunLight)
+    const shadowBounds = new THREE.Box3().setFromPoints(boxCorners(damBounds).map(point => point.applyMatrix4(sunLight.shadow.camera.matrixWorldInverse)))
+    const shadowCamera = sunLight.shadow.camera
+    shadowCamera.left = shadowBounds.min.x - 24
+    shadowCamera.right = shadowBounds.max.x + 24
+    shadowCamera.bottom = shadowBounds.min.y - 24
+    shadowCamera.top = shadowBounds.max.y + 24
+    shadowCamera.near = Math.max(1, -shadowBounds.max.z - 80)
+    shadowCamera.far = Math.max(shadowCamera.near + 100, -shadowBounds.min.z + 100)
+    shadowCamera.updateProjectionMatrix()
+    sunLight.intensity = style.sunIntensity
+    hemisphereLight.intensity = style.ambient
+    fillLight.intensity = style.fill
+    if (scene.value.fog) {
+        scene.value.fog.color.copy(style.fog)
+        scene.value.fog.near = style.fogNear
+        scene.value.fog.far = style.fogFar
+    }
+    // 灯杆与灯罩白天仍存在，仅光照和自发光随夜色渐变。
+    nightLamps.userData.glow.emissiveIntensity = style.lampFactor * 2
+    for (const lamp of nightLamps.children) if (lamp.isLight) lamp.intensity = style.lampFactor * 1900
+    for (const descriptor of [lakeMaterial, riverMaterial]) {
+        if (!descriptor?.uniforms) continue
+        descriptor.uniforms.sunColor.value.copy(style.sun).multiplyScalar(style.sunVisibility)
+        descriptor.uniforms.sunDirection.value.set(...style.sunDirection)
+        descriptor.uniforms.waterColor.value.set('#22595a').multiplyScalar(0.48 + style.day * 0.52)
+        descriptor.uniforms.distortionScale.value = 0.7 + (style.precipitation === 'rain' ? style.intensity * 0.8 : 0)
+    }
+    lakeMesh?.userData.invalidateReflection?.()
+    riverMesh?.userData.invalidateReflection?.()
+}
+
+function applyQuality() {
+    for (const water of [lakeMesh, riverMesh]) water?.userData.setQuality?.(props.quality)
+    if (sunLight) sunLight.castShadow = props.quality !== 'balanced'
 }
 
 function buildWater() {
@@ -202,6 +364,13 @@ function buildWater() {
 function buildDam() {
     damRefs = createDam()
     root.add(damRefs.group)
+    damRefs.group.updateWorldMatrix(true, true)
+    damBounds.setFromObject(damRefs.group)
+    const gaugeLine = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.12, 0.08), new THREE.MeshBasicMaterial({ color: '#ff9b48' }))
+    gaugeLine.name = 'gauge-water-intersection'
+    gaugeLine.position.set(-58, waterY, 57.68)
+    damRefs.gaugeLine = gaugeLine
+    root.add(gaugeLine)
 }
 
 function buildStations() {
@@ -214,14 +383,27 @@ function buildStations() {
         })()
         const anchorGroup = new THREE.Group()
         anchorGroup.name = `anchor-${def.id}`
-        let baseY = anchor.y ?? 0
-        if (def.id === 'level') baseY = waterY + 0.4
-        else if (def.id === 'rain') baseY = terrainHeight(anchor.x, anchor.z) + 1.5
+        const baseY = def.id === 'level' ? waterY + 0.4 : anchor.y
         anchorGroup.position.set(anchor.x, baseY, anchor.z)
+        if (anchor.labelOffset) marker.sprite.position.set(...anchor.labelOffset)
+        marker.labelOrigin = marker.sprite.position.clone()
+        const leader = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), marker.sprite.position.clone()]),
+            new THREE.LineBasicMaterial({ color: def.color, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }),
+        )
+        leader.renderOrder = 19
+        markerGroup.add(leader)
+        marker.leader = leader
+        if (def.id === 'seep') {
+            marker.node.visible = false
+            marker.ring.visible = false
+            marker.hit.position.copy(marker.sprite.position)
+        }
         anchorGroup.add(markerGroup)
         root.add(anchorGroup)
         markers.set(def.id, { marker, anchorGroup })
-        hitMeshes.push(marker.hit)
+        marker.sprite.userData.stationId = def.id
+        hitMeshes.push(marker.hit, marker.sprite)
         marker.update({ valueText: def.text, tone: def.tone })
     }
 }
@@ -252,6 +434,11 @@ function bindPointer() {
     canvasEl.addEventListener('pointerdown', onPointerDown)
     canvasEl.addEventListener('pointerup', onPointerUp)
     canvasEl.addEventListener('pointerleave', onPointerLeave)
+    canvasEl.addEventListener('pointercancel', onPointerLeave)
+    canvasEl.addEventListener('wheel', onUserZoom, { passive: true })
+    resizeObserver = new ResizeObserver(handleResize)
+    resizeObserver.observe(canvasEl)
+    handleResize()
 }
 
 let pointerDownAt = null
@@ -265,12 +452,20 @@ function pickStation(event) {
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
     )
     raycaster.setFromCamera(pointerNdc, cam)
-    const hits = raycaster.intersectObjects(hitMeshes, false)
+    const hits = raycaster.intersectObjects(hitMeshes.filter(object => object.visible && object.parent?.visible), false)
     return hits.length ? hits[0].object.userData.stationId : ''
 }
 
 function onPointerMove(event) {
-    if (pointerDownAt) return
+    if (pointerDownAt) {
+        if (Math.hypot(event.clientX - pointerDownAt.x, event.clientY - pointerDownAt.y) > 6) {
+            pointerDownAt.dragged = true
+            finishFlight()
+            cameraMode = 'manual'
+            cruiseTimer = 0
+        }
+        return
+    }
     const id = pickStation(event)
     if (id !== hoverId) {
         hoverId = id
@@ -279,15 +474,25 @@ function onPointerMove(event) {
 }
 
 function onPointerDown(event) {
-    fly.active = false
-    pointerDownAt = { x: event.clientX, y: event.clientY }
+    if (pointerDownAt && pointerDownAt.id !== event.pointerId) {
+        finishFlight()
+        cameraMode = 'manual'
+    }
+    pointerDownAt = { x: event.clientX, y: event.clientY, id: event.pointerId, dragged: false }
+}
+
+function onUserZoom() {
+    finishFlight()
+    cameraMode = 'manual'
+    cruiseTimer = 0
 }
 
 function onPointerUp(event) {
     if (!pointerDownAt) return
     const moved = Math.hypot(event.clientX - pointerDownAt.x, event.clientY - pointerDownAt.y)
+    const dragged = pointerDownAt.dragged
     pointerDownAt = null
-    if (moved > 6) return
+    if (moved > 6 || dragged) return
     const id = pickStation(event)
     if (id) emit('select', id)
 }
@@ -302,35 +507,50 @@ function updateFocus() {
     const id = props.focus?.id
     const view = STATION_VIEWS[id]
     if (!view) return
-    flyTo(view.pos, view.target, 1.5)
+    cameraMode = 'focus'
+    let desired = view
+    if (id === 'level') {
+        const y = SCENE.elevationToY(props.level)
+        desired = { pos: [-64, y + 8, 14], target: [-58, y, 57.8] }
+    }
+    const adapted = fittedView(desired, stationViewBounds(id, desired.target))
+    flyTo(adapted.pos, adapted.target, 1.5)
 }
 
 function updateStationPoses(t) {
     const cam = activeCamera()
-    for (const [id, entry] of markers) {
+    if (!cam || !canvasEl) return
+    if (performance.now() - viewportAt > 250) {
+        viewport = labelViewport(canvasEl)
+        viewportAt = performance.now()
+    }
+    cam.updateMatrixWorld()
+    root.updateMatrixWorld(true)
+    const avoid = []
+    // 被选测站优先获得安全区域，次级标签不会把它挤走。
+    const entries = [...markers].sort(([a], [b]) => Number(b === props.selectedId) - Number(a === props.selectedId))
+    for (const [id, entry] of entries) {
         const marker = entry.marker
-        if (cam) {
-            marker.sprite.getWorldPosition(tmpVec3)
-            const distance = cam.position.distanceTo(tmpVec3)
-            const scale = THREE.MathUtils.clamp(distance * 0.165, 15, 130)
-            marker.sprite.scale.set(scale, scale * 0.25, 1)
-        }
         const selected = props.selectedId === id
         const hovered = hoverId === id
-        marker.sprite.visible = (!props.selectedId && id === 'level') || selected || hovered
-        marker.pillar.visible = selected || hovered
-        marker.pulse.visible = selected || hovered
-        const scale = selected ? 1.18 : hovered ? 1.08 : 1
+        const readingGauge = props.selectedId === 'level'
+        const close = cam.position.distanceTo(entry.anchorGroup.getWorldPosition(tmpVec3)) < 170
+        if (id === 'level') entry.anchorGroup.position.y = waterY + 0.4
+        const showLabel = !readingGauge && ((!props.selectedId && id === 'level') || selected || hovered)
+        marker.sprite.visible = showLabel && layoutStationLabel(marker, cam, viewport, { compact: !selected, avoid })
+        marker.leader.visible = marker.sprite.visible
+        marker.pillar.visible = false
+        marker.node.visible = id !== 'seep' && !readingGauge && !close
+        marker.ring.visible = id !== 'seep' && !readingGauge && !close
+        marker.pulse.visible = id !== 'seep' && !readingGauge && !close && (selected || hovered)
+        marker.hit.visible = !readingGauge || id !== 'level'
+        // 近景关闭覆盖仪器的实体装饰；小拾取体仍可供交互。
+        const scale = selected ? 1.1 : hovered ? 1.05 : 1
         marker.ring.scale.setScalar(scale)
         marker.node.rotation.y = t * 1.2
-
         const phase = (t * 0.55 + (id.length % 5) * 0.13) % 1
-        marker.pulse.scale.setScalar(1 + phase * 1.5)
-        marker.pulse.material.opacity = (1 - phase) * (selected ? 0.7 : 0.35)
-
-        if (id === 'level') {
-            entry.anchorGroup.position.y = waterY + 0.4
-        }
+        marker.pulse.scale.setScalar(1 + phase * 1.1)
+        marker.pulse.material.opacity = (1 - phase) * (selected ? 0.4 : 0.25)
     }
 }
 
@@ -348,6 +568,11 @@ onMounted(async () => {
     buildWater()
     buildDam()
     buildStations()
+    weatherEffects = createWeatherEffects({ mobile: window.innerWidth <= 700 })
+    root.add(weatherEffects.group)
+    buildNightLights()
+    applyEnvironment()
+    applyQuality()
 
     ready.value = true
     if (typeof window !== 'undefined') window.__rtWorld = { root, scene: scene.value, damRefs, lakeMesh, riverMesh, landscape, getCamera: () => activeCamera(), getControls: () => currentControl(), getRenderer: () => renderer.instance, stats, terrain, THREE }
@@ -356,8 +581,16 @@ onMounted(async () => {
     const cam = activeCamera()
     const ctrl = currentControl()
     if (cam && ctrl) {
-        cam.position.set(...OVERVIEW_VIEW.pos)
-        ctrl.target.set(...OVERVIEW_VIEW.target)
+        canvasEl = document.querySelector('.rt-canvas canvas')
+        if (canvasEl) {
+            const rect = canvasEl.getBoundingClientRect()
+            cam.aspect = rect.width / Math.max(1, rect.height)
+            cam.updateProjectionMatrix()
+        }
+        const view = fittedView(OVERVIEW_VIEW)
+        fittedPose = view
+        cam.position.set(...view.pos)
+        ctrl.target.set(...view.target)
         ctrl.update?.()
     }
     attachPointer()
@@ -375,10 +608,9 @@ onMounted(async () => {
         clock.elapsed += dt
         const t = clock.elapsed
 
-        // 水位平滑跟随
-        const targetY = SCENE.elevationToY(props.level)
-        waterY += (targetY - waterY) * Math.min(1, dt * 2.6)
+        waterY = SCENE.elevationToY(props.level)
         lakeMesh.position.y = waterY
+        damRefs.gaugeLine.position.y = waterY
 
         // 水面着色器
         lakeMaterial.uniforms.uTime.value = t
@@ -408,7 +640,8 @@ onMounted(async () => {
             beacon.material.emissiveIntensity = props.level >= 185 ? 0.5 + blink * 2.2 : 0.1
         }
 
-        updateStationPoses(t)
+        sky.material.uniforms.uTime.value = t
+        if (activeCamera()) weatherEffects.update(Math.min(dt, 0.1), props.weather, activeCamera())
 
         // 相机动画
         if (fly.active) {
@@ -421,16 +654,18 @@ onMounted(async () => {
                 ctrl2.target.lerpVectors(fly.fromTarget, fly.toTarget, k)
                 ctrl2.update?.()
             }
-            if (fly.t >= 1) fly.active = false
+            if (fly.t >= 1) finishFlight()
         } else if (props.cruise) {
             cruiseTimer += dt
             if (cruiseTimer > (CRUISE_VIEWS[cruiseIndex % CRUISE_VIEWS.length].hold ?? 7)) {
                 cruiseTimer = 0
                 cruiseIndex = (cruiseIndex + 1) % CRUISE_VIEWS.length
-                const view = CRUISE_VIEWS[cruiseIndex]
+                cameraMode = 'cruise'
+                const view = fittedView(CRUISE_VIEWS[cruiseIndex])
                 flyTo(view.pos, view.target, 3.2)
             }
         }
+        updateStationPoses(t)
     }
     stopLoop = onBeforeRender(animate)
     // Desktop webviews can suspend rAF while still showing a captured page.
@@ -441,28 +676,38 @@ onMounted(async () => {
 })
 
 
+watch(() => [props.weather, props.daylight], applyEnvironment, { deep: true })
+watch(() => props.quality, applyQuality)
 watch(() => props.stations, updateLabels, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
-watch(() => props.resetNonce, () => flyTo(OVERVIEW_VIEW.pos, OVERVIEW_VIEW.target, 1.6))
+watch(() => props.resetNonce, () => overview(1.6))
 watch(() => props.cruise, (on) => {
-    if (!on && !props.selectedId) fly.active = false
+    if (!on && !props.selectedId) finishFlight()
     if (on) {
+        cameraMode = 'cruise'
         cruiseIndex = 0
         cruiseTimer = 0
-        const view = CRUISE_VIEWS[0]
+        const view = fittedView(CRUISE_VIEWS[0])
         flyTo(view.pos, view.target, 2.4)
     }
 })
 onBeforeUnmount(() => {
     stopLoop?.off?.()
+    finishFlight()
+    resizeObserver?.disconnect()
     clearInterval(animationHeartbeat)
     if (canvasEl) {
         canvasEl.removeEventListener('pointermove', onPointerMove)
         canvasEl.removeEventListener('pointerdown', onPointerDown)
         canvasEl.removeEventListener('pointerup', onPointerUp)
         canvasEl.removeEventListener('pointerleave', onPointerLeave)
+        canvasEl.removeEventListener('pointercancel', onPointerLeave)
+        canvasEl.removeEventListener('wheel', onUserZoom)
         delete canvasEl.dataset.reservoirBound
     }
+    // Tres 可能已递归释放并移除 root 子节点；通过保留引用释放 Water 私有资源。
+    lakeMesh?.userData.disposeWater?.()
+    riverMesh?.userData.disposeWater?.()
     scene.value.fog = previousFog
     const textures = new Set(), materials = new Set(), geometries = new Set()
     root.traverse((object) => {

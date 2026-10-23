@@ -52,21 +52,31 @@ function jitter(amount) {
   return (Math.random() - 0.5) * 2 * amount
 }
 
-/** 由情景状态生成各站点当前读数（页面每秒调用一次） */
-export function buildStationReadings({ level, rain, gate, noise = true }) {
+/**
+ * 由情景状态生成模拟读数，非实测数据。
+ * rain / stationRain 是本地雨量站模拟情景值；不读取天气服务或天气动画降雨强度。
+ * 保留 rain 入参以兼容现有调用，明确的 stationRain 优先；天气数据不能作为替代输入。
+ */
+export function buildStationReadings({ level, rain = 0, stationRain = rain, gate, noise = true }) {
   const n = noise ? 1 : 0
+  const head = Math.max(0, level - RESERVOIR.deadLevel)
   const values = {
     level: level + jitter(0.006 * n),
-    rain: rain,
+    rain: stationRain,
     gate,
-    seep: 62 + (level - RESERVOIR.deadLevel) * 1.65 + jitter(0.6 * n),
-    disp: 2.4 + (level - RESERVOIR.deadLevel) * 0.22 + jitter(0.08 * n),
+    seep: 62 + head * 1.65 + jitter(0.6 * n),
+    seepage: 0.35 + head * 0.13 + jitter(0.035 * n),
+    disp: 2.4 + head * 0.22 + jitter(0.08 * n),
+    dispRight: 2.1 + head * 0.205 + jitter(0.07 * n),
+    dispBench: 1.2 + head * 0.145 + jitter(0.05 * n),
     out: totalDischarge(level, gate),
   }
   return STATION_DEFS.map((def) => {
     const value = Math.max(0, values[def.id])
     return {
       ...def,
+      simulated: true,
+      source: '本地情景模拟（非实测）',
       value,
       text: value.toFixed(def.decimals),
       tone: toneOf(def.id, value),

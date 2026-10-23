@@ -6,7 +6,7 @@
             </div>
             <div>
                 <h1 class="rt-title">青山水库 <span>数字孪生</span></h1>
-                <p class="rt-subtitle">QINGSHAN RESERVOIR / 三维环境演示</p>
+                <p class="rt-subtitle">QINGSHAN RESERVOIR / 三维环境演示 · 模拟数据</p>
             </div>
         </div>
         <div class="rt-header-state" :data-tone="status.tone" data-testid="scenario-status">
@@ -15,7 +15,8 @@
             <span class="rt-header-level">{{ level.toFixed(2) }} <small>m</small></span>
         </div>
         <div class="rt-actions">
-            <span class="rt-demo-badge">模拟数据</span>
+            <span class="rt-quality" data-testid="quality-status" :data-quality="quality" :data-dpr="dpr">{{ qualityLabels[quality] || '自动' }} · DPR {{ dpr.toFixed(2) }}</span>
+            <button type="button" class="rt-btn" data-testid="view-gauge" @click="$emit('view-gauge')">查看水尺</button>
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
             <button type="button" class="rt-btn" data-testid="reset-view" @click="$emit('reset-view')">复位视角</button>
             <div class="rt-clock"><span>本地时钟</span><time data-testid="hud-clock">{{ clock }}</time></div>
@@ -29,6 +30,9 @@ defineProps({
     level: { type: Number, default: 0 },
     status: { type: Object, default: () => ({ label: '情景平稳', tone: 'normal' }) },
     cruise: { type: Boolean, default: false },
+    quality: { type: String, default: 'auto' },
+    dpr: { type: Number, default: 1 },
 })
-defineEmits(['toggle-cruise', 'reset-view'])
+const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
+defineEmits(['toggle-cruise', 'reset-view', 'view-gauge'])
 </script>

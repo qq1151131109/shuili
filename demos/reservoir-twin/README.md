@@ -1,71 +1,12 @@
-# 青山水库 · 数字孪生客户演示
+# 青山水库 · 数字孪生演示插件
 
-基于 TvT.js 的 Vue 3 / TresJS / Three.js 水库场景插件。场景、纹理与植被在本地生成；插件场景不请求外部模型、贴图、地图或账号服务。
+基于 TvT.js 的 Vue 3 / TresJS / Three.js 水库场景插件。正式源码在本目录；本机运行副本在 `reference/04-frontend3d/three-vue-tres/src/plugins/reservoir/`。保留插件形式，无独立应用或 ZIP 包。
 
-这是可交互的水库展示样板：程序化地形和建筑不对应真实水库，全部监测数据及水量计算均为演示值。
+场景、纹理与植被本地生成，不对应真实水库。全部测站与水量计算为模拟数据；天气和视频按配置单独接入。默认没有外部天气请求、真实视频或地图服务。
 
-## 运行
+## 运行与安装
 
-通过 TvT.js 加载水库插件，安装方法见下方“安装到 TvT.js”。当前本机基座在 `reference/04-frontend3d/three-vue-tres/`，正式插件源码维护在本目录。
-
-在 TvT.js 目录启动：
-
-```bash
-npx cross-env FES_ENV=predev fes dev --port 8100
-```
-
-访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。第三方许可说明保留在 `THIRD_PARTY_NOTICES.txt`。
-
-## 建议演示顺序（约 3 分钟）
-
-1. **日常巡检**：先看总览。山林、库湾、消落带、沿岸道路、大坝与管理设施构成完整环境；水面有动态细波和山体倒影。
-2. **点选测站**：选择“闸门开度”或“坝体渗压”，相机会定位到测点，右侧显示读数、阈值及本次演示过程线。默认只显示关键水位标注，选中后才展开其他标注。
-3. **暴雨预警**：一键载入 185.90 m / 雨量 13.2 mm/h / 来水 760 m³/s，展示阈值告警。预置以暂停快照载入，可反复复现。
-4. **开闸泄洪**：载入 187.00 m / 开度 65%，查看四股泄槽水流、闸叶升降、消力池和下泄计算。选择闸门测点可查看近景。
-5. **展开参数并播放**：设定起始水位、开度、来水量，再点击“播放推演”。每个实际秒推进 1 分钟情景时间，以净入库量反算水位；暂停后读数保持。
-6. **恢复基准**：即时重置水位、开度、来水、雨量、历史、告警及视角。场景巡航可自动切换五个机位，选择测点会停止巡航并定位。
-
-演示时可以说明“可替换为客户的 DEM/CAD/无人机模型并接入现有监测平台”；不要将本场景或简化出流公式称为实测成果或调度仿真。
-
-## 本次视觉重做
-
-- 不规则长形库湾、两岸山林、远山空气透视，替代原先的盆状地形。
-- 地形采样纹理裁剪水面，随水位变化形成岸线；512×512 反射目标与本地细波法线。
-- 约 3200 棵实例化树木，沿岸道路、岸石与消落带建立尺度感。
-- 四孔重力坝含贯通交通桥、路标与栏杆、闸门加劲结构、启闭平台、贴坡检修阶梯、排水设施、两层管理楼及支墩平台。
-- 混凝土细颗粒、雨痕与施工缝，静态几何按材质合批；四股泄槽水幕共用材质。
-- 克制深蓝/青绿界面；六站全可见，详情按需展开，参数默认折叠；兼容 1280×720 和 1440×900 桌面布局。
-
-## 验证
-
-从仓库根目录执行：
-
-```bash
-node demos/reservoir-twin/checks/simulation.mjs
-```
-
-该检查直接使用 Node.js 运行，无需单独安装插件依赖。验收记录见 [ACCEPTANCE.md](ACCEPTANCE.md)，包含浏览器实际操作及截图对应的覆盖范围。
-
-新版自动化内嵌浏览器存在 rAF 节流，无法据此给出可靠连续帧率；旧版“59 FPS”不适用于新版。默认 DPR=1、反射分辨率512、实例化植被及坝体合批用于控制开销。诊断句柄 `window.__rtWorld` 包含 `getRenderer()`、`stats`、`getCamera()` 和场景对象，仅用于本地排查，不代表性能承诺。
-
-## 工程结构与真实项目替换
-
-| 路径 | 改造入口 |
-|---|---|
-| `common/terrain.js` | 高度场、统一高度采样纹理、场景高程基准；真实 DEM 替换这里 |
-| `common/water.js` | 水面反射/法线、岸线遮罩、四股水幕与水花 |
-| `common/landscape.js` | 实例化树木、岸石、沿岸道路 |
-| `common/dam.js` | 坝型、桥面、闸室、控制楼与消力池；可替换为 CAD 导出的 glTF |
-| `data/stations.js` | 测站名称/编号/单位/阈值、世界坐标、定位及巡航机位 |
-| `data/simulation.js` | 简化库容与出流公式，接实测曲线前不可用于业务决策 |
-| `pages/reservoir.vue` | 演示状态与定时器；真实数据接入应独立实现 WebSocket/MQTT/接口适配 |
-| `components/hud/` | 页面组件与统一 `reservoir.css` |
-
-高程映射 `y=(H−168)×1.6`；汛限185m、坝顶188m。示意库容为 `80+5.7×max(0,H−168)^1.8` 万m³。低于182m闸底时闸孔出流为零；水位高于185.6m时有独立的简化溢流分量。该溢流口径只为展示状态联动，须用真实闸坝规则替换。
-
-## 安装到 TvT.js
-
-在 TvT.js 目录执行（替换源码路径）：
+在已有 TvT.js 基座目录安装插件（替换源码路径）：
 
 ```bash
 mkdir -p src/plugins/reservoir public/plugins/reservoir/preview
@@ -78,8 +19,105 @@ cp /path/to/shuili/demos/reservoir-twin/preview/reservoir.png public/plugins/res
 npx cross-env FES_ENV=predev fes dev --port 8100
 ```
 
-访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。
+插件地址：<http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。第三方许可见 `THIRD_PARTY_NOTICES.txt`。项目规则要求未经明确验证授权不自动启动服务、构建或浏览器调试；以上仅为运行说明。
 
-## 范围
+## 演示顺序
 
-桌面浏览器、示意场景、模拟数据与交互流程适合产品能力展示。尚未接入真实测站、真实地形或校准工程模型；未承诺低端机器的固定帧率，也未做移动设备实机性能验收。
+1. **日常巡检**：观察库湾、山林、岸线、交通桥、闸门与尾水。九项测点支持列表定位，详情显示具体部位、阈值与本次过程线。
+2. **查看水尺**：页头按钮切到上游读尺机位。坝面水尺每 0.2m 一小格、每米标数字，量程 168–190m；橙线、水面和数字水位使用同一高程映射。188m 以上红区表示超坝顶危险演示范围。
+3. **定位仪器**：雨量筒位于左岸高地；左右坝顶四分点和中部马道分别设置位移桩；渗压为坝内埋点，外侧采集箱及虚线表示示意剖面；坝后渗流单列 L/s 及量水堰，与 kPa 渗压分开。所有位置均为程序化示意，不能作为工程布点设计。
+4. **暴雨预警／开闸泄洪**：载入暂停快照；观察告警、门叶、水幕与消力池。天气保持独立，预置中的模拟雨量不会自动充当天气实况。
+5. **参数与播放**：设定起始水位、开度、来水，每个实际秒推进一分钟情景时间，用净入库量反算水位。恢复基准会重置水位、雨量、历史、告警和视角；环境模式独立保留。
+6. **时间与环境**：默认跟随站址当前时间；拖动24小时时间轴按分钟观察清晨、正午、日落、暮光与夜晚，或加速播放一天（1实际秒=10演示分钟，约144秒播放24小时后自动暂停）。太阳方向、阴影、天空、水面和设施照明连续联动。晴阴雨雪独立设置，不模拟积雪或流域产汇流。
+7. **现场视频**：默认显示未接入；配置后点击才加载，打开弹窗手动播放，用于人工对照水尺。目前没有视频识别或现场／模型一致性自动校验。
+
+## 手机清晰度与画质
+
+移除固定 DPR=1，保留抗锯齿。画质由“环境设置”统一控制，尺寸、屏幕方向和档位变化后更新，不按瞬时帧率反复切换分辨率。
+
+| 档位 | 渲染 DPR | 水面反射 |
+|---|---|---|
+| 自适应 | 设备 DPR，最高2；按场景面积约600万像素预算、最低1 | 768，约66ms更新间隔 |
+| 流畅 | 最高1.5，受设备DPR限制 | 512，约120ms；关闭太阳阴影 |
+| 高清 | 最高2，受设备DPR限制 | 1024，约33ms |
+
+反射更新间隔仅用于静止视角；相机、投影或水面高度变化时立即重绘，使反射图像与投影保持一致。手机及短横屏采用滚动布局，页头不覆盖场景，选测点会回到三维区域。无独显设备可先试流畅档。尚无移动设备实机验收，不承诺固定帧率；浏览器缩放、视频压缩或设备GPU限制仍可能影响观感。
+
+## 连续太阳时间与现场光线
+
+`common/solar.js` 采用 NOAA 常用近似公式，按 Unix 时间、站址经纬度计算太阳几何高度与真北方位。时间轴使用站址 IANA 时区，处理跨日、夏令时和极昼夜；不会把浏览器所在地当成水库所在地。拖动会暂停并进入演示时间，“回到当前”恢复实时时间。太阳模型不需要联网。
+
+真实站址未配置时，仅使用 `SITE_CONFIG.solarFallback` 中明确标识的演示点（纬度30°、经度120°、Asia/Shanghai），不向天气接口发送这个演示坐标。配置真实 `coordinates/timezone` 后自动改用站址；`northOffsetDeg` 指模型北向从 -Z 向 +X 旋转的角度，默认 +X东、+Y上、+Z南，现场交付前需按模型方向校准。
+
+光照是太阳位置与天气条件驱动的视觉近似，不是现场照度测量。模型不含大气折射、真实地平线与遮挡校准；并不保证现场每朵云造成的瞬时明暗一致。进一步贴近实景需接现场照度或太阳辐射数据，并结合实景标定。摄像头自动曝光会改变画面亮度，不能直接将像素亮度当照度。
+
+时间与天气模式独立。手动时间配“跟随天气”时沿用最近一次有效天气条件，不代表所选时刻的历史或预报；模拟雨量站、水量推演和本地采集更新时间不受环境时间轴改写。
+
+## 天气接入
+
+唯一站址配置入口为 `data/site.js` 的 `SITE_CONFIG`。默认经纬度 `null`、天气关闭，不自动定位或猜测站址。`Asia/Shanghai` 只是演示时区，接入前需替换为真实站址信息。
+
+商用接入示例：
+
+```js
+coordinates: { lat: /* 真实纬度 */, lon: /* 真实经度 */ },
+timezone: 'Asia/Shanghai',
+weather: {
+    enabled: true,
+    provider: 'proxy',
+    proxyUrl: '/api/weather',
+    proxySourceLabel: '客户授权天气服务',
+}
+```
+
+后端代理须使用有适用商用授权的数据源，密钥留在服务端。配置地址不含查询参数、账号密码或密钥；前端附加 latitude、longitude、timezone、current、timeformat=unixtime、wind_speed_unit=ms 等参数。响应须符合 `data/weather.js` 中 `current/current_units` 字段与单位约定，包括 `weather_code/is_day/cloud_cover/rain/snowfall/wind_speed_10m/temperature_2m/time`。`time` 为 Unix 秒或含明确时区的 ISO；风速 m/s、雨 mm、雪 cm、温度 °C。
+
+非商用开发评估可设 `provider:'open-meteo'` 并显式设 `openMeteoNonCommercial:true`。免费接口有非商用限制，接入前核对其[条款](https://open-meteo.com/en/terms)与[价格](https://open-meteo.com/en/pricing)；配置后仍需点击“跟随天气”才联网。
+
+每15分钟刷新、12秒超时、30分钟判过期。失败保留上次环境并标过期，拒绝未来、陈旧及倒退响应；手动切换和卸载会中止请求。天气降水只改变环境，不写入模拟雨量站或水量推演。
+
+## 摄像头接入
+
+在 `SITE_CONFIG.cameras` 配置：
+
+```js
+[{ id: 'gauge-camera', label: '上游水尺摄像机',
+   url: 'https://customer.example/gauge.m3u8', type: 'hls',
+   sourceLabel: '客户视频网关' }]
+```
+
+可选 `observedAt` 只填真实采集元数据时间，不以本地时钟冒充。支持 HTTP(S) MP4/WebM 和浏览器原生 HLS（例如 Safari）；RTSP 需网关转换，WebRTC 需另接专用播放器。类型支持不代表编码、权限、跨域或源服务已验证。点击打开才附加视频源，不自动播放；关闭、切换或卸载时停止并清除源。
+
+## 静态检查与验证范围
+
+从主仓库根目录执行：
+
+```bash
+node demos/reservoir-twin/checks/simulation.mjs
+node demos/reservoir-twin/checks/weather.mjs
+node demos/reservoir-twin/checks/quality.mjs
+node demos/reservoir-twin/checks/integration.mjs
+node demos/reservoir-twin/checks/solar.mjs
+node demos/reservoir-twin/checks/world.mjs
+node demos/reservoir-twin/checks/daylight-ui.mjs
+```
+
+前两项为独立 Node 检查；涉及SFC/Three的检查使用已有TvT基座依赖，不安装包或启动应用。几何检查使用Canvas桩，不代替渲染验收。已完成本轮桌面、390×844竖屏和844×390横屏浏览器复测，连续光照、水尺无遮挡、手机完整坝体、雨天雾色及夜灯证据见 `preview/continuous-daylight-2026-10-23/`。完整覆盖与限制见 [ACCEPTANCE.md](ACCEPTANCE.md)。`preview/field-test-2026-10-23/` 保留修复前问题，根目录旧图属于更早版本；尚无手机真机或真实天气／视频源验收。
+
+## 工程替换入口
+
+| 路径 | 用途 |
+|---|---|
+| `common/terrain.js`、`landscape.js` | 高度场、岸线采样、实例化树木、道路与岸石 |
+| `common/dam.js`、`instruments.js` | 坝体、闸门、消力池、水尺和实体仪器 |
+| `common/water.js` | 分档反射、法线、岸线裁剪、水幕 |
+| `common/environment.js` | 连续天空、天气雾色、雨雪粒子与照明参数 |
+| `common/solar.js`、`useDaylight.js` | 太阳位置、时区转换、24小时时间控制 |
+| `components/world/camera.js`、`labels.js` | 包围盒取景、飞行惯性、标签像素限界与避让 |
+| `common/quality.js` | DPR预算和档位 |
+| `data/site.js`、`weather.js`、`common/useWeather.js` | 站址配置、天气适配与请求生命周期 |
+| `data/stations.js` | 九项测点、阈值、实体锚点、标签偏移、定位机位 |
+| `data/simulation.js` | 简化库容／出流与模拟测值 |
+| `pages/reservoir.vue`、`components/hud/` | 页面状态、面板与视频入口 |
+
+高程映射 `y=(H−168)×1.6`，汛限185m、坝顶188m；示意库容 `80+5.7×max(0,H−168)^1.8` 万m³。低于182m闸底时闸孔出流为零，185.6m以上有独立简化溢流分量。尚未接入真实测站、DEM、校准库容或闸坝规则，不用于调度决策。

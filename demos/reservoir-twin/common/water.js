@@ -27,12 +27,14 @@ export function createWaterMaterial(options = {}) {
 
 export function createWaterSurface({ width, depth, y, centerZ, material, segmentsX = 1, segmentsZ = 1 }) {
   const mesh = new Water(new THREE.PlaneGeometry(width, depth, segmentsX, segmentsZ), {
-    textureWidth: 512, textureHeight: 512, waterNormals: normalTexture(),
+    textureWidth: 768, textureHeight: 768, waterNormals: normalTexture(),
     sunDirection: new THREE.Vector3(-260, 300, 220).normalize(),
     sunColor: '#fff1d9', waterColor: '#1f6665', distortionScale: 0.9,
     alpha: 1, size: 1.5, fog: false,
   })
   const mat = mesh.material
+  const waterNormals = mat.uniforms.normalSampler.value
+  let disposed = false
   mat.fragmentShader = mat.fragmentShader.replace('float rf0 = 0.3;', 'float rf0 = 0.06;').replace('vec3 outgoingLight = albedo;', 'vec3 outgoingLight = albedo * vec3(0.65, 0.87, 0.9);')
   mat.uniforms.uHeight = { value: getHeightTexture() }
   mat.uniforms.uBounds = { value: new THREE.Vector4(TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.minZ, TERRAIN_BOUNDS.maxX - TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.maxZ - TERRAIN_BOUNDS.minZ) }
@@ -55,23 +57,54 @@ export function createWaterSurface({ width, depth, y, centerZ, material, segment
     gl_FragColor = vec4(outgoingLight, alpha);`)
   const renderReflection = mesh.onBeforeRender
   let reflectionTarget
+  let lastReflection = -Infinity
+  let quality = 'auto'
+  let targetSize = 768
+  let reflectionDirty = true
+  mesh.userData.invalidateReflection = () => { reflectionDirty = true }
+  const previousCamera = new THREE.Matrix4()
+  const previousProjection = new THREE.Matrix4()
+  const previousSurface = new THREE.Matrix4()
+  mesh.userData.setQuality = (next) => {
+    if (disposed) return
+    quality = next
+    targetSize = next === 'high' ? 1024 : next === 'balanced' ? 512 : 768
+    reflectionTarget?.setSize(targetSize, targetSize)
+    reflectionDirty = true
+  }
   mesh.userData.disposeWater = () => {
+    if (disposed) return
+    disposed = true
     reflectionTarget?.dispose()
-    mat.uniforms.normalSampler.value.dispose()
+    reflectionTarget = null
+    waterNormals.dispose()
   }
   mesh.onBeforeRender = function (renderer, scene, camera) {
+    if (disposed) return
+    const now = performance.now()
+    const interval = quality === 'high' ? 33 : quality === 'balanced' ? 120 : 66
+    const viewChanged = !previousCamera.equals(camera.matrixWorld) || !previousProjection.equals(camera.projectionMatrix) || !previousSurface.equals(mesh.matrixWorld)
+    // Reflection projection and texture must remain paired while the camera or water plane moves.
+    if (reflectionTarget && !reflectionDirty && !viewChanged && now - lastReflection < interval) return
+    lastReflection = now
+    previousCamera.copy(camera.matrixWorld)
+    previousProjection.copy(camera.projectionMatrix)
+    previousSurface.copy(mesh.matrixWorld)
     const hidden = []
     scene.traverse((object) => {
-      if (object !== mesh && (object.isWater || object.name.startsWith('anchor-'))) {
+      if (object !== mesh && (object.isWater || (object.name.startsWith('anchor-') || object.name === 'weather-effects'))) {
         if (object.visible) { hidden.push(object); object.visible = false }
       }
     })
     const setTarget = renderer.setRenderTarget
     if (!reflectionTarget) renderer.setRenderTarget = function (target, ...args) {
-      if (target?.texture === mat.uniforms.mirrorSampler.value) reflectionTarget = target
+      if (target?.texture === mat.uniforms.mirrorSampler.value) { reflectionTarget = target; target.setSize(targetSize, targetSize) }
       return setTarget.call(renderer, target, ...args)
     }
-    try { renderReflection.call(mesh, renderer, scene, camera) }
+    try {
+      renderReflection.call(mesh, renderer, scene, camera)
+      reflectionDirty = false
+    }
     finally {
       renderer.setRenderTarget = setTarget
       hidden.forEach((object) => { object.visible = true })

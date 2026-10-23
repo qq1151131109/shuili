@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { SCENE } from './terrain'
 import { createSpillMaterial, createFoamMaterial } from './water'
+import { createInstruments } from './instruments.js'
 
 // 确定性颗粒、模板色差和雨痕；UV 使用世界尺寸，长坝面不会拉伸成色带。
 function createConcreteTexture() {
@@ -197,6 +198,18 @@ export function createDam() {
   railing(-halfLength, 86, crestY + 0.32, zCrestEnd - 0.85)
   railing(114, halfLength, crestY + 0.32, zCrestEnd - 0.85)
   for (const [x0, x1] of wings) railing(x0, x1, 3.28, faceZ(3) + 2)
+
+  // 两段中部马道沿下游坝面设置，中央 x=-26..26 泄槽始终敞开。
+  // 左段中点 x=-98 的观测桩及右段渗压采集箱均由 instruments 创建。
+  const benchY = 16
+  const benchZ = faceZ(benchY) + 1.6
+  for (const [x0, x1] of wings) {
+    box('mid-height-bench', [x1 - x0, 0.55, 3.6], [(x0 + x1) / 2, benchY - 0.275, benchZ], edgeConcrete)
+    railing(x0, x1, benchY, benchZ + 1.65)
+    for (let x = x0 + 6; x < x1; x += 12) {
+      prism([[faceZ(benchY - 3), benchY - 3], [benchZ + 1.65, benchY - 0.55], [faceZ(benchY - 0.55), benchY - 0.55]], x - 0.22, x + 0.22, concreteDark)
+    }
+  }
 
   const gateCount = 4
   const bayWidth = spillHalfWidth * 2 / gateCount
@@ -407,42 +420,85 @@ export function createDam() {
   foam.renderOrder = 4
   group.add(foam)
 
-  // 水位尺每一米都通过同一高程函数映射，纹理像素中心与 PlaneGeometry 对齐。
+  // 168..190m 始终复用同一高程映射；188m 以上仅为超坝顶危险演示量程。
   const minElevation = 168
-  const maxElevation = SCENE.yToElevation(crestY)
+  const maxElevation = 190
+  const gaugeWidth = 4.8
   const gaugeCanvas = document.createElement('canvas')
-  gaugeCanvas.width = 160
-  gaugeCanvas.height = 1536
+  gaugeCanvas.width = 768
+  gaugeCanvas.height = 4096
   const ctx = gaugeCanvas.getContext('2d')
-  ctx.fillStyle = '#eee9d8'
+  ctx.fillStyle = '#f5efdc'
   ctx.fillRect(0, 0, gaugeCanvas.width, gaugeCanvas.height)
   const gaugeBottom = SCENE.elevationToY(minElevation)
   const gaugeTop = SCENE.elevationToY(maxElevation)
   const gaugeHeight = gaugeTop - gaugeBottom
   const pixelY = (elevation) => (gaugeTop - SCENE.elevationToY(elevation)) / gaugeHeight * gaugeCanvas.height
+  const dangerHeight = pixelY(SCENE.yToElevation(crestY))
+  ctx.fillStyle = '#f0b5a0'
+  ctx.fillRect(0, 0, gaugeCanvas.width, dangerHeight)
+  ctx.strokeStyle = '#5b5143'
+  ctx.lineWidth = 8
+  ctx.strokeRect(4, 4, gaugeCanvas.width - 8, gaugeCanvas.height - 8)
   for (let tick = 0; tick <= Math.round((maxElevation - minElevation) * 5); tick++) {
     const elevation = minElevation + tick / 5
     const major = tick % 5 === 0
     const y = pixelY(elevation)
-    ctx.fillStyle = major && Math.round(elevation) % 5 === 0 ? '#9a3f32' : '#343e3a'
-    ctx.fillRect(major ? 75 : 112, Math.max(0, Math.min(gaugeCanvas.height - 3, y - 1.5)), major ? 77 : 40, major ? 4 : 2)
+    ctx.fillStyle = elevation >= 188 || (major && Math.round(elevation) % 5 === 0) ? '#943025' : '#263932'
+    ctx.fillRect(major ? 360 : 535, Math.max(0, Math.min(gaugeCanvas.height - 7, y - 3)), major ? 380 : 205, major ? 10 : 5)
     if (major) {
-      ctx.font = '600 31px Menlo, monospace'
+      ctx.font = '700 116px Menlo, monospace'
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
-      ctx.fillText(String(Math.round(elevation)), 5, Math.max(20, Math.min(gaugeCanvas.height - 20, y)))
+      ctx.fillText(String(Math.round(elevation)), 22, Math.max(64, Math.min(gaugeCanvas.height - 64, y)))
     }
   }
   const gaugeTexture = new THREE.CanvasTexture(gaugeCanvas)
   gaugeTexture.colorSpace = THREE.SRGBColorSpace
+  gaugeTexture.anisotropy = 8
   const gauge = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.6, gaugeHeight),
-    new THREE.MeshStandardMaterial({ map: gaugeTexture, roughness: 0.85 }),
+    new THREE.PlaneGeometry(gaugeWidth, gaugeHeight),
+    new THREE.MeshStandardMaterial({ map: gaugeTexture, roughness: 0.85, side: THREE.DoubleSide }),
   )
-  gauge.name = 'elevation-gauge-168-188m'
-  gauge.position.set(-58, (gaugeBottom + gaugeTop) / 2, zStart - 0.12)
+  gauge.name = 'elevation-gauge-168-190m'
+  gauge.position.set(-58, (gaugeBottom + gaugeTop) / 2, zStart - 0.2)
   gauge.rotation.y = Math.PI
+  gauge.userData = {
+    minElevation, maxElevation, width: gaugeWidth, bottomY: gaugeBottom, topY: gaugeTop,
+    crestElevation: SCENE.yToElevation(crestY),
+    elevationToY: SCENE.elevationToY, yToElevation: SCENE.yToElevation,
+    description: '上游坝面模拟水尺；188m 以上红色区域为超坝顶危险演示量程，支架延伸，非设计。',
+  }
   group.add(gauge)
+  // 水尺背板和上延支架位于尺面之后；支架落到坝顶，不遮挡从上游观察的数字。
+  box('upstream-gauge-backing', [gaugeWidth + 0.18, gaugeHeight + 0.12, 0.07], [-58, (gaugeBottom + gaugeTop) / 2, zStart - 0.115], edgeConcrete)
+  for (const dx of [-2.6, 2.6]) {
+    box('gauge-extension-bracket', [0.16, gaugeTop - crestY + 0.9, 0.16], [-58 + dx, (gaugeTop + crestY) / 2 + 0.2, zStart + 0.15], metal)
+    box('gauge-extension-crest-foot', [0.5, 0.15, 1.3], [-58 + dx, crestY + 0.075, zStart + 0.45], metal)
+    box('gauge-wall-spacer', [0.16, 0.16, 0.45], [-58 + dx, crestY + 0.65, zStart - 0.025], metal)
+  }
+  box('gauge-extension-crossbar', [5.5, 0.16, 0.16], [-58, gaugeTop + 0.5, zStart + 0.15], metal)
+  const warningCanvas = document.createElement('canvas')
+  warningCanvas.width = 1024
+  warningCanvas.height = 160
+  const warningCtx = warningCanvas.getContext('2d')
+  warningCtx.fillStyle = '#7e3026'
+  warningCtx.fillRect(0, 0, 1024, 160)
+  warningCtx.fillStyle = '#fff1da'
+  warningCtx.font = '700 64px "PingFang SC", "Microsoft YaHei", sans-serif'
+  warningCtx.textAlign = 'center'
+  warningCtx.textBaseline = 'middle'
+  warningCtx.fillText('超坝顶危险量程 · 模拟示意', 512, 80)
+  const warningTexture = new THREE.CanvasTexture(warningCanvas)
+  warningTexture.colorSpace = THREE.SRGBColorSpace
+  const gaugeWarning = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.6), new THREE.MeshStandardMaterial({ map: warningTexture, side: THREE.DoubleSide, roughness: 0.85 }))
+  gaugeWarning.name = 'gauge-above-crest-danger-range-illustrative'
+  gaugeWarning.position.set(-58, gaugeTop + 1.3, zStart - 0.21)
+  gaugeWarning.rotation.y = Math.PI
+  group.add(gaugeWarning)
+
+  const instruments = createInstruments()
+  group.add(instruments.group)
 
   // 每种静态材质仅一个 mesh，无 geometry groups / 多材质额外 draw call。
   for (const [material, parts] of batches) {
@@ -454,7 +510,8 @@ export function createDam() {
   }
   group.userData.staticBatchCount = batches.size
   group.userData.waterLevels = { chuteEndY, chuteEndZ, basinFloorY: -3.5, basinWaterY: -1.1, basinStartZ: 108, basinEndZ: 132 }
-  return { group, gateLeaves, spillMaterial, foamMaterial, beacons }
+  group.userData.midBench = { y: benchY, z: benchZ, wings, description: '中部马道示意，分左右非溢流坝段，中央泄槽留空。' }
+  return { group, gateLeaves, spillMaterial, foamMaterial, beacons, gauge, gaugeWarning, instruments }
 }
 
 // 输入已展开三角形，保留独立水幕 UV / 门叶局部坐标，完成后释放临时几何。

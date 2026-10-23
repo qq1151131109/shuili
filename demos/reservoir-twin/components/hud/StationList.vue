@@ -4,9 +4,13 @@
             <div><h2 id="rt-stations-title">水情监测</h2><p>{{ stations.length }} 个演示测点</p></div>
             <span class="rt-small-badge">{{ playing ? '演算中' : '已暂停' }}</span>
         </div>
-        <div class="rt-station-list">
+        <div class="rt-station-groups" role="group" aria-label="测点分组">
+            <button id="rt-stations-key" type="button" :aria-pressed="group === 'key'" aria-controls="rt-station-items" @click="group = 'key'">关键 {{ keyStations.length }} 项</button>
+            <button id="rt-stations-more" type="button" :aria-pressed="group === 'more'" aria-controls="rt-station-items" @click="group = 'more'">更多 {{ moreStations.length }} 项<span v-if="moreAlarmCount" class="rt-station-alarm-count"> · {{ moreAlarmCount }} 告警</span></button>
+        </div>
+        <div id="rt-station-items" class="rt-station-list" role="group" :aria-labelledby="group === 'key' ? 'rt-stations-key' : 'rt-stations-more'">
             <button
-                v-for="(station, index) in stations"
+                v-for="station in visibleStations"
                 :key="station.id"
                 type="button"
                 class="rt-station"
@@ -14,24 +18,34 @@
                 :data-tone="station.tone"
                 :data-testid="`station-${station.id}`"
                 :aria-pressed="selectedId === station.id"
-                :aria-label="`${station.name} ${station.text} ${station.unit}，${station.tone === 'normal' ? '情景正常' : '情景告警'}，查看详情`"
+                :aria-label="`${station.name} ${station.text} ${station.unit}，${station.source || '数据来源未提供'}，${station.tone === 'normal' ? '情景正常' : '情景告警'}，查看详情`"
                 @click="$emit('select', station.id)"
             >
-                <span class="rt-station-index" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
-                <span class="rt-station-meta"><b>{{ station.name }}</b><small>{{ station.code }}</small></span>
+                <span class="rt-station-meta"><b>{{ station.name }}</b><small :title="station.source">{{ station.source || '数据来源未提供' }}</small></span>
                 <span class="rt-station-value">{{ station.text }}<small>{{ station.unit }}</small></span>
                 <span class="rt-station-dot" aria-hidden="true" />
             </button>
         </div>
-        <p class="rt-panel-foot">{{ playing ? '演示计算 · 每秒推进 1 分钟' : '模拟快照 · 播放后更新' }}</p>
+        <p class="rt-panel-foot">{{ playing ? '演示计算 · 每秒推进 1 分钟' : '模拟快照 · 播放后更新' }}<span v-if="group === 'more'"> · 雨量 / 更多位移 / 出库</span></p>
     </aside>
 </template>
 
 <script setup>
-defineProps({
+import { computed, ref, watch } from 'vue'
+const props = defineProps({
     stations: { type: Array, default: () => [] },
     selectedId: { type: String, default: '' },
     playing: { type: Boolean, default: false },
 })
 defineEmits(['select'])
+// 仅对列表视图分组，保持 stations 中实体顺序和每一条原始读数不变。
+const keyIds = ['level', 'gate', 'disp', 'seepage', 'seep']
+const group = ref('key')
+const keyStations = computed(() => keyIds.map((id) => props.stations.find((station) => station.id === id)).filter(Boolean))
+const moreStations = computed(() => props.stations.filter((station) => !keyIds.includes(station.id)))
+const visibleStations = computed(() => group.value === 'key' ? keyStations.value : moreStations.value)
+const moreAlarmCount = computed(() => moreStations.value.filter((station) => station.tone === 'warn' || station.tone === 'danger').length)
+watch(() => props.selectedId, (id) => {
+    if (id && props.stations.some((station) => station.id === id)) group.value = keyIds.includes(id) ? 'key' : 'more'
+})
 </script>

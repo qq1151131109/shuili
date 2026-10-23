@@ -1,6 +1,6 @@
 <template>
     <main class="rt-root" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset">
-        <div class="rt-canvas" data-testid="reservoir-scene" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点">
+        <div ref="sceneElement" class="rt-canvas" data-testid="reservoir-scene" :data-quality="quality" :data-dpr="canvasState.dpr" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点" tabindex="-1">
             <TresCanvas v-bind="canvasState">
                 <TresPerspectiveCamera :position="[350, 245, 445]" :fov="46" :near="0.5" :far="4000" />
                 <OrbitControls
@@ -20,6 +20,9 @@
                     :focus="focus"
                     :cruise="cruise"
                     :reset-nonce="resetNonce"
+                    :quality="quality"
+                    :weather="weather"
+                    :daylight="daylight"
                     @select="selectStation"
                 />
             </TresCanvas>
@@ -29,19 +32,26 @@
             :level="liveLevel"
             :status="status"
             :cruise="cruise"
+            :quality="quality"
+            :dpr="canvasState.dpr"
+            @view-gauge="selectStation('level')"
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
         />
         <AlarmBanner :level="liveLevel" :limit="RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" />
         <StationList :stations="stations" :selected-id="selectedId" :playing="playing" @select="selectStation" />
+        <div class="rt-right-panels" aria-label="测点详情与视频接入">
         <StationDetail
             v-if="selectedStation"
             :station="selectedStation"
             :history="history[selectedStation.id] || []"
             :limits="STATION_LIMITS[selectedStation.id]"
             :updated-at="updatedAt"
+            @view-scene="showScene"
             @close="clearSelection"
         />
+        <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" />
+        </div>
         <ScenarioPanel
             :scenario="scenario"
             :readouts="readouts"
@@ -55,13 +65,22 @@
             @toggle-play="togglePlay"
             @reset="resetScenario"
         />
-        <footer class="rt-footnote">程序化场景 · 全部为演示数据 · 不用于调度决策</footer>
+        <EnvironmentPanel
+            :weather="weather" :mode="weatherMode" :status="weatherStatus" :error="weatherError"
+            :can-follow="canFollow" :quality="quality"
+            :daylight="daylight" :time-mode="timeMode" :time-playing="timePlaying" :time-minute="timeMinute"
+            :date-label="dateLabel" :time-label="timeLabel" :location-label="locationLabel"
+            @update:time-minute="setMinute" @time-play="setPlaying(!timePlaying)" @time-live="setLive"
+            @manual="setManual" @update:mode="setWeatherMode" @refresh="refreshWeather"
+            @update:quality="quality = $event"
+        />
+        <footer class="rt-footnote">程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策</footer>
         <div class="rt-hint">拖动旋转 / 滚轮缩放 / 选择测点定位</div>
     </main>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ACESFilmicToneMapping, PCFSoftShadowMap, SRGBColorSpace } from 'three'
 import { TresCanvas } from '@tresjs/core'
 import { OrbitControls } from '@tresjs/cientos'
@@ -71,15 +90,28 @@ import StationList from '../components/hud/StationList.vue'
 import StationDetail from '../components/hud/StationDetail.vue'
 import ScenarioPanel from '../components/hud/ScenarioPanel.vue'
 import AlarmBanner from '../components/hud/AlarmBanner.vue'
+import CameraPanel from '../components/hud/CameraPanel.vue'
+import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
+import { useWeather } from '../common/useWeather'
+import { useDaylight } from '../common/useDaylight'
+import { SITE_CONFIG } from '../data/site'
+import { resolveQuality } from '../common/quality'
 import { STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 
+const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
+    refresh: refreshWeather, setManual, setMode: setWeatherMode } = useWeather(SITE_CONFIG)
+const { daylight, timeMode, playing: timePlaying, minute: timeMinute, dateLabel, timeLabel, locationLabel,
+    setMinute, setPlaying, setLive } = useDaylight(SITE_CONFIG)
+const quality = ref('auto')
+const sceneElement = ref(null)
+const initialQuality = resolveQuality({ deviceDpr: typeof window === 'undefined' ? 1 : window.devicePixelRatio })
 const canvasState = reactive({
     clearColor: '#102330',
     shadows: true,
     alpha: false,
     antialias: true,
-    dpr: 1,
+    dpr: initialQuality.dpr,
     outputColorSpace: SRGBColorSpace,
     toneMapping: ACESFilmicToneMapping,
     toneMappingExposure: 0.98,
@@ -177,6 +209,11 @@ function selectStation(id) {
     focus.id = id
     focus.nonce += 1
     cruise.value = false
+    showScene()
+}
+function showScene() {
+    if (typeof window === 'undefined' || !window.matchMedia('(max-width: 700px), (max-height: 640px)').matches) return
+    sceneElement.value?.scrollIntoView({ block: 'start', behavior: 'auto' })
 }
 function clearSelection() {
     selectedId.value = ''
@@ -221,14 +258,34 @@ function togglePlay() {
 function toggleCruise() {
     cruise.value = !cruise.value
     if (cruise.value) clearSelection()
+    showScene()
 }
 function resetView() {
     cruise.value = false
     clearSelection()
     resetNonce.value += 1
+    showScene()
 }
 let timer = null
+let qualityTimer = null
+let sceneResizeObserver = null
+function refreshQuality() {
+    const rect = sceneElement.value?.getBoundingClientRect()
+    canvasState.dpr = resolveQuality({ mode: quality.value, deviceDpr: window.devicePixelRatio, width: rect?.width, height: rect?.height }).dpr
+}
+function scheduleQualityRefresh() {
+    clearTimeout(qualityTimer)
+    qualityTimer = setTimeout(refreshQuality, 120)
+}
+watch(quality, scheduleQualityRefresh)
 onMounted(() => {
+    refreshQuality()
+    window.addEventListener('resize', scheduleQualityRefresh)
+    window.addEventListener('orientationchange', scheduleQualityRefresh)
+    if (typeof ResizeObserver !== 'undefined') {
+        sceneResizeObserver = new ResizeObserver(scheduleQualityRefresh)
+        sceneResizeObserver.observe(sceneElement.value)
+    }
     timer = setInterval(() => {
         clock.value = timeFormatter.format(new Date())
         tick()
@@ -236,6 +293,10 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
     if (timer) clearInterval(timer)
+    clearTimeout(qualityTimer)
+    sceneResizeObserver?.disconnect()
+    window.removeEventListener('resize', scheduleQualityRefresh)
+    window.removeEventListener('orientationchange', scheduleQualityRefresh)
 })
 </script>
 

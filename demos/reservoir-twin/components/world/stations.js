@@ -95,19 +95,19 @@ export function createStationMarker(def) {
     depthWrite: false,
     side: THREE.DoubleSide,
   })
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.12, 6, 32), ringMat)
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.075, 6, 24), ringMat)
   ring.rotation.x = -Math.PI / 2
   ring.position.y = 0.25
   group.add(ring)
 
-  const pulse = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.1, 6, 32), ringMat.clone())
+  const pulse = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.06, 6, 24), ringMat.clone())
   pulse.rotation.x = -Math.PI / 2
   pulse.position.y = 0.25
   group.add(pulse)
 
   const nodeMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
-  const node = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 8), nodeMat)
-  node.position.y = pillarHeight + 1
+  const node = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), nodeMat)
+  node.position.y = 1.3
   group.add(node)
 
   const canvas = document.createElement('canvas')
@@ -126,12 +126,12 @@ export function createStationMarker(def) {
   sprite.renderOrder = 20
   group.add(sprite)
 
-  // 拾取用的透明圆柱
+  // 小拾取体与仪器相邻，避免近景出现大范围不可见的误选区域。
   const hit = new THREE.Mesh(
-    new THREE.CylinderGeometry(9, 9, 34, 8, 1, true),
+    new THREE.CylinderGeometry(2.4, 2.4, 6, 8, 1, true),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
   )
-  hit.position.y = 17
+  hit.position.y = 3
   hit.userData.stationId = def.id
   group.add(hit)
 
