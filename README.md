@@ -1,11 +1,51 @@
-# 水尺全自动识别 Demo
+# 水利 AI 与数字孪生演示
+
+水利方向的开源技术调研、水尺识别 Demo、Web 三维演示和 Unreal Engine 视觉验证工程。
+
+> 当前处于原型验证阶段。UE 新场景尚未通过视觉质量与性能验收；监测与推演数据为模拟值，不代表真实测量或经过校准的工程计算。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| 根目录 | 水尺全自动识别 Demo（OCR 刻度识别 + 水线检测，FastAPI 服务），见下方[水尺识别](#水尺全自动识别-demo)章节 |
+| `demo/` | Three.js + Spark 的独立网页演示，包含本地运行所需的库与示例场景 |
+| `reference/README.md` | 开源参考项目清单、来源与许可注意事项；各仓库副本不纳入版本库 |
+| `ue-project/ReservoirDemo/` | UE 5.8 C++ 项目描述、配置和相机交互源码 |
+| `ue-project/scripts/` | 初始 UE 资产导入与关卡调整脚本 |
+| `ue-assets/scripts/` | 旧演示模型生成脚本，作为技术底稿保留 |
+| `visual-pilot/` | 独立视觉样片的资产来源清单、生成/导入/验证脚本及验收记录 |
+| `docs/` | 实施计划 |
+
+## 运行网页原型
+
+```bash
+python3 -m http.server 8795 --bind 127.0.0.1 --directory demo
+```
+
+浏览器访问 <http://127.0.0.1:8795/>。详细说明见 [demo/README.md](demo/README.md)。
+
+## UE 与视觉验证
+
+UE 引擎需自行按 Epic 的许可取得，仓库不包含引擎源码或二进制。UE 项目生成的 `Content`、构建缓存及打包程序也不在本次源码快照中；通过资产脚本重建的部分与剩余限制见 [视觉样片设计](visual-pilot/VISUAL-BRIEF.md)、[资产研究](visual-pilot/ASSET-RESEARCH.md)和[执行记录](visual-pilot/PROGRESS.md)。
+
+现有自动化脚本有本机绝对路径 `/home/shenglin/Desktop/wave`，迁移到其他机器时需相应修改；本仓库暂不承诺新机器上一键复现完整 UE 场景。
+
+可重新下载基础 CC0 评估素材：
+
+```bash
+python3 visual-pilot/scripts/fetch_evaluation_assets.py
+```
+
+来源、许可和逐文件校验信息见 `visual-pilot/manifest.json`。树木、外部模型等额外下载资产不随本次提交上传。
+
+## 水尺全自动识别 Demo
 
 无需自行训练模型、无需人工框选、无需手动标定。使用 RapidOCR 随包提供的 PP-OCRv4 预训练模型识别小数刻度，再自动关联刻线、估计水线位置并换算尺面水位。本地运行，不调用外部 AI API，也不上传图片；首次安装依赖需要联网。
 
-## 启动
+### 启动
 
 ```bash
-cd /Users/shenglin/Developer/code/shuili
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8765
@@ -13,7 +53,7 @@ python3 -m venv .venv
 
 打开 http://127.0.0.1:8765 。选择内置样图或上传 JPG / PNG / WebP，点击“开始识别”。可以切换原图与标注图，修改阈值演示超限状态，下载 JSON。图片在内存中处理，上传接口不保存用户图片。
 
-## 输出与当前能力
+### 输出与当前能力
 
 - 水尺区域、OCR 数字框、候选水线、尺面参考读数、耗时、阈值判断。
 - 阈值规则为候选值严格大于阈值；无法读数时状态为 unknown，不返回“正常”。本 Demo 不发送通知，也没有连续帧确认。
@@ -25,7 +65,7 @@ python3 -m venv .venv
 
 已有摄像头样图输出约 0.36 m 的候选读数。多柱照片返回无法可靠读数，绝不将整数刻度直接解释为米。两张图片没有真值，不据此承诺厘米级精度。
 
-## 验证
+### 验证
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
@@ -33,29 +73,35 @@ python3 -m venv .venv
 
 合成水尺使用独立指定的已知水线，验证水线变化时读数变化，以及空白图片、多柱整数样图的拒绝行为。合成图片用于软件测试，不能当作现场准确率验证。
 
-### 批量测试图片
+#### 批量测试图片
 
-`test_data/water_gauge/` 包含 68 张测试图片：40 张有真值合成图、8 张负例、用户两张实拍及增强共 14 张、6 张 Wikimedia 开放授权实拍。公开图来源、作者与授权元数据见 `public_sources.json`；公开图片的标注结果沿用各原图授权。
+`test_data/water_gauge/` 包含 68 张测试图片：40 张有真值合成图、8 张负例、用户两张实拍及增强共 14 张、6 张 Wikimedia 开放授权实拍。公开图来源、作者与授权元数据见 `public_sources.json`；公开图片的标注结果沿用各原图授权。`gen100/`、`camera_geometry/` 等可再生成的大体积数据不纳入版本库，用下方脚本重建。
 
 ```bash
 .venv/bin/python scripts/generate_test_images.py
 .venv/bin/python scripts/evaluate_images.py
 ```
 
-结果见 `test_data/water_gauge/results/report.md`、`results.csv` 和 `gallery.html`。图库展示标注图，点击查看原图，可以按类型和结果筛选。使用 `python -m http.server 8766 --bind 127.0.0.1 --directory test_data/water_gauge` 后访问 http://127.0.0.1:8766/results/gallery.html 。
+结果见 `test_data/water_gauge/results/report.md`、`results.csv` 和 `gallery.html`。图库展示标注图，点击查看原图，可以按类型和结果筛选。使用 `python3 -m http.server 8766 --bind 127.0.0.1 --directory test_data/water_gauge` 后访问 http://127.0.0.1:8766/results/gallery.html 。
 
 当前固定算法在 40 张有真值合成图上返回 27 张，均在 2 cm 内；其余 13 张无法读数。8 张负例中 2 张产生错误候选值（干尺末端、污渍）；6 张公开实拍均无法读数。这说明样式泛化与水线识别仍需改进，合成结果不能推导现场精度。算法快照随结果保留，测试没有训练或调整识别模型。
 
-### 摄像头角度与距离压力测试
+#### 摄像头角度与距离压力测试
 
 `.venv/bin/python scripts/evaluate_camera_geometry.py` 对用户摄像头实拍做 5 种透视 × 5 档降采样，结果保存在 `test_data/water_gauge/camera_geometry/results/`。图库地址为 http://127.0.0.1:8766/camera_geometry/results/gallery.html 。25 张中有 12 张输出；强侧向、俯视、组合透视分别仅 2/5、1/5、0/5 张输出。有输出样本较原图候选基线变化 0–1 cm，这不等于真实误差。
 
 图像变换不等同于实地距离和角度，也未模拟三维遮挡，不能据此承诺安装范围。GPT-image 的近景、中景、远景、侧视、俯视、远景侧视提示词另存于 `test_data/water_gauge/gpt_image/camera_prompts.json`；当前尚未生成，需恢复图像生成访问后运行 `.venv/bin/python scripts/generate_gpt_test_images.py --camera`。
 
-## 数据少时怎么办
+### 数据少时怎么办
 
 先用现成模型验证整个识别链路，不从零训练。接下来从固定摄像头的连续视频中采集数据：按天气、昼夜、真实水位范围抽样，去掉近乎重复的帧，并保存失败案例。
 
 几十张有代表性的人工核对图片可以开始定位问题，不能保证覆盖所有现场条件。人工核对水线位置和读数仅用于评估，不要求用户在运行时标定。刻度读错时优先调整裁剪和 OCR；水线定位持续失败时，再考虑预训练水体分割模型及现场微调。是否训练、需要多少标注，由实际失败类型和目标误差决定。
 
 训练、调参、测试按不同时间段或天气划分；同一视频的相邻帧不能同时作为训练数据和独立测试数据。增强图片及合成刻度可补充训练和回归测试，但不能替代真实雨夜、反光和遮挡样本。
+
+## 版本管理范围
+
+保留源码、项目配置、文档与基础 Web 演示。排除下载工具、UE 引擎、参考仓库副本、大体积原始素材、构建/打包产物、日志及凭证。
+
+项目包含第三方组件和样例资产，它们仍受各自许可约束。参见参考清单和素材来源记录；本仓库未为第三方内容另行授予许可。
