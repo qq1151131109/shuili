@@ -71,6 +71,23 @@
 | `PMTiles` | PMTiles(protomaps) | **单文件瓦片包——内网/离线交付杀器**,规范本身 CC0 | BSD-3 | aec8fa1 (2026-09-16) |
 | `tippecanoe` | tippecanoe(Mapbox) | GeoJSON → 矢量瓦片 | BSD-2 | b70a678 (2026-06-29) |
 
+### 浏览器三维底座二批(2026-10-23 本机克隆+实测,Mac 无独显)
+
+> 背景:放弃 UE5 路线后(无显卡),转向纯浏览器三维数字孪生底座。原 51 仓克隆在另一台 Linux 机器上,本机为第二批精选。
+
+| 目录 | 项目 | 说明 | 协议 | 快照 |
+|---|---|---|---|---|
+| `three-vue-tres` | TvT.js(ICEGL,2.4k★) | **首选底座**:Vue3+TresJS+Three.js 插件化生态,341 个现成内容(水体 45/GIS 26/工业场景 12/数字孪生应用 3/场景编辑器),带插件市场与源码导出链路 | Apache-2.0 | a1de582 (2026-10-16) |
+| `Meteor3DEditor` | Meteor3D Pro(177★) | Three.js+Vue3 三维场景低代码编辑器(场景/资产/AI 场景三包,中文界面,新建/保存/层级/属性面板完整) | MIT | 3fe2570 (2026-10-16) |
+| `onetwin-open` | OneTwin(444★) | 低代码数字孪生大屏平台(Vue2+element-ui,老栈未实测,与 GoView 定位重叠) | MIT-0 | 68bbaa0 (2026-07-08) |
+| `threejs-learning` | threejs 园区示例(377★) | threejs+vue3 数字孪生园区展示(教程向,2024 停更) | MIT | 1330060 (2024-06-17) |
+| `hydroMap` | 千桐智水·水利一张图 | 行业最对口:水系分区/对象检索/监测告警/水情等专题(GIS 一张图非三维;开源版仅前端;demo: hydro-map-demo.qiantong.tech,hydromap/hydromap123) | Apache-2.0 | f7e6cbe (2026-10-20) |
+
+**实测结论(2026-10-23,macOS 无独显,Chromium WebGL)**:
+- TvT.js:`yarn install` 后 `npx cross-env FES_ENV=predev fes dev --port 8100` 起样例中心,341 个示例可点开,WebGL 实测 ~120fps,带 FPS/内存 HUD 与代码面板。样例源码都在 `src/plugins/<插件>/pages/*.vue`,单文件可拷。
+- Meteor3DEditor:`pnpm install` 后 `pnpm --filter @meteor3d/scene-editor dev --port 8101`(vite 只绑 localhost),场景编辑器完整可用。
+- 组合建议:**TvT.js 做底座**(插件化+样例多+Apache-2.0 免费商用),Meteor3D 当场景编辑工具,hydroMap 抄水利业务语义(专题页结构/图层分类/告警文案)。
+
 ## 05-photogrammetry · 无人机照片 → 实景三维 → 图生 3D
 
 | 目录 | 项目 | 用途 | 协议 | 快照 |
