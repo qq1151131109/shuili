@@ -1,0 +1,30 @@
+{
+  "created_at": "2026-10-13T12:24:22.219644+08:00",
+  "recognizer_sha256": "ac550fd48caaa1bc7e559e96c69b7aec7d5ff17e2743bca72a5c45dfe465bf78",
+  "total": 68,
+  "groups": {
+    "negative": {
+      "correct_rejection": 6,
+      "false_reading": 2
+    },
+    "provided_real": {
+      "unverified_estimate": 2,
+      "unreadable": 12
+    },
+    "public_real": {
+      "unreadable": 6
+    },
+    "synthetic": {
+      "within_2cm": 27,
+      "unreadable": 13
+    }
+  },
+  "known_truth": 40,
+  "known_truth_returned": 27,
+  "within_2cm": 27,
+  "mae_on_returned_m": 0.003,
+  "false_readings_on_negatives": 2,
+  "negative_total": 8,
+  "public_real_count": 6,
+  "provided_photo_families": 2
+}

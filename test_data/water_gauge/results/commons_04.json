@@ -1,0 +1,138 @@
+{
+  "sample": {
+    "id": "commons_04",
+    "path": "real/commons_04.jpg",
+    "kind": "public_real",
+    "family": "commons_04",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge board - geograph.org.uk - 1050628.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg",
+    "download_url": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "de0eaf022722d03615719153c8708d8a06f3dc63a45baa0e967abb4e13d083d0",
+    "metadata": {
+      "DateTime": {
+        "value": "2011-02-24 02:23:17",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge board - geograph.org.uk - 1050628",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Images from Geograph Britain and Ireland|Information field template with formatting|Images by Evelyn Simak|November 2008 in Norfolk, England|Water level recorders in the United Kingdom|United Kingdom photographs taken on 2008-11-18|Norfolk photos taken with Canon PowerShot S3 IS|Hundred Stream, East Ruston",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "52.791740",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "1.475000",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge board. Affixed to bridge over drain. See also &gt; <a href=\"//commons.wikimedia.org/wiki/File:Drain_flowing_south_towards_the_River_Ant_-_geograph.org.uk_-_1050624.jpg\" title=\"File:Drain flowing south towards the River Ant - geograph.org.uk - 1050624.jpg\">1050624</a>.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2008-11-18",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "From <a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/photo/1050628\">geograph.org.uk</a>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/profile/14840\">Evelyn Simak</a>",
+        "source": "commons-desc-page"
+      },
+      "Attribution": {
+        "value": "Evelyn Simak",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    }
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "anchors": [],
+    "regions": [
+      [
+        0,
+        0,
+        337,
+        532
+      ],
+      [
+        0,
+        94,
+        96,
+        126
+      ]
+    ],
+    "waterline": null,
+    "image_size": [
+      480,
+      640
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 0.91
+  },
+  "evaluation": "unreadable"
+}

@@ -1,0 +1,47 @@
+{
+  "sample": {
+    "id": "camera_bright",
+    "path": "provided_real/camera_bright.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "bright",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg"
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "anchors": [],
+    "regions": [
+      [
+        1373,
+        156,
+        227,
+        599
+      ],
+      [
+        1047,
+        157,
+        348,
+        501
+      ],
+      [
+        1397,
+        0,
+        161,
+        214
+      ]
+    ],
+    "waterline": null,
+    "image_size": [
+      1600,
+      1200
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 2.52
+  },
+  "evaluation": "unreadable"
+}

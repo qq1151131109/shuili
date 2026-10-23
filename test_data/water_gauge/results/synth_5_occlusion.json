@@ -1,0 +1,27 @@
+{
+  "sample": {
+    "id": "synth_5_occlusion",
+    "path": "synthetic/synth_5_occlusion.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "occlusion",
+    "truth_m": 0.68,
+    "expect": "read_level"
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "anchors": [],
+    "regions": [],
+    "waterline": null,
+    "image_size": [
+      800,
+      720
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 0.0
+  },
+  "evaluation": "unreadable"
+}

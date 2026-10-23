@@ -1,0 +1,616 @@
+[
+  {
+    "id": "gpt_daylight_blue_e_m",
+    "style": "blue_e_m",
+    "style_label": "蓝黑 E 型 · 小数米",
+    "condition": "daylight",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "daylight",
+    "source_sheet": "sheet_daylight.png",
+    "sheet_sha256": "71cf40169e1417a7474adc0666cf9d0afcda2c3925bca8d2e7ec2fb77b891808",
+    "crop_box": [
+      0,
+      0,
+      512,
+      512
+    ],
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.478,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5"
+    ],
+    "elapsed_s": 0.56,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_daylight_red_e_m",
+    "style": "red_e_m",
+    "style_label": "红黑 E 型 · 小数米",
+    "condition": "daylight",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "daylight",
+    "source_sheet": "sheet_daylight.png",
+    "sheet_sha256": "71cf40169e1417a7474adc0666cf9d0afcda2c3925bca8d2e7ec2fb77b891808",
+    "crop_box": [
+      512,
+      0,
+      1024,
+      512
+    ],
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.6,
+      0.7
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.596,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6"
+    ],
+    "elapsed_s": 1.58,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_daylight_yellow_cm",
+    "style": "yellow_cm",
+    "style_label": "黄底横刻线 · 整数厘米",
+    "condition": "daylight",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "daylight",
+    "source_sheet": "sheet_daylight.png",
+    "sheet_sha256": "71cf40169e1417a7474adc0666cf9d0afcda2c3925bca8d2e7ec2fb77b891808",
+    "crop_box": [
+      0,
+      512,
+      512,
+      1024
+    ],
+    "unit_requested": "cm",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "水线超出刻度可换算范围",
+    "ocr_texts": [
+      "110",
+      "100",
+      "90",
+      "80",
+      "70",
+      "60",
+      "50",
+      "4"
+    ],
+    "elapsed_s": 0.79,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_daylight_plain_m",
+    "style": "plain_m",
+    "style_label": "白底普通横刻线 · 小数米",
+    "condition": "daylight",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "daylight",
+    "source_sheet": "sheet_daylight.png",
+    "sheet_sha256": "71cf40169e1417a7474adc0666cf9d0afcda2c3925bca8d2e7ec2fb77b891808",
+    "crop_box": [
+      512,
+      512,
+      1024,
+      1024
+    ],
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.5,
+      0.6
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.402,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5"
+    ],
+    "elapsed_s": 0.42,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_daylight_feet",
+    "style": "feet",
+    "style_label": "英尺小数尺 · ft",
+    "condition": "daylight",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "daylight",
+    "source_sheet": "sheet_daylight.png",
+    "sheet_sha256": "71cf40169e1417a7474adc0666cf9d0afcda2c3925bca8d2e7ec2fb77b891808",
+    "crop_box": [
+      0,
+      1024,
+      512,
+      1536
+    ],
+    "unit_requested": "ft",
+    "requested_range_m": [
+      0.6096,
+      0.9144000000000001
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "3.0",
+      "2.0",
+      "1.0"
+    ],
+    "elapsed_s": 6.53,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_daylight_integer_dm",
+    "style": "integer_dm",
+    "style_label": "整数分米尺 · dm",
+    "condition": "daylight",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "daylight",
+    "source_sheet": "sheet_daylight.png",
+    "sheet_sha256": "71cf40169e1417a7474adc0666cf9d0afcda2c3925bca8d2e7ec2fb77b891808",
+    "crop_box": [
+      512,
+      1024,
+      1024,
+      1536
+    ],
+    "unit_requested": "dm",
+    "requested_range_m": [
+      0.5,
+      0.6
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的水尺尺面",
+    "ocr_texts": [],
+    "elapsed_s": 0.01,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_challenging_blue_e_m",
+    "style": "blue_e_m",
+    "style_label": "蓝黑 E 型 · 小数米",
+    "condition": "challenging",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "challenging",
+    "source_sheet": "sheet_challenging.png",
+    "sheet_sha256": "7cdf5a94c57a41eb415071bd3ccb7a9cfc8ad58d72616417668c38f6bafbba51",
+    "crop_box": [
+      0,
+      0,
+      512,
+      512
+    ],
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.555,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5",
+      "0.4"
+    ],
+    "elapsed_s": 0.78,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_challenging_red_e_m",
+    "style": "red_e_m",
+    "style_label": "红黑 E 型 · 小数米",
+    "condition": "challenging",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "challenging",
+    "source_sheet": "sheet_challenging.png",
+    "sheet_sha256": "7cdf5a94c57a41eb415071bd3ccb7a9cfc8ad58d72616417668c38f6bafbba51",
+    "crop_box": [
+      512,
+      0,
+      1024,
+      512
+    ],
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.6,
+      0.7
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.353,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "1.1",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5",
+      "0.4"
+    ],
+    "elapsed_s": 1.17,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_challenging_yellow_cm",
+    "style": "yellow_cm",
+    "style_label": "黄底横刻线 · 整数厘米",
+    "condition": "challenging",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "challenging",
+    "source_sheet": "sheet_challenging.png",
+    "sheet_sha256": "7cdf5a94c57a41eb415071bd3ccb7a9cfc8ad58d72616417668c38f6bafbba51",
+    "crop_box": [
+      0,
+      512,
+      512,
+      1024
+    ],
+    "unit_requested": "cm",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.462,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "90",
+      "80",
+      "70",
+      "60",
+      "50"
+    ],
+    "elapsed_s": 1.08,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_challenging_plain_m",
+    "style": "plain_m",
+    "style_label": "白底普通横刻线 · 小数米",
+    "condition": "challenging",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "challenging",
+    "source_sheet": "sheet_challenging.png",
+    "sheet_sha256": "7cdf5a94c57a41eb415071bd3ccb7a9cfc8ad58d72616417668c38f6bafbba51",
+    "crop_box": [
+      512,
+      512,
+      1024,
+      1024
+    ],
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.5,
+      0.6
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "estimated",
+    "level_m": 0.538,
+    "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6"
+    ],
+    "elapsed_s": 1.0,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_challenging_feet",
+    "style": "feet",
+    "style_label": "英尺小数尺 · ft",
+    "condition": "challenging",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "challenging",
+    "source_sheet": "sheet_challenging.png",
+    "sheet_sha256": "7cdf5a94c57a41eb415071bd3ccb7a9cfc8ad58d72616417668c38f6bafbba51",
+    "crop_box": [
+      0,
+      1024,
+      512,
+      1536
+    ],
+    "unit_requested": "ft",
+    "requested_range_m": [
+      0.6096,
+      0.9144000000000001
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "6.0",
+      "5.0",
+      "4.0",
+      "3.0",
+      "2.0"
+    ],
+    "elapsed_s": 0.72,
+    "human_review": "pending"
+  },
+  {
+    "id": "gpt_challenging_integer_dm",
+    "style": "integer_dm",
+    "style_label": "整数分米尺 · dm",
+    "condition": "challenging",
+    "origin": "GPT-image via gpt-image-2 skill",
+    "generation_family": "challenging",
+    "source_sheet": "sheet_challenging.png",
+    "sheet_sha256": "7cdf5a94c57a41eb415071bd3ccb7a9cfc8ad58d72616417668c38f6bafbba51",
+    "crop_box": [
+      512,
+      1024,
+      1024,
+      1536
+    ],
+    "unit_requested": "dm",
+    "requested_range_m": [
+      0.5,
+      0.6
+    ],
+    "truth_m": null,
+    "truth_note": "提示词中的目标范围未经画面核对，不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "11",
+      "10",
+      "9",
+      "6",
+      "8",
+      "7",
+      "6"
+    ],
+    "elapsed_s": 2.06,
+    "human_review": "pending"
+  },
+  {
+    "id": "camera_close_front",
+    "style": "close_front",
+    "style_label": "近景正面",
+    "condition": "camera_geometry",
+    "origin": "GPT-image via dmxapi relay",
+    "generation_family": "camera",
+    "source_sheet": "camera_close_front.png",
+    "sheet_sha256": "7c5cbb0c71ecc9083e08eaa5e81359980abfa1690b40c4aba8976980300abee2",
+    "crop_box": null,
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "机位角度由提示词指定，未经几何核验；水位目标不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5",
+      "0.4"
+    ],
+    "elapsed_s": 1.13,
+    "human_review": "pending"
+  },
+  {
+    "id": "camera_medium_front",
+    "style": "medium_front",
+    "style_label": "中景正面",
+    "condition": "camera_geometry",
+    "origin": "GPT-image via dmxapi relay",
+    "generation_family": "camera",
+    "source_sheet": "camera_medium_front.png",
+    "sheet_sha256": "6a8db4867d0ffc213e5083dc2d3b81368dc8c761836617bbc5621ecfffaa3db7",
+    "crop_box": null,
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "机位角度由提示词指定，未经几何核验；水位目标不是测量真值",
+    "status": "estimated",
+    "level_m": 0.423,
+    "reason": "多根尺产生候选，已自动选择水线最强的一根（2 个候选）",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5",
+      "0.4"
+    ],
+    "elapsed_s": 3.87,
+    "human_review": "pending"
+  },
+  {
+    "id": "camera_far_front",
+    "style": "far_front",
+    "style_label": "远景正面",
+    "condition": "camera_geometry",
+    "origin": "GPT-image via dmxapi relay",
+    "generation_family": "camera",
+    "source_sheet": "camera_far_front.png",
+    "sheet_sha256": "5c20dab60509172fbc3436a16743c78cca1c216067a30913ba95241b439bb006",
+    "crop_box": null,
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "机位角度由提示词指定，未经几何核验；水位目标不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "0.9",
+      "0.5",
+      "0.4"
+    ],
+    "elapsed_s": 7.15,
+    "human_review": "pending"
+  },
+  {
+    "id": "camera_oblique",
+    "style": "oblique",
+    "style_label": "中景侧视60°",
+    "condition": "camera_geometry",
+    "origin": "GPT-image via dmxapi relay",
+    "generation_family": "camera",
+    "source_sheet": "camera_oblique.png",
+    "sheet_sha256": "cc94375227dfd739b89eb29d0d4928070a5021d37ad195ab1c042ebf5192621e",
+    "crop_box": null,
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "机位角度由提示词指定，未经几何核验；水位目标不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0.6",
+      "0.5",
+      "0.4"
+    ],
+    "elapsed_s": 2.73,
+    "human_review": "pending"
+  },
+  {
+    "id": "camera_top_down",
+    "style": "top_down",
+    "style_label": "俯拍45°",
+    "condition": "camera_geometry",
+    "origin": "GPT-image via dmxapi relay",
+    "generation_family": "camera",
+    "source_sheet": "camera_top_down.png",
+    "sheet_sha256": "1cf1d700f78c56b0a5181549a730aef3448bbeb5cfd6db1dfa7747c8ec30a182",
+    "crop_box": null,
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "机位角度由提示词指定，未经几何核验；水位目标不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是水面未接触尺面、遮挡或污渍干扰",
+    "ocr_texts": [
+      "1.1",
+      "1.0",
+      "0.9",
+      "0.8",
+      "0.7",
+      "0",
+      "0.5",
+      "4"
+    ],
+    "elapsed_s": 1.1,
+    "human_review": "pending"
+  },
+  {
+    "id": "camera_far_oblique",
+    "style": "far_oblique",
+    "style_label": "远景+侧视60°",
+    "condition": "camera_geometry",
+    "origin": "GPT-image via dmxapi relay",
+    "generation_family": "camera",
+    "source_sheet": "camera_far_oblique.png",
+    "sheet_sha256": "0066118449a2b3820c4bab20dc9754a3938dea209fb22176f268abe8ed7db5a1",
+    "crop_box": null,
+    "unit_requested": "m",
+    "requested_range_m": [
+      0.4,
+      0.5
+    ],
+    "truth_m": null,
+    "truth_note": "机位角度由提示词指定，未经几何核验；水位目标不是测量真值",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "整数刻度且尺面缺少 m/cm/dm/ft 标识，拒绝臆测单位",
+    "ocr_texts": [],
+    "elapsed_s": 4.89,
+    "human_review": "pending"
+  }
+]

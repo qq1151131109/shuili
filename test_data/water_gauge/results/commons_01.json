@@ -1,0 +1,114 @@
+{
+  "sample": {
+    "id": "commons_01",
+    "path": "real/commons_01.jpg",
+    "kind": "public_real",
+    "family": "commons_01",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge on the river.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge_on_the_river.jpg",
+    "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/Water_level_gauge_on_the_river.jpg/1920px-Water_level_gauge_on_the_river.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Water_level_gauge_on_the_river.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "c437d6d5c6e48aa7060a4a6cf919b09a2275d24104d5179d5f68310d610957a7",
+    "metadata": {
+      "DateTime": {
+        "value": "2026-06-28 08:43:08",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge on the river",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Self-published work|Water gauges",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge on the river",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2020-08-20 19:04:59",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Shixart1985\" title=\"User:Shixart1985\">Shixart1985</a>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    }
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "anchors": [],
+    "regions": [
+      [
+        587,
+        364,
+        225,
+        704
+      ]
+    ],
+    "waterline": null,
+    "image_size": [
+      1600,
+      1068
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 2.1
+  },
+  "evaluation": "unreadable"
+}

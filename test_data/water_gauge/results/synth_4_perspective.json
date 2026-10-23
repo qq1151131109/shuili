@@ -1,0 +1,119 @@
+{
+  "sample": {
+    "id": "synth_4_perspective",
+    "path": "synthetic/synth_4_perspective.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "perspective",
+    "truth_m": 0.62,
+    "expect": "read_level"
+  },
+  "result": {
+    "status": "estimated",
+    "level_m": 0.61,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "anchors": [
+      {
+        "value": 0.9,
+        "text": "0.9",
+        "ocr_score": 0.9995280305544535,
+        "box": [
+          [
+            388.0,
+            87.0
+          ],
+          [
+            434.0,
+            89.0
+          ],
+          [
+            433.0,
+            116.0
+          ],
+          [
+            387.0,
+            113.0
+          ]
+        ],
+        "y": 109.0
+      },
+      {
+        "value": 0.8,
+        "text": "0.8",
+        "ocr_score": 0.999721089998881,
+        "box": [
+          [
+            389.0,
+            162.0
+          ],
+          [
+            436.0,
+            164.0
+          ],
+          [
+            435.0,
+            191.0
+          ],
+          [
+            388.0,
+            189.0
+          ]
+        ],
+        "y": 185.0
+      },
+      {
+        "value": 0.7,
+        "text": "0.7",
+        "ocr_score": 0.9999233484268188,
+        "box": [
+          [
+            388.0,
+            241.0
+          ],
+          [
+            437.0,
+            242.0
+          ],
+          [
+            436.0,
+            272.0
+          ],
+          [
+            387.0,
+            270.0
+          ]
+        ],
+        "y": 267.0
+      }
+    ],
+    "regions": [
+      [
+        276,
+        50,
+        209,
+        300
+      ]
+    ],
+    "waterline": {
+      "y": 342,
+      "x1": 275.75649088856636,
+      "x2": 483.8306187174112,
+      "transition_strength": 0.562
+    },
+    "image_size": [
+      800,
+      720
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "gauge": [
+      276,
+      50,
+      209,
+      300
+    ],
+    "scale_fit_error_m": 0.0018,
+    "elapsed_s": 0.44
+  },
+  "evaluation": "within_2cm"
+}

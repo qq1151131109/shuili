@@ -1,0 +1,349 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>水尺识别测试图库</title>
+<style>body{font:15px system-ui;margin:32px;background:#f3f5f7;color:#172536}h1{font-size:26px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}article{background:white;border-radius:12px;padding:16px}img{width:100%;height:260px;object-fit:contain;background:#e8edf1}h3{font-size:16px}p{line-height:1.6}a{color:#147aa5}select{padding:10px;margin:8px 10px 22px 0}.false_reading,.error_over_2cm{color:#c13d33}.within_2cm,.correct_rejection{color:#16784e}.unreadable{color:#81610a}</style>
+<h1>水尺识别测试图库 · 68 张</h1><p>固定当前算法批量测试，无新增训练、无调参。点击图片查看原图，当前展示为算法标注。</p>
+<p>有真值合成图 40 张：输出 27 张，误差≤2厘米 27 张；反例 8 张，误读 2 张。</p>
+<p>公开实拍 6 张 + 用户两张照片及其增强；实拍没有人工核定真值，不计算准确率。合成图与增强图具有相关性，不代表现场精度。</p>
+<select id="kind"><option value="">全部类型</option><option>synthetic</option><option>negative</option><option>provided_real</option><option>public_real</option></select>
+<select id="outcome"><option value="">全部结果</option><option value="within_2cm">误差≤2厘米</option><option value="error_over_2cm">误差>2厘米</option><option value="unreadable">无法读数</option><option value="correct_rejection">正确拒绝</option><option value="false_reading">反例误读</option><option value="unverified_estimate">候选值，真值未知</option></select>
+<span id="count"></span><div class="grid"><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_clean.jpg" target="_blank"><img loading="lazy" src="synth_1_clean.jpg" alt="synth_1_clean"></a>
+<h3>synth_1_clean</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.38 m</p>
+<p>clean · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_clean.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_blur.jpg" target="_blank"><img loading="lazy" src="synth_1_blur.jpg" alt="synth_1_blur"></a>
+<h3>synth_1_blur</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.38 m</p>
+<p>blur · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_blur.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_1_dim.jpg" target="_blank"><img loading="lazy" src="synth_1_dim.jpg" alt="synth_1_dim"></a>
+<h3>synth_1_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.38 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="synth_1_dim.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_bright.jpg" target="_blank"><img loading="lazy" src="synth_1_bright.jpg" alt="synth_1_bright"></a>
+<h3>synth_1_bright</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.38 m</p>
+<p>bright · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_bright.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_noise.jpg" target="_blank"><img loading="lazy" src="synth_1_noise.jpg" alt="synth_1_noise"></a>
+<h3>synth_1_noise</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.38 m</p>
+<p>noise · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_noise.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_tilt.jpg" target="_blank"><img loading="lazy" src="synth_1_tilt.jpg" alt="synth_1_tilt"></a>
+<h3>synth_1_tilt</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.37 m</p>
+<p>tilt · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_tilt.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_perspective.jpg" target="_blank"><img loading="lazy" src="synth_1_perspective.jpg" alt="synth_1_perspective"></a>
+<h3>synth_1_perspective</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.37 m</p>
+<p>perspective · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_perspective.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_1_occlusion.jpg" target="_blank"><img loading="lazy" src="synth_1_occlusion.jpg" alt="synth_1_occlusion"></a>
+<h3>synth_1_occlusion</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.38 m · 输出：0.38 m</p>
+<p>occlusion · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_1_occlusion.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_clean.jpg" target="_blank"><img loading="lazy" src="synth_2_clean.jpg" alt="synth_2_clean"></a>
+<h3>synth_2_clean</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.46 m</p>
+<p>clean · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_clean.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_blur.jpg" target="_blank"><img loading="lazy" src="synth_2_blur.jpg" alt="synth_2_blur"></a>
+<h3>synth_2_blur</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.46 m</p>
+<p>blur · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_blur.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_2_dim.jpg" target="_blank"><img loading="lazy" src="synth_2_dim.jpg" alt="synth_2_dim"></a>
+<h3>synth_2_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.46 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="synth_2_dim.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_bright.jpg" target="_blank"><img loading="lazy" src="synth_2_bright.jpg" alt="synth_2_bright"></a>
+<h3>synth_2_bright</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.46 m</p>
+<p>bright · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_bright.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_noise.jpg" target="_blank"><img loading="lazy" src="synth_2_noise.jpg" alt="synth_2_noise"></a>
+<h3>synth_2_noise</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.46 m</p>
+<p>noise · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_noise.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_tilt.jpg" target="_blank"><img loading="lazy" src="synth_2_tilt.jpg" alt="synth_2_tilt"></a>
+<h3>synth_2_tilt</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.45 m</p>
+<p>tilt · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_tilt.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_perspective.jpg" target="_blank"><img loading="lazy" src="synth_2_perspective.jpg" alt="synth_2_perspective"></a>
+<h3>synth_2_perspective</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.45 m</p>
+<p>perspective · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_perspective.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_2_occlusion.jpg" target="_blank"><img loading="lazy" src="synth_2_occlusion.jpg" alt="synth_2_occlusion"></a>
+<h3>synth_2_occlusion</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.46 m · 输出：0.46 m</p>
+<p>occlusion · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_2_occlusion.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_clean.jpg" target="_blank"><img loading="lazy" src="synth_3_clean.jpg" alt="synth_3_clean"></a>
+<h3>synth_3_clean</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.54 m</p>
+<p>clean · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_clean.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_blur.jpg" target="_blank"><img loading="lazy" src="synth_3_blur.jpg" alt="synth_3_blur"></a>
+<h3>synth_3_blur</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.54 m</p>
+<p>blur · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_blur.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_3_dim.jpg" target="_blank"><img loading="lazy" src="synth_3_dim.jpg" alt="synth_3_dim"></a>
+<h3>synth_3_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.54 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="synth_3_dim.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_bright.jpg" target="_blank"><img loading="lazy" src="synth_3_bright.jpg" alt="synth_3_bright"></a>
+<h3>synth_3_bright</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.54 m</p>
+<p>bright · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_bright.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_noise.jpg" target="_blank"><img loading="lazy" src="synth_3_noise.jpg" alt="synth_3_noise"></a>
+<h3>synth_3_noise</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.54 m</p>
+<p>noise · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_noise.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_tilt.jpg" target="_blank"><img loading="lazy" src="synth_3_tilt.jpg" alt="synth_3_tilt"></a>
+<h3>synth_3_tilt</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.53 m</p>
+<p>tilt · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_tilt.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_perspective.jpg" target="_blank"><img loading="lazy" src="synth_3_perspective.jpg" alt="synth_3_perspective"></a>
+<h3>synth_3_perspective</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.53 m</p>
+<p>perspective · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_perspective.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_3_occlusion.jpg" target="_blank"><img loading="lazy" src="synth_3_occlusion.jpg" alt="synth_3_occlusion"></a>
+<h3>synth_3_occlusion</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.54 m · 输出：0.54 m</p>
+<p>occlusion · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_3_occlusion.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_4_clean.jpg" target="_blank"><img loading="lazy" src="synth_4_clean.jpg" alt="synth_4_clean"></a>
+<h3>synth_4_clean</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.62 m · 输出：0.62 m</p>
+<p>clean · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_4_clean.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_4_blur.jpg" target="_blank"><img loading="lazy" src="synth_4_blur.jpg" alt="synth_4_blur"></a>
+<h3>synth_4_blur</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.62 m · 输出：0.62 m</p>
+<p>blur · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_4_blur.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_4_dim.jpg" target="_blank"><img loading="lazy" src="synth_4_dim.jpg" alt="synth_4_dim"></a>
+<h3>synth_4_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.62 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="synth_4_dim.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_4_bright.jpg" target="_blank"><img loading="lazy" src="synth_4_bright.jpg" alt="synth_4_bright"></a>
+<h3>synth_4_bright</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.62 m · 输出：0.62 m</p>
+<p>bright · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_4_bright.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_4_noise.jpg" target="_blank"><img loading="lazy" src="synth_4_noise.jpg" alt="synth_4_noise"></a>
+<h3>synth_4_noise</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.62 m · 输出：0.62 m</p>
+<p>noise · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_4_noise.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_4_tilt.jpg" target="_blank"><img loading="lazy" src="synth_4_tilt.jpg" alt="synth_4_tilt"></a>
+<h3>synth_4_tilt</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.62 m · 输出：0.61 m</p>
+<p>tilt · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_4_tilt.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="within_2cm">
+<a href="../synthetic/synth_4_perspective.jpg" target="_blank"><img loading="lazy" src="synth_4_perspective.jpg" alt="synth_4_perspective"></a>
+<h3>synth_4_perspective</h3><strong class="within_2cm">误差≤2厘米</strong>
+<p>真值：0.62 m · 输出：0.61 m</p>
+<p>perspective · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="synth_4_perspective.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_4_occlusion.jpg" target="_blank"><img loading="lazy" src="synth_4_occlusion.jpg" alt="synth_4_occlusion"></a>
+<h3>synth_4_occlusion</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.62 m · 输出：无 m</p>
+<p>occlusion · 未找到清晰、连续的白底水尺</p>
+<a href="synth_4_occlusion.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_clean.jpg" target="_blank"><img loading="lazy" src="synth_5_clean.jpg" alt="synth_5_clean"></a>
+<h3>synth_5_clean</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>clean · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_clean.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_blur.jpg" target="_blank"><img loading="lazy" src="synth_5_blur.jpg" alt="synth_5_blur"></a>
+<h3>synth_5_blur</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>blur · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_blur.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_dim.jpg" target="_blank"><img loading="lazy" src="synth_5_dim.jpg" alt="synth_5_dim"></a>
+<h3>synth_5_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_dim.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_bright.jpg" target="_blank"><img loading="lazy" src="synth_5_bright.jpg" alt="synth_5_bright"></a>
+<h3>synth_5_bright</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>bright · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_bright.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_noise.jpg" target="_blank"><img loading="lazy" src="synth_5_noise.jpg" alt="synth_5_noise"></a>
+<h3>synth_5_noise</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>noise · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_noise.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_tilt.jpg" target="_blank"><img loading="lazy" src="synth_5_tilt.jpg" alt="synth_5_tilt"></a>
+<h3>synth_5_tilt</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>tilt · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_tilt.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_perspective.jpg" target="_blank"><img loading="lazy" src="synth_5_perspective.jpg" alt="synth_5_perspective"></a>
+<h3>synth_5_perspective</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>perspective · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_perspective.json">完整结果</a> </article><article data-kind="synthetic" data-outcome="unreadable">
+<a href="../synthetic/synth_5_occlusion.jpg" target="_blank"><img loading="lazy" src="synth_5_occlusion.jpg" alt="synth_5_occlusion"></a>
+<h3>synth_5_occlusion</h3><strong class="unreadable">无法读数</strong>
+<p>真值：0.68 m · 输出：无 m</p>
+<p>occlusion · 未找到清晰、连续的白底水尺</p>
+<a href="synth_5_occlusion.json">完整结果</a> </article><article data-kind="negative" data-outcome="correct_rejection">
+<a href="../negative/negative_blank.jpg" target="_blank"><img loading="lazy" src="negative_blank.jpg" alt="negative_blank"></a>
+<h3>negative_blank</h3><strong class="correct_rejection">正确拒绝</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>blank · 未找到清晰、连续的白底水尺</p>
+<a href="negative_blank.json">完整结果</a> </article><article data-kind="negative" data-outcome="correct_rejection">
+<a href="../negative/negative_plain_white_post.jpg" target="_blank"><img loading="lazy" src="negative_plain_white_post.jpg" alt="negative_plain_white_post"></a>
+<h3>negative_plain_white_post</h3><strong class="correct_rejection">正确拒绝</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>plain_white_post · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="negative_plain_white_post.json">完整结果</a> </article><article data-kind="negative" data-outcome="false_reading">
+<a href="../negative/negative_dry_staff_end.jpg" target="_blank"><img loading="lazy" src="negative_dry_staff_end.jpg" alt="negative_dry_staff_end"></a>
+<h3>negative_dry_staff_end</h3><strong class="false_reading">反例误读</strong>
+<p>真值：未知 / 不适用 m · 输出：0.36 m</p>
+<p>dry_staff_end · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="negative_dry_staff_end.json">完整结果</a> </article><article data-kind="negative" data-outcome="correct_rejection">
+<a href="../negative/negative_dry_staff_full.jpg" target="_blank"><img loading="lazy" src="negative_dry_staff_full.jpg" alt="negative_dry_staff_full"></a>
+<h3>negative_dry_staff_full</h3><strong class="correct_rejection">正确拒绝</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>dry_staff_full · 识别到了刻度，但未找到稳定水线候选；可能是遮挡、裁切或未接触水面</p>
+<a href="negative_dry_staff_full.json">完整结果</a> </article><article data-kind="negative" data-outcome="correct_rejection">
+<a href="../negative/negative_integer_units_unknown.jpg" target="_blank"><img loading="lazy" src="negative_integer_units_unknown.jpg" alt="negative_integer_units_unknown"></a>
+<h3>negative_integer_units_unknown</h3><strong class="correct_rejection">正确拒绝</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>integer_units_unknown · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="negative_integer_units_unknown.json">完整结果</a> </article><article data-kind="negative" data-outcome="correct_rejection">
+<a href="../negative/negative_cropped_before_water.jpg" target="_blank"><img loading="lazy" src="negative_cropped_before_water.jpg" alt="negative_cropped_before_water"></a>
+<h3>negative_cropped_before_water</h3><strong class="correct_rejection">正确拒绝</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>cropped_before_water · 识别到了刻度，但未找到稳定水线候选；可能是遮挡、裁切或未接触水面</p>
+<a href="negative_cropped_before_water.json">完整结果</a> </article><article data-kind="negative" data-outcome="false_reading">
+<a href="../negative/negative_mud_band_without_water.jpg" target="_blank"><img loading="lazy" src="negative_mud_band_without_water.jpg" alt="negative_mud_band_without_water"></a>
+<h3>negative_mud_band_without_water</h3><strong class="false_reading">反例误读</strong>
+<p>真值：未知 / 不适用 m · 输出：0.47 m</p>
+<p>mud_band_without_water · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="negative_mud_band_without_water.json">完整结果</a> </article><article data-kind="negative" data-outcome="correct_rejection">
+<a href="../negative/negative_two_staffs_ambiguous.jpg" target="_blank"><img loading="lazy" src="negative_two_staffs_ambiguous.jpg" alt="negative_two_staffs_ambiguous"></a>
+<h3>negative_two_staffs_ambiguous</h3><strong class="correct_rejection">正确拒绝</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>two_staffs_ambiguous · 多根水尺同时产生候选读数，无法自动确认当前有效柱尺</p>
+<a href="negative_two_staffs_ambiguous.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unverified_estimate">
+<a href="../provided_real/camera_original.jpg" target="_blank"><img loading="lazy" src="camera_original.jpg" alt="camera_original"></a>
+<h3>camera_original</h3><strong class="unverified_estimate">候选值，真值未知</strong>
+<p>真值：未知 / 不适用 m · 输出：0.36 m</p>
+<p>original · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="camera_original.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/camera_blur.jpg" target="_blank"><img loading="lazy" src="camera_blur.jpg" alt="camera_blur"></a>
+<h3>camera_blur</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>blur · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="camera_blur.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/camera_dim.jpg" target="_blank"><img loading="lazy" src="camera_dim.jpg" alt="camera_dim"></a>
+<h3>camera_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="camera_dim.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/camera_bright.jpg" target="_blank"><img loading="lazy" src="camera_bright.jpg" alt="camera_bright"></a>
+<h3>camera_bright</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>bright · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="camera_bright.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unverified_estimate">
+<a href="../provided_real/camera_jpeg.jpg" target="_blank"><img loading="lazy" src="camera_jpeg.jpg" alt="camera_jpeg"></a>
+<h3>camera_jpeg</h3><strong class="unverified_estimate">候选值，真值未知</strong>
+<p>真值：未知 / 不适用 m · 输出：0.36 m</p>
+<p>jpeg · 得到单帧参考读数；水线为视觉候选，尚未经现场精度验证</p>
+<a href="camera_jpeg.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/camera_glare.jpg" target="_blank"><img loading="lazy" src="camera_glare.jpg" alt="camera_glare"></a>
+<h3>camera_glare</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>glare · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="camera_glare.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/camera_occlusion.jpg" target="_blank"><img loading="lazy" src="camera_occlusion.jpg" alt="camera_occlusion"></a>
+<h3>camera_occlusion</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>occlusion · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="camera_occlusion.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_original.jpg" target="_blank"><img loading="lazy" src="pillars_original.jpg" alt="pillars_original"></a>
+<h3>pillars_original</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="pillars_original.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_blur.jpg" target="_blank"><img loading="lazy" src="pillars_blur.jpg" alt="pillars_blur"></a>
+<h3>pillars_blur</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>blur · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="pillars_blur.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_dim.jpg" target="_blank"><img loading="lazy" src="pillars_dim.jpg" alt="pillars_dim"></a>
+<h3>pillars_dim</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>dim · 未找到清晰、连续的白底水尺</p>
+<a href="pillars_dim.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_bright.jpg" target="_blank"><img loading="lazy" src="pillars_bright.jpg" alt="pillars_bright"></a>
+<h3>pillars_bright</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>bright · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="pillars_bright.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_jpeg.jpg" target="_blank"><img loading="lazy" src="pillars_jpeg.jpg" alt="pillars_jpeg"></a>
+<h3>pillars_jpeg</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>jpeg · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="pillars_jpeg.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_glare.jpg" target="_blank"><img loading="lazy" src="pillars_glare.jpg" alt="pillars_glare"></a>
+<h3>pillars_glare</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>glare · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="pillars_glare.json">完整结果</a> </article><article data-kind="provided_real" data-outcome="unreadable">
+<a href="../provided_real/pillars_occlusion.jpg" target="_blank"><img loading="lazy" src="pillars_occlusion.jpg" alt="pillars_occlusion"></a>
+<h3>pillars_occlusion</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>occlusion · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="pillars_occlusion.json">完整结果</a> </article><article data-kind="public_real" data-outcome="unreadable">
+<a href="../real/commons_01.jpg" target="_blank"><img loading="lazy" src="commons_01.jpg" alt="commons_01"></a>
+<h3>commons_01</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original_public_photo · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="commons_01.json">完整结果</a> <a href="https://commons.wikimedia.org/wiki/File:Water_level_gauge_on_the_river.jpg" target="_blank">原始来源及授权</a></article><article data-kind="public_real" data-outcome="unreadable">
+<a href="../real/commons_02.jpg" target="_blank"><img loading="lazy" src="commons_02.jpg" alt="commons_02"></a>
+<h3>commons_02</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original_public_photo · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="commons_02.json">完整结果</a> <a href="https://commons.wikimedia.org/wiki/File:Water_level_measurement_gauge_used_to_monitor_the_water_levels.jpg" target="_blank">原始来源及授权</a></article><article data-kind="public_real" data-outcome="unreadable">
+<a href="../real/commons_03.jpg" target="_blank"><img loading="lazy" src="commons_03.jpg" alt="commons_03"></a>
+<h3>commons_03</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original_public_photo · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="commons_03.json">完整结果</a> <a href="https://commons.wikimedia.org/wiki/File:Water_level_gauge,_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg" target="_blank">原始来源及授权</a></article><article data-kind="public_real" data-outcome="unreadable">
+<a href="../real/commons_04.jpg" target="_blank"><img loading="lazy" src="commons_04.jpg" alt="commons_04"></a>
+<h3>commons_04</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original_public_photo · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="commons_04.json">完整结果</a> <a href="https://commons.wikimedia.org/wiki/File:Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg" target="_blank">原始来源及授权</a></article><article data-kind="public_real" data-outcome="unreadable">
+<a href="../real/commons_05.jpg" target="_blank"><img loading="lazy" src="commons_05.jpg" alt="commons_05"></a>
+<h3>commons_05</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original_public_photo · 未找到清晰、连续的白底水尺</p>
+<a href="commons_05.json">完整结果</a> <a href="https://commons.wikimedia.org/wiki/File:Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg" target="_blank">原始来源及授权</a></article><article data-kind="public_real" data-outcome="unreadable">
+<a href="../real/commons_06.jpg" target="_blank"><img loading="lazy" src="commons_06.jpg" alt="commons_06"></a>
+<h3>commons_06</h3><strong class="unreadable">无法读数</strong>
+<p>真值：未知 / 不适用 m · 输出：无 m</p>
+<p>original_public_photo · 没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持</p>
+<a href="commons_06.json">完整结果</a> <a href="https://commons.wikimedia.org/wiki/File:Water_level_gauge,_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg" target="_blank">原始来源及授权</a></article></div>
+<script>function filter(){let n=0;document.querySelectorAll('article').forEach(x=>{x.hidden=!!((kind.value&&kind.value!==x.dataset.kind)||(outcome.value&&outcome.value!==x.dataset.outcome));if(!x.hidden)n++});document.getElementById('count').textContent=n+' 张';}document.querySelectorAll('select').forEach(x=>x.onchange=filter);filter();</script></html>

@@ -1,0 +1,41 @@
+{
+  "sample": {
+    "id": "pillars_glare",
+    "path": "provided_real/pillars_glare.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "glare",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg"
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "anchors": [],
+    "regions": [
+      [
+        0,
+        0,
+        1200,
+        1600
+      ],
+      [
+        554,
+        703,
+        646,
+        897
+      ]
+    ],
+    "waterline": null,
+    "image_size": [
+      1200,
+      1600
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 1.81
+  },
+  "evaluation": "unreadable"
+}

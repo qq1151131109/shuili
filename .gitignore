@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+outputs/
+.env*
+
+# 可重新生成的大体积测试数据（gen100/camera_geometry 用 scripts 重新生成，gpt_image 保留提示词 json）
+test_data/water_gauge/gen100/
+test_data/water_gauge/camera_geometry/
+test_data/water_gauge/gpt_image/*
+!test_data/water_gauge/gpt_image/*.json
+.DS_Store

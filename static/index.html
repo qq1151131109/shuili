@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>水尺识别 Demo</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header><a href="/" class="brand">水尺识别 <span>Demo</span></a><span class="local">本地识别 · 无需训练</span></header>
+  <main>
+    <div class="intro"><h1>从画面里读出水位。</h1><p>上传图片，自动寻找刻度与水线，查看参考读数。</p></div>
+    <section class="workspace" aria-label="水位识别工作区">
+      <div class="viewer">
+        <div class="toolbar"><span id="image-title">摄像头图1.jpg</span><button id="view-toggle" disabled>查看原图</button></div>
+        <div class="image-stage"><img id="preview" src="/samples/camera" alt="待识别的水尺图片"><div id="loading" hidden><span class="spinner"></span><span>正在识别刻度与水线…</span></div></div>
+        <div class="legend"><span><i class="green"></i>识别刻度</span><span><i class="red"></i>候选水线</span><span><i class="blue"></i>水尺区域</span></div>
+      </div>
+      <aside>
+        <div class="controls"><h2>选择图片</h2><div class="samples"><button class="sample selected" data-sample="camera">摄像头样图</button><button class="sample" data-sample="pillars">多柱样图</button></div><label class="upload" for="upload">＋ 上传其他图片<input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></label><p class="hint">JPG / PNG / WebP，最大 20 MB</p><label class="threshold" for="threshold">预警阈值 <span>米</span></label><input id="threshold" type="number" min="0" max="100" step="0.01" value="0.50"><button class="primary" id="analyze">开始识别</button></div>
+        <div class="result" aria-live="polite"><div class="result-heading"><h2>识别结果</h2><span id="status">等待识别</span></div><div class="reading"><strong id="level">—</strong><span>米</span></div><p id="reason">选择图片后，点击开始识别。</p><div id="threshold-state" class="threshold-state">尚未判断是否超限</div><dl><div><dt>有效刻度</dt><dd id="anchor-count">—</dd></div><div><dt>识别耗时</dt><dd id="elapsed">—</dd></div></dl><div id="anchor-list" class="anchor-list"></div><button id="download" class="text-button" disabled>下载识别结果 JSON</button></div>
+      </aside>
+    </section>
+    <footer><strong>当前验证范围</strong><p>优先支持清晰的白底、小数 E 形水尺。自动建立刻度映射，无需人工框选。多柱整数水尺、夜间与复杂遮挡尚未验证。输出为单帧参考估计，阈值判断仅演示，不发送正式预警。</p><p>标准小数刻度按米解释，现场单位与高程基准尚未核验。绿色框仅表示 OCR 检测结果，不代表水位测量精度。</p></footer>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

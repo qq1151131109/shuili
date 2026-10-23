@@ -1,0 +1,28 @@
+{
+  "sample": {
+    "id": "pillars_dim",
+    "path": "provided_real/pillars_dim.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "dim",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg"
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "anchors": [],
+    "regions": [],
+    "waterline": null,
+    "image_size": [
+      1200,
+      1600
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 0.0
+  },
+  "evaluation": "unreadable"
+}

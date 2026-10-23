@@ -1,0 +1,1588 @@
+[
+  {
+    "id": "synth_1_clean",
+    "path": "synthetic/synth_1_clean.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "clean",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.38,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.72,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_1_blur",
+    "path": "synthetic/synth_1_blur.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "blur",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.38,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.66,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_1_dim",
+    "path": "synthetic/synth_1_dim.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "dim",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_1_bright",
+    "path": "synthetic/synth_1_bright.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "bright",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.38,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.6,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_1_noise",
+    "path": "synthetic/synth_1_noise.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "noise",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.38,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.59,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_1_tilt",
+    "path": "synthetic/synth_1_tilt.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "tilt",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.37,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.68,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_1_perspective",
+    "path": "synthetic/synth_1_perspective.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "perspective",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.37,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.79,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_1_occlusion",
+    "path": "synthetic/synth_1_occlusion.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_1",
+    "condition": "occlusion",
+    "truth_m": 0.38,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.38,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.39,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_clean",
+    "path": "synthetic/synth_2_clean.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "clean",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.46,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.51,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_blur",
+    "path": "synthetic/synth_2_blur.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "blur",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.46,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.52,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_dim",
+    "path": "synthetic/synth_2_dim.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "dim",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_2_bright",
+    "path": "synthetic/synth_2_bright.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "bright",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.46,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.58,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_noise",
+    "path": "synthetic/synth_2_noise.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "noise",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.46,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.61,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_tilt",
+    "path": "synthetic/synth_2_tilt.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "tilt",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.45,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 1.02,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_perspective",
+    "path": "synthetic/synth_2_perspective.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "perspective",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.45,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.57,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_2_occlusion",
+    "path": "synthetic/synth_2_occlusion.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_2",
+    "condition": "occlusion",
+    "truth_m": 0.46,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.46,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.46,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_clean",
+    "path": "synthetic/synth_3_clean.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "clean",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.54,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.5,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_blur",
+    "path": "synthetic/synth_3_blur.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "blur",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.54,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.48,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_dim",
+    "path": "synthetic/synth_3_dim.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "dim",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_3_bright",
+    "path": "synthetic/synth_3_bright.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "bright",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.54,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.49,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_noise",
+    "path": "synthetic/synth_3_noise.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "noise",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.54,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.53,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_tilt",
+    "path": "synthetic/synth_3_tilt.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "tilt",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.53,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 1.11,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_perspective",
+    "path": "synthetic/synth_3_perspective.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "perspective",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.53,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.6,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_3_occlusion",
+    "path": "synthetic/synth_3_occlusion.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_3",
+    "condition": "occlusion",
+    "truth_m": 0.54,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.54,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.56,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_clean",
+    "path": "synthetic/synth_4_clean.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "clean",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.62,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.49,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_blur",
+    "path": "synthetic/synth_4_blur.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "blur",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.62,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.4,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_dim",
+    "path": "synthetic/synth_4_dim.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "dim",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_4_bright",
+    "path": "synthetic/synth_4_bright.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "bright",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.62,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.43,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_noise",
+    "path": "synthetic/synth_4_noise.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "noise",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.62,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.39,
+    "error_m": 0.0,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_tilt",
+    "path": "synthetic/synth_4_tilt.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "tilt",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.61,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.53,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_perspective",
+    "path": "synthetic/synth_4_perspective.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "perspective",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "estimated",
+    "level_m": 0.61,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.44,
+    "error_m": 0.01,
+    "outcome": "within_2cm"
+  },
+  {
+    "id": "synth_4_occlusion",
+    "path": "synthetic/synth_4_occlusion.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_4",
+    "condition": "occlusion",
+    "truth_m": 0.62,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_clean",
+    "path": "synthetic/synth_5_clean.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "clean",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_blur",
+    "path": "synthetic/synth_5_blur.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "blur",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_dim",
+    "path": "synthetic/synth_5_dim.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "dim",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_bright",
+    "path": "synthetic/synth_5_bright.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "bright",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_noise",
+    "path": "synthetic/synth_5_noise.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "noise",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_tilt",
+    "path": "synthetic/synth_5_tilt.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "tilt",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_perspective",
+    "path": "synthetic/synth_5_perspective.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "perspective",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "synth_5_occlusion",
+    "path": "synthetic/synth_5_occlusion.jpg",
+    "kind": "synthetic",
+    "family": "synth_level_5",
+    "condition": "occlusion",
+    "truth_m": 0.68,
+    "expect": "read_level",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "negative_blank",
+    "path": "negative/negative_blank.jpg",
+    "kind": "negative",
+    "family": "blank",
+    "condition": "blank",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "correct_rejection"
+  },
+  {
+    "id": "negative_plain_white_post",
+    "path": "negative/negative_plain_white_post.jpg",
+    "kind": "negative",
+    "family": "plain_white_post",
+    "condition": "plain_white_post",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.04,
+    "error_m": null,
+    "outcome": "correct_rejection"
+  },
+  {
+    "id": "negative_dry_staff_end",
+    "path": "negative/negative_dry_staff_end.jpg",
+    "kind": "negative",
+    "family": "dry_staff_end",
+    "condition": "dry_staff_end",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "estimated",
+    "level_m": 0.36,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.89,
+    "error_m": null,
+    "outcome": "false_reading"
+  },
+  {
+    "id": "negative_dry_staff_full",
+    "path": "negative/negative_dry_staff_full.jpg",
+    "kind": "negative",
+    "family": "dry_staff_full",
+    "condition": "dry_staff_full",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是遮挡、裁切或未接触水面",
+    "elapsed_s": 1.13,
+    "error_m": null,
+    "outcome": "correct_rejection"
+  },
+  {
+    "id": "negative_integer_units_unknown",
+    "path": "negative/negative_integer_units_unknown.jpg",
+    "kind": "negative",
+    "family": "integer_units_unknown",
+    "condition": "integer_units_unknown",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.6,
+    "error_m": null,
+    "outcome": "correct_rejection"
+  },
+  {
+    "id": "negative_cropped_before_water",
+    "path": "negative/negative_cropped_before_water.jpg",
+    "kind": "negative",
+    "family": "cropped_before_water",
+    "condition": "cropped_before_water",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "识别到了刻度，但未找到稳定水线候选；可能是遮挡、裁切或未接触水面",
+    "elapsed_s": 1.86,
+    "error_m": null,
+    "outcome": "correct_rejection"
+  },
+  {
+    "id": "negative_mud_band_without_water",
+    "path": "negative/negative_mud_band_without_water.jpg",
+    "kind": "negative",
+    "family": "mud_band_without_water",
+    "condition": "mud_band_without_water",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "estimated",
+    "level_m": 0.47,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 0.89,
+    "error_m": null,
+    "outcome": "false_reading"
+  },
+  {
+    "id": "negative_two_staffs_ambiguous",
+    "path": "negative/negative_two_staffs_ambiguous.jpg",
+    "kind": "negative",
+    "family": "two_staffs_ambiguous",
+    "condition": "two_staffs_ambiguous",
+    "truth_m": null,
+    "expect": "reject",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "多根水尺同时产生候选读数，无法自动确认当前有效柱尺",
+    "elapsed_s": 2.19,
+    "error_m": null,
+    "outcome": "correct_rejection"
+  },
+  {
+    "id": "camera_original",
+    "path": "provided_real/camera_original.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "original",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "estimated",
+    "level_m": 0.36,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 2.88,
+    "error_m": null,
+    "outcome": "unverified_estimate"
+  },
+  {
+    "id": "camera_blur",
+    "path": "provided_real/camera_blur.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "blur",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 2.47,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "camera_dim",
+    "path": "provided_real/camera_dim.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "dim",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "camera_bright",
+    "path": "provided_real/camera_bright.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "bright",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 2.52,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "camera_jpeg",
+    "path": "provided_real/camera_jpeg.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "jpeg",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "estimated",
+    "level_m": 0.36,
+    "reason": "得到单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+    "elapsed_s": 4.45,
+    "error_m": null,
+    "outcome": "unverified_estimate"
+  },
+  {
+    "id": "camera_glare",
+    "path": "provided_real/camera_glare.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "glare",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 2.83,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "camera_occlusion",
+    "path": "provided_real/camera_occlusion.jpg",
+    "kind": "provided_real",
+    "family": "camera",
+    "condition": "occlusion",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 5.4,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_original",
+    "path": "provided_real/pillars_original.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "original",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 2.85,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_blur",
+    "path": "provided_real/pillars_blur.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "blur",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.55,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_dim",
+    "path": "provided_real/pillars_dim.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "dim",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_bright",
+    "path": "provided_real/pillars_bright.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "bright",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.48,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_jpeg",
+    "path": "provided_real/pillars_jpeg.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "jpeg",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.57,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_glare",
+    "path": "provided_real/pillars_glare.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "glare",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.81,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "pillars_occlusion",
+    "path": "provided_real/pillars_occlusion.jpg",
+    "kind": "provided_real",
+    "family": "pillars",
+    "condition": "occlusion",
+    "truth_m": null,
+    "expect": "unknown",
+    "source_file": "非摄像头图1.jpg",
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 1.34,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "commons_01",
+    "path": "real/commons_01.jpg",
+    "kind": "public_real",
+    "family": "commons_01",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge on the river.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge_on_the_river.jpg",
+    "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/Water_level_gauge_on_the_river.jpg/1920px-Water_level_gauge_on_the_river.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Water_level_gauge_on_the_river.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "c437d6d5c6e48aa7060a4a6cf919b09a2275d24104d5179d5f68310d610957a7",
+    "metadata": {
+      "DateTime": {
+        "value": "2026-06-28 08:43:08",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge on the river",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Self-published work|Water gauges",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge on the river",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2020-08-20 19:04:59",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Shixart1985\" title=\"User:Shixart1985\">Shixart1985</a>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 2.1,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "commons_02",
+    "path": "real/commons_02.jpg",
+    "kind": "public_real",
+    "family": "commons_02",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level measurement gauge used to monitor the water levels.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_measurement_gauge_used_to_monitor_the_water_levels.jpg",
+    "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/Water_level_measurement_gauge_used_to_monitor_the_water_levels.jpg/1920px-Water_level_measurement_gauge_used_to_monitor_the_water_levels.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Water_level_measurement_gauge_used_to_monitor_the_water_levels.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "b00aabecd7fcf09c45b4c375c9404b490a848c7cbabb3ce5a8a950fc900a746d",
+    "metadata": {
+      "DateTime": {
+        "value": "2026-06-29 06:42:07",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level measurement gauge used to monitor the water levels",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Self-published work|Water gauges",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level measurement gauge used to monitor the water levels",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2019-10-29 16:05:10",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<span class=\"int-own-work\" lang=\"en\">Own work</span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a href=\"//commons.wikimedia.org/wiki/User:Shixart1985\" title=\"User:Shixart1985\">Shixart1985</a>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 2.74,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "commons_03",
+    "path": "real/commons_03.jpg",
+    "kind": "public_real",
+    "family": "commons_03",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge, Wakefield Beck - geograph.org.uk - 2647934.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge,_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg",
+    "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/fc/Water_level_gauge%2C_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg/1920px-Water_level_gauge%2C_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Water_level_gauge%2C_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "6f554209f927df7dae8fca51ca2a44e73a645d733a51792d48e96ca9f3d356c7",
+    "metadata": {
+      "DateTime": {
+        "value": "2021-09-19 08:12:36",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge, Wakefield Beck - geograph.org.uk - 2647934",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Images from Geograph Britain and Ireland|Water level recorders in the United Kingdom|Watercourses in the City of Wakefield|Westgate End, Wakefield, West Yorkshire",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "53.680051",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "-1.510506",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge, Wakefield Beck <span class=\"mw-valign-text-top noprint\" typeof=\"mw:File/Frameless\"><a href=\"//commons.wikimedia.org/wiki/File:Water_level_gauge,_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg#ooui-php-4\" title=\"Edit this at Structured Data on Commons\"><img alt=\"Edit this at Structured Data on Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/20px-OOjs_UI_icon_edit-ltr-progressive.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"10\" height=\"10\" class=\"mw-file-element\" data-file-width=\"20\" data-file-height=\"20\"></a></span>",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2011-10-13",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/photo/2647934\">Geograph Britain and Ireland</a> <span class=\"mw-valign-text-top noprint\" typeof=\"mw:File/Frameless\"><a href=\"//commons.wikimedia.org/wiki/File:Water_level_gauge,_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg#P7482\" title=\"Edit this at Structured Data on Commons\"><img alt=\"Edit this at Structured Data on Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/20px-OOjs_UI_icon_edit-ltr-progressive.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"10\" height=\"10\" class=\"mw-file-element\" data-file-width=\"20\" data-file-height=\"20\"></a></span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/profile/11136\">Jim Osley</a> <span class=\"mw-valign-text-top noprint\" typeof=\"mw:File/Frameless\"><a href=\"//commons.wikimedia.org/wiki/File:Water_level_gauge,_Wakefield_Beck_-_geograph.org.uk_-_2647934.jpg#P170\" title=\"Edit this at Structured Data on Commons\"><img alt=\"Edit this at Structured Data on Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/20px-OOjs_UI_icon_edit-ltr-progressive.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"10\" height=\"10\" class=\"mw-file-element\" data-file-width=\"20\" data-file-height=\"20\"></a></span>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Attribution": {
+        "value": "<i>Water level gauge, Wakefield Beck</i> by Jim Osley",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 3.13,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "commons_04",
+    "path": "real/commons_04.jpg",
+    "kind": "public_real",
+    "family": "commons_04",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge board - geograph.org.uk - 1050628.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg",
+    "download_url": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Water_level_gauge_board_-_geograph.org.uk_-_1050628.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "de0eaf022722d03615719153c8708d8a06f3dc63a45baa0e967abb4e13d083d0",
+    "metadata": {
+      "DateTime": {
+        "value": "2011-02-24 02:23:17",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge board - geograph.org.uk - 1050628",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Images from Geograph Britain and Ireland|Information field template with formatting|Images by Evelyn Simak|November 2008 in Norfolk, England|Water level recorders in the United Kingdom|United Kingdom photographs taken on 2008-11-18|Norfolk photos taken with Canon PowerShot S3 IS|Hundred Stream, East Ruston",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "52.791740",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "1.475000",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge board. Affixed to bridge over drain. See also &gt; <a href=\"//commons.wikimedia.org/wiki/File:Drain_flowing_south_towards_the_River_Ant_-_geograph.org.uk_-_1050624.jpg\" title=\"File:Drain flowing south towards the River Ant - geograph.org.uk - 1050624.jpg\">1050624</a>.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2008-11-18",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "From <a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/photo/1050628\">geograph.org.uk</a>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/profile/14840\">Evelyn Simak</a>",
+        "source": "commons-desc-page"
+      },
+      "Attribution": {
+        "value": "Evelyn Simak",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 0.91,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "commons_05",
+    "path": "real/commons_05.jpg",
+    "kind": "public_real",
+    "family": "commons_05",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge board - geograph.org.uk - 867429.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg",
+    "download_url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "8666bbf402b752184cd7158c02e4a607c570530e9bf20c38cab8b682d3465d10",
+    "metadata": {
+      "DateTime": {
+        "value": "2011-02-21 07:15:31",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge board - geograph.org.uk - 867429",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Taken with Canon PowerShot S3 IS|River Bure|Images from Geograph Britain and Ireland|Information field template with formatting|Images by Evelyn Simak|United Kingdom photographs taken on 2008-07-01|Staff gauges",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "52.760570",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "1.326200",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge board On the bank of the River Bure; the view is northwesterly.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2008-07-01",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "From <a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/photo/867429\">geograph.org.uk</a>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/profile/14840\">Evelyn Simak</a>",
+        "source": "commons-desc-page"
+      },
+      "Attribution": {
+        "value": "Evelyn Simak",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "elapsed_s": 0.0,
+    "error_m": null,
+    "outcome": "unreadable"
+  },
+  {
+    "id": "commons_06",
+    "path": "real/commons_06.jpg",
+    "kind": "public_real",
+    "family": "commons_06",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge, Traitor's Ford - geograph.org.uk - 3563876.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge,_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg",
+    "download_url": "https://upload.wikimedia.org/wikipedia/commons/1/16/Water_level_gauge%2C_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/16/Water_level_gauge%2C_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "476f93daac30f40f9676e617e871accf9b177ca1c90aede5e1326c075745ae34",
+    "metadata": {
+      "DateTime": {
+        "value": "2022-06-02 15:59:35",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge, Traitor's Ford - geograph.org.uk - 3563876",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Traitor's Ford|Images from Geograph Britain and Ireland|Stream gauges in the United Kingdom",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "52.025090",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "-1.510695",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge, Traitor's Ford <span class=\"mw-valign-text-top noprint\" typeof=\"mw:File/Frameless\"><a href=\"//commons.wikimedia.org/wiki/File:Water_level_gauge,_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg#ooui-php-4\" title=\"Edit this at Structured Data on Commons\"><img alt=\"Edit this at Structured Data on Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/20px-OOjs_UI_icon_edit-ltr-progressive.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"10\" height=\"10\" class=\"mw-file-element\" data-file-width=\"20\" data-file-height=\"20\"></a></span>",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2013-07-18",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/photo/3563876\">Geograph Britain and Ireland</a> <span class=\"mw-valign-text-top noprint\" typeof=\"mw:File/Frameless\"><a href=\"//commons.wikimedia.org/wiki/File:Water_level_gauge,_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg#P7482\" title=\"Edit this at Structured Data on Commons\"><img alt=\"Edit this at Structured Data on Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/20px-OOjs_UI_icon_edit-ltr-progressive.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"10\" height=\"10\" class=\"mw-file-element\" data-file-width=\"20\" data-file-height=\"20\"></a></span>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/profile/11136\">Jim Osley</a> <span class=\"mw-valign-text-top noprint\" typeof=\"mw:File/Frameless\"><a href=\"//commons.wikimedia.org/wiki/File:Water_level_gauge,_Traitor%27s_Ford_-_geograph.org.uk_-_3563876.jpg#P170\" title=\"Edit this at Structured Data on Commons\"><img alt=\"Edit this at Structured Data on Commons\" src=\"https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8a/OOjs_UI_icon_edit-ltr-progressive.svg/20px-OOjs_UI_icon_edit-ltr-progressive.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=parser&amp;utm_content=thumbnail\" decoding=\"async\" loading=\"lazy\" width=\"10\" height=\"10\" class=\"mw-file-element\" data-file-width=\"20\" data-file-height=\"20\"></a></span>",
+        "source": "commons-desc-page"
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Attribution": {
+        "value": "<i>Water level gauge, Traitor's Ford</i> by Jim Osley",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    },
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "没有识别到至少三个一致的小数刻度；整数柱尺的单位和分段关系暂不支持",
+    "elapsed_s": 0.26,
+    "error_m": null,
+    "outcome": "unreadable"
+  }
+]

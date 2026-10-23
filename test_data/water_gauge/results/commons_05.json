@@ -1,0 +1,125 @@
+{
+  "sample": {
+    "id": "commons_05",
+    "path": "real/commons_05.jpg",
+    "kind": "public_real",
+    "family": "commons_05",
+    "condition": "original_public_photo",
+    "truth_m": null,
+    "expect": "unknown",
+    "title": "Water level gauge board - geograph.org.uk - 867429.jpg",
+    "source_page": "https://commons.wikimedia.org/wiki/File:Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg",
+    "download_url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+    "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Water_level_gauge_board_-_geograph.org.uk_-_867429.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+    "sha256": "8666bbf402b752184cd7158c02e4a607c570530e9bf20c38cab8b682d3465d10",
+    "metadata": {
+      "DateTime": {
+        "value": "2011-02-21 07:15:31",
+        "source": "mediawiki-metadata",
+        "hidden": ""
+      },
+      "ObjectName": {
+        "value": "Water level gauge board - geograph.org.uk - 867429",
+        "source": "mediawiki-metadata"
+      },
+      "CommonsMetadataExtension": {
+        "value": 1.2,
+        "source": "extension",
+        "hidden": ""
+      },
+      "Categories": {
+        "value": "Taken with Canon PowerShot S3 IS|River Bure|Images from Geograph Britain and Ireland|Information field template with formatting|Images by Evelyn Simak|United Kingdom photographs taken on 2008-07-01|Staff gauges",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "Assessments": {
+        "value": "",
+        "source": "commons-categories",
+        "hidden": ""
+      },
+      "GPSLatitude": {
+        "value": "52.760570",
+        "source": "commons-desc-page"
+      },
+      "GPSLongitude": {
+        "value": "1.326200",
+        "source": "commons-desc-page"
+      },
+      "GPSMapDatum": {
+        "value": "WGS-84",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "ImageDescription": {
+        "value": "Water level gauge board On the bank of the River Bure; the view is northwesterly.",
+        "source": "commons-desc-page"
+      },
+      "DateTimeOriginal": {
+        "value": "2008-07-01",
+        "source": "commons-desc-page"
+      },
+      "Credit": {
+        "value": "From <a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/photo/867429\">geograph.org.uk</a>",
+        "source": "commons-desc-page"
+      },
+      "Artist": {
+        "value": "<a rel=\"nofollow\" class=\"external text\" href=\"https://www.geograph.org.uk/profile/14840\">Evelyn Simak</a>",
+        "source": "commons-desc-page"
+      },
+      "Attribution": {
+        "value": "Evelyn Simak",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseShortName": {
+        "value": "CC BY-SA 2.0",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "UsageTerms": {
+        "value": "Creative Commons Attribution-Share Alike 2.0",
+        "source": "commons-desc-page"
+      },
+      "AttributionRequired": {
+        "value": "true",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "LicenseUrl": {
+        "value": "https://creativecommons.org/licenses/by-sa/2.0",
+        "source": "commons-desc-page"
+      },
+      "Copyrighted": {
+        "value": "True",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "Restrictions": {
+        "value": "",
+        "source": "commons-desc-page",
+        "hidden": ""
+      },
+      "License": {
+        "value": "cc-by-sa-2.0",
+        "source": "commons-templates",
+        "hidden": ""
+      }
+    }
+  },
+  "result": {
+    "status": "unreadable",
+    "level_m": null,
+    "reason": "未找到清晰、连续的白底水尺",
+    "anchors": [],
+    "regions": [],
+    "waterline": null,
+    "image_size": [
+      640,
+      480
+    ],
+    "unit_note": "标准小数水尺按米解释；未核验现场单位与高程基准",
+    "method": "PP-OCRv4 + 自动刻度映射 + 亮度边界候选",
+    "elapsed_s": 0.0
+  },
+  "evaluation": "unreadable"
+}
