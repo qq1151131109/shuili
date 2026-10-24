@@ -18,6 +18,7 @@ import { CRUISE_VIEWS, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../
 
 const props = defineProps({
     level: { type: Number, default: 184.2 },
+    tailwater: { type: Number, default: 167.3125 },
     gate: { type: Number, default: 0 },
     stations: { type: Array, default: () => [] },
     selectedId: { type: String, default: '' },
@@ -61,6 +62,7 @@ const tmpVec3 = new THREE.Vector3()
 const RESERVOIR_SPILL_CREST = 185.6
 
 let waterY = SCENE.elevationToY(props.level)
+let tailY = SCENE.elevationToY(props.tailwater)
 let gateVisual = props.gate / 100
 let landscape
 let stopLoop
@@ -352,7 +354,7 @@ function buildWater() {
     riverMesh = createWaterSurface({
         width: SCENE.water.riverWidth,
         depth: SCENE.water.riverLength,
-        y: SCENE.water.riverY,
+        y: tailY,
         centerZ: SCENE.water.riverCenterZ,
         material: riverMaterial,
         segmentsX: 90,
@@ -371,6 +373,40 @@ function buildDam() {
     gaugeLine.position.set(-58, waterY, 57.68)
     damRefs.gaugeLine = gaugeLine
     root.add(gaugeLine)
+    const tailwaterGaugeLine = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.05, 2.65), new THREE.MeshBasicMaterial({ color: '#ff9b48', transparent: true, depthWrite: false }))
+    tailwaterGaugeLine.renderOrder = 5
+    tailwaterGaugeLine.name = 'tailwater-gauge-water-intersection'
+    tailwaterGaugeLine.position.set(damRefs.tailwaterGauge.position.x + 0.06, tailY, damRefs.tailwaterGauge.position.z)
+    damRefs.tailwaterGaugeLine = tailwaterGaugeLine
+    root.add(tailwaterGaugeLine)
+    syncTailwater()
+}
+
+function syncTailwater() {
+    const previousTailY = tailY
+    tailY = SCENE.elevationToY(props.tailwater)
+    riverMesh.position.y = tailY
+    riverMaterial.uniforms.uLevel.value = tailY
+    damRefs.pool.position.y = tailY
+    damRefs.foam.position.y = tailY + 0.035
+    damRefs.tailwaterGaugeLine.position.y = tailY
+    damRefs.group.userData.waterLevels.basinWaterY = tailY
+    // 自动读尺期间保持相对于尾水面的视角；用户手动操作后不再接管相机。
+    const rise = tailY - previousTailY
+    if (rise && cameraMode === 'focus' && props.selectedId === 'tailwater' && props.focus?.id === 'tailwater') {
+        if (fly.active) {
+            fly.toPos.y += rise
+            fly.toTarget.y += rise
+        } else {
+            const cam = activeCamera()
+            const ctrl = currentControl()
+            if (cam && ctrl) {
+                cam.position.y += rise
+                ctrl.target.y += rise
+                ctrl.update?.()
+            }
+        }
+    }
 }
 
 function buildStations() {
@@ -383,7 +419,7 @@ function buildStations() {
         })()
         const anchorGroup = new THREE.Group()
         anchorGroup.name = `anchor-${def.id}`
-        const baseY = def.id === 'level' ? waterY + 0.4 : anchor.y
+        const baseY = def.id === 'level' ? waterY + 0.4 : def.id === 'tailwater' ? tailY + 0.4 : anchor.y
         anchorGroup.position.set(anchor.x, baseY, anchor.z)
         if (anchor.labelOffset) marker.sprite.position.set(...anchor.labelOffset)
         marker.labelOrigin = marker.sprite.position.clone()
@@ -512,6 +548,10 @@ function updateFocus() {
     if (id === 'level') {
         const y = SCENE.elevationToY(props.level)
         desired = { pos: [-64, y + 8, 14], target: [-58, y, 57.8] }
+    } else if (id === 'tailwater') {
+        const y = SCENE.elevationToY(props.tailwater)
+        const gauge = damRefs.tailwaterGauge
+        desired = { pos: [-17, y + 5.5, 137], target: [gauge.position.x, y, gauge.position.z] }
     }
     const adapted = fittedView(desired, stationViewBounds(id, desired.target))
     flyTo(adapted.pos, adapted.target, 1.5)
@@ -533,9 +573,10 @@ function updateStationPoses(t) {
         const marker = entry.marker
         const selected = props.selectedId === id
         const hovered = hoverId === id
-        const readingGauge = props.selectedId === 'level'
+        const readingGauge = props.selectedId === 'level' || props.selectedId === 'tailwater'
         const close = cam.position.distanceTo(entry.anchorGroup.getWorldPosition(tmpVec3)) < 170
         if (id === 'level') entry.anchorGroup.position.y = waterY + 0.4
+        if (id === 'tailwater') entry.anchorGroup.position.y = tailY + 0.4
         const showLabel = !readingGauge && ((!props.selectedId && id === 'level') || selected || hovered)
         marker.sprite.visible = showLabel && layoutStationLabel(marker, cam, viewport, { compact: !selected, avoid })
         marker.leader.visible = marker.sprite.visible
@@ -543,7 +584,7 @@ function updateStationPoses(t) {
         marker.node.visible = id !== 'seep' && !readingGauge && !close
         marker.ring.visible = id !== 'seep' && !readingGauge && !close
         marker.pulse.visible = id !== 'seep' && !readingGauge && !close && (selected || hovered)
-        marker.hit.visible = !readingGauge || id !== 'level'
+        marker.hit.visible = !readingGauge || (id !== 'level' && id !== 'tailwater')
         // 近景关闭覆盖仪器的实体装饰；小拾取体仍可供交互。
         const scale = selected ? 1.1 : hovered ? 1.05 : 1
         marker.ring.scale.setScalar(scale)
@@ -611,6 +652,7 @@ onMounted(async () => {
         waterY = SCENE.elevationToY(props.level)
         lakeMesh.position.y = waterY
         damRefs.gaugeLine.position.y = waterY
+        syncTailwater()
 
         // 水面着色器
         lakeMaterial.uniforms.uTime.value = t

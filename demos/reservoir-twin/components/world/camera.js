@@ -25,7 +25,7 @@ export function boxCorners(box) {
 }
 
 export function stationViewBounds(id, target) {
-  const radius = id === 'gate' ? [34, 21, 20] : id === 'out' ? [35, 13, 28] : id === 'level' ? [4.5, 10, 2] : [9, 10, 9]
+  const radius = id === 'tailwater' ? [0.3, 2.7, 1.5] : id === 'gate' ? [34, 21, 20] : id === 'out' ? [35, 13, 28] : id === 'level' ? [4.5, 10, 2] : [9, 10, 9]
   const center = new THREE.Vector3(...target)
   return new THREE.Box3(center.clone().sub(new THREE.Vector3(...radius)), center.clone().add(new THREE.Vector3(...radius)))
 }

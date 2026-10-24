@@ -16,7 +16,8 @@
         </div>
         <div class="rt-actions">
             <span class="rt-quality" data-testid="quality-status" :data-quality="quality" :data-dpr="dpr">{{ qualityLabels[quality] || '自动' }} · DPR {{ dpr.toFixed(2) }}</span>
-            <button type="button" class="rt-btn" data-testid="view-gauge" @click="$emit('view-gauge')">查看水尺</button>
+            <button type="button" class="rt-btn" data-testid="view-gauge" @click="$emit('view-gauge')">上游水尺</button>
+            <button type="button" class="rt-btn" data-testid="view-tailwater" @click="$emit('view-tailwater')">下游水尺</button>
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
             <button type="button" class="rt-btn" data-testid="reset-view" @click="$emit('reset-view')">复位视角</button>
             <div class="rt-clock"><span>本地时钟</span><time data-testid="hud-clock">{{ clock }}</time></div>
@@ -34,5 +35,5 @@ defineProps({
     dpr: { type: Number, default: 1 },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
-defineEmits(['toggle-cruise', 'reset-view', 'view-gauge'])
+defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater'])
 </script>

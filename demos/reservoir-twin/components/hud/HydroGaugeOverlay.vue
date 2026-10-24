@@ -1,20 +1,23 @@
 <template>
-    <aside v-if="visible" class="rt-hydro-gauge rt-panel" data-testid="hydro-gauge-overlay" :data-trend="safeTrend" aria-label="水尺演示读数">
-        <div class="rt-hydro-gauge-heading"><b>{{ phaseLabel || '水位演示' }}</b><span>{{ playbackLabel }} · 当前{{ trendLabel }}</span></div>
+    <aside v-if="visible" class="rt-hydro-gauge rt-panel" data-testid="hydro-gauge-overlay" :data-trend="safeTrend" :aria-label="`${label}演示读数`">
+        <div class="rt-hydro-gauge-heading"><b data-testid="gauge-label">{{ label }}</b><span>{{ playbackLabel }} · 当前{{ trendLabel }}</span></div>
+        <p v-if="phaseLabel" class="rt-hydro-gauge-phase">{{ phaseLabel }}</p>
         <dl class="rt-hydro-gauge-values">
             <div><dt>起始 m</dt><dd data-testid="gauge-start-level">{{ format(startLevel) }}</dd></div>
             <div><dt>当前 m</dt><dd data-testid="gauge-level">{{ format(level) }}</dd></div>
             <div><dt>较起点 m</dt><dd data-testid="gauge-level-change">{{ changeLabel }}</dd></div>
         </dl>
-        <div class="rt-hydro-gauge-foot"><small>峰值 {{ format(peakLevel) }} m · 示意非实测</small><button v-if="onViewGate" type="button" class="rt-btn" data-testid="view-gate" @click="$emit('view-gate')">看闸门</button></div>
+        <div class="rt-hydro-gauge-foot"><small>峰值 {{ format(peakLevel) }} m · {{ sourceNote }}</small><button v-if="onViewGate" type="button" class="rt-btn" data-testid="view-gate" @click="$emit('view-gate')">看闸门</button></div>
     </aside>
 </template>
 
 <script setup>
 import { computed } from 'vue'
-// 挂在 rt-canvas 内；父级仅在选中 level 且 mode 为 rain/release/full 时传 visible。
+// 挂在 rt-canvas 内；父级按选中的 level / tailwater 传入 visible 和对应读数。
 // 不持有相机状态，也不会随阶段或 playing 自动请求切换视角。
 const props = defineProps({
+    label: { type: String, default: '上游水尺' },
+    sourceNote: { type: String, default: '示意非实测' },
     level: { type: Number, default: null },
     startLevel: { type: Number, default: null },
     peakLevel: { type: Number, default: null },

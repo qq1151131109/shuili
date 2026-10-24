@@ -18,6 +18,32 @@ export const SCENARIO_DEFAULTS = {
 
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
 
+/** 尾水 Q–H 与响应参数仅用于未校准演示，非实测水位/率定曲线、非调度依据。 */
+export const TAILWATER_DEFAULTS = Object.freeze({
+  level: 167.3125, // riverY=-1.1；H=Y/1.6+168。
+  maxLevel: 168.3125, // Y=0.5，比消力池墙顶 Y=0.8 低 0.3。
+  referenceDischarge: 400, // m³/s；达到此流量时目标尾水封顶。
+  responseSeconds: 1800, // 情景秒；300 情景秒/实秒下为 6 实秒时常数。
+})
+
+/** 未校准的演示目标 Q–H（Q: m³/s，H: m），负流量和非有限数不接受。 */
+export function tailwaterTarget(discharge) {
+  if (!Number.isFinite(discharge) || discharge < 0) throw new RangeError('尾水流量须为非负有限数')
+  const { level, maxLevel, referenceDischarge } = TAILWATER_DEFAULTS
+  return level + (maxLevel - level) * Math.pow(Math.min(discharge / referenceDischarge, 1), 2 / 3)
+}
+
+/** 纯函数：以一阶指数延迟追随目标尾水；simulationSeconds 为情景秒，非实际秒。 */
+export function advanceTailwater(level, discharge, simulationSeconds) {
+  if (![level, simulationSeconds].every(Number.isFinite) || simulationSeconds < 0) {
+    throw new RangeError('尾水水位和时间须为有限数，时间不得为负')
+  }
+  const target = tailwaterTarget(discharge)
+  const { level: minLevel, maxLevel, responseSeconds } = TAILWATER_DEFAULTS
+  const current = clamp(level, minLevel, maxLevel)
+  return clamp(current + (target - current) * -Math.expm1(-simulationSeconds / responseSeconds), minLevel, maxLevel)
+}
+
 /** 库容（万 m³），演示用曲线，非实测库容表 */
 export function volumeWan(level) {
   return 80 + 5.7 * Math.pow(Math.max(0, level - RESERVOIR.deadLevel), 1.8)
@@ -76,11 +102,12 @@ function jitter(amount) {
  * rain / stationRain 是本地雨量站模拟情景值；不读取天气服务或天气动画降雨强度。
  * 保留 rain 入参以兼容现有调用，明确的 stationRain 优先；天气数据不能作为替代输入。
  */
-export function buildStationReadings({ level, rain = 0, stationRain = rain, gate, noise = true }) {
+export function buildStationReadings({ level, tailwater = TAILWATER_DEFAULTS.level, rain = 0, stationRain = rain, gate, noise = true }) {
   const n = noise ? 1 : 0
   const head = Math.max(0, level - RESERVOIR.deadLevel)
   const values = {
     level: level + jitter(0.006 * n),
+    tailwater: clamp(tailwater, TAILWATER_DEFAULTS.level, TAILWATER_DEFAULTS.maxLevel),
     rain: stationRain,
     gate,
     seep: 62 + head * 1.65 + jitter(0.6 * n),

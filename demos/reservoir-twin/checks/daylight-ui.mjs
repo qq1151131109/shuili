@@ -83,12 +83,12 @@ unknownWeather.stop()
 
 // 与真实监测定义核对：不改变数组或读数对象，不遗失 source。
 const definitionSource = (await read('../data/stations.js')).replace(/^import .*$/gm, '')
-const definitions = runInNewContext(`${definitionSource.replace(/^export /gm, '')}\n;STATION_DEFS`, { SCENE: { elevationToY: (value) => value }, terrainHeight: () => 0 })
+const definitions = runInNewContext(`${definitionSource.replace(/^export /gm, '')}\n;STATION_DEFS`, { SCENE: { elevationToY: (value) => value, water: { riverY: -1.1 } }, terrainHeight: () => 0 })
 const readings = Object.freeze(Array.from(definitions, (station) => Object.freeze({ ...station, text: '1.00', source: '本地情景模拟（非实测）', tone: station.id === 'rain' ? 'warn' : 'normal' })))
 const stationProps = { stations: readings, selectedId: ref('').value }
 const list = setup('../components/hud/StationList.vue', stationProps, ['group', 'keyStations', 'moreStations', 'visibleStations', 'moreAlarmCount'])
 const keyIds = Array.from(list.result.visibleStations.value, (station) => station.id)
-assert.deepEqual(keyIds, ['level', 'gate', 'disp', 'seepage', 'seep'])
+assert.deepEqual(keyIds, ['level', 'tailwater', 'gate', 'disp', 'seepage', 'seep'])
 assert.equal(list.result.moreStations.value.length, 4)
 assert.equal(list.result.moreAlarmCount.value, 1)
 list.result.group.value = 'more'
@@ -139,4 +139,4 @@ assert.match(css, /grid-auto-rows: minmax\(46px, auto\)/)
 assert.match(css, /@media \(max-width: 700px\), \(max-height: 640px\)/)
 assert.match(css, /\.rt-station-groups button \{ min-height: 44px/)
 assert.match(css, /\.rt-station-meta small \{ font-size: 8px; \}/)
-console.log('通过：3 个授权 SFC 和 CSS 静态编译、分钟边界/事件、摘要天气条件不混入旧昼夜标签、时间天气独立、阶段与时钟接线、关键5项/更多4项及告警/source保留、外部选点切组、响应式规则。未执行浏览器或视觉验收。')
+console.log('通过：3 个授权 SFC 和 CSS 静态编译、分钟边界/事件、摘要天气条件不混入旧昼夜标签、时间天气独立、阶段与时钟接线、关键6项/更多4项及告警/source保留、外部选点切组、响应式规则。未执行浏览器或视觉验收。')

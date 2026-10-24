@@ -20,7 +20,7 @@ const terrainUrl = moduleUrl(terrainSource.replace("import * as THREE from 'thre
 const stationsUrl = moduleUrl(stationsSource.replace("'../common/terrain.js'", JSON.stringify(terrainUrl)))
 const { SCENE, terrainHeight, noise } = await import(terrainUrl)
 const { STATION_DEFS, STATION_BY_ID, STATION_ANCHORS, STATION_VIEWS, STATION_LIMITS, OVERVIEW_VIEW, toneOf } = await import(stationsUrl)
-const { RESERVOIR, gateDischarge, overflowDischarge, totalDischarge, volumeWan, buildStationReadings } = await import(
+const { RESERVOIR, TAILWATER_DEFAULTS, tailwaterTarget, gateDischarge, overflowDischarge, totalDischarge, volumeWan, buildStationReadings } = await import(
   moduleUrl(simulationSource.replace("'./stations.js'", JSON.stringify(stationsUrl))),
 )
 for (const [filename, source] of [['dam.js', damSource], ['instruments.js', instrumentsSource]]) {
@@ -38,8 +38,24 @@ const stations = buildStationReadings({ level: 187, rain: 8.6, gate: 65, noise: 
 assert.equal(stations.find(s => s.id === 'out').value, totalDischarge(187, 65))
 assert.equal(stations.find(s => s.id === 'level').value, 187)
 assert.equal(stations.find(s => s.id === 'gate').value, 65)
+assert.equal(stations.find(s => s.id === 'tailwater').value, TAILWATER_DEFAULTS.level)
+for (const tailwater of [TAILWATER_DEFAULTS.level, 167.95, TAILWATER_DEFAULTS.maxLevel]) {
+  for (const noise of [false, true]) {
+    const reading = buildStationReadings({ level: 187, tailwater, gate: 65, noise }).find(s => s.id === 'tailwater')
+    assert.equal(reading.value, tailwater, '尾水读数与动态水面保持一致')
+    assert.equal(reading.tone, toneOf('tailwater', tailwater))
+  }
+}
+assert.equal(STATION_BY_ID.tailwater.kind, 'level')
+assert.equal(STATION_BY_ID.tailwater.unit, 'm')
+assert.match(STATION_BY_ID.tailwater.description, /未校准.*非实测/)
+assert.equal(toneOf('tailwater', STATION_LIMITS.tailwater.warn), 'warn')
+assert.equal(toneOf('tailwater', STATION_LIMITS.tailwater.danger), 'danger')
+assert(TAILWATER_DEFAULTS.level < STATION_LIMITS.tailwater.warn && STATION_LIMITS.tailwater.warn < STATION_LIMITS.tailwater.danger)
+assert(STATION_LIMITS.tailwater.danger < TAILWATER_DEFAULTS.maxLevel)
 
-const expectedIds = ['level', 'rain', 'gate', 'seep', 'seepage', 'disp', 'dispRight', 'dispBench', 'out']
+const expectedIds = ['level', 'rain', 'gate', 'seep', 'seepage', 'disp', 'dispRight', 'dispBench', 'tailwater', 'out']
+assert.equal(stations.length, 10)
 assert.equal(new Set(STATION_DEFS.map(s => s.id)).size, expectedIds.length)
 assert.deepEqual(STATION_DEFS.map(s => s.id).sort(), expectedIds.toSorted())
 for (const def of STATION_DEFS) {
@@ -122,7 +138,11 @@ for (const dx of [-3.6, 0, 3.6]) for (const dz of [-5.5, 1, 7.5]) {
 assert.match(instrumentsSource, /seepage-v-notch-measuring-weir/)
 assert.match(instrumentsSource, /weirShape\.lineTo\(0, -0\.72\)/)
 assert.match(damSource, /const instruments = createInstruments\(\)/)
-assert.match(damSource, /return \{[^\n]*gauge, gaugeWarning, instruments \}/)
+const damReturn = damSource.match(/return \{([^}\n]*\bgauge\b[^}\n]*)\}/)?.[1]
+assert(damReturn, '坝体须返回上游水尺引用')
+for (const field of ['gauge', 'gaugeWarning', 'instruments', 'tailwaterGauge']) {
+  assert(damReturn.split(',').map(name => name.trim()).includes(field), `坝体保留 ${field} 返回引用`)
+}
 
 const numeric = name => {
   const match = damSource.match(new RegExp(`const ${name} = ([\\d.]+)`))
@@ -153,5 +173,26 @@ for (let elevation = gaugeMin; elevation <= gaugeMax; elevation += 0.2) {
 assert(STATION_VIEWS.level.pos[2] < zStart, '读尺机位在上游')
 assert.equal(STATION_VIEWS.level.target[0], STATION_ANCHORS.level.x)
 assert(Math.abs(STATION_VIEWS.level.target[2] - (zStart - 0.2)) < 1e-9)
+// World 确认的池末端侧壁尺位；保留原地形，尺面朝 +X，范围 166–168.5 m。
+const tailwater = STATION_ANCHORS.tailwater
+assert.equal(tailwater.x, -28.62)
+assert.equal(tailwater.z, 125)
+assert.equal(tailwater.y, SCENE.water.riverY + 0.4)
+assert.equal(SCENE.yToElevation(SCENE.water.riverY), TAILWATER_DEFAULTS.level)
+assert.equal(SCENE.elevationToY(TAILWATER_DEFAULTS.maxLevel), 0.5)
+assert(Math.abs(SCENE.elevationToY(166) - (-3.2)) < 1e-9)
+assert(Math.abs(SCENE.elevationToY(168.5) - 0.8) < 1e-9)
+assert(Math.abs(0.8 - SCENE.elevationToY(TAILWATER_DEFAULTS.maxLevel) - 0.3) < 1e-9, '动态尾水低于池墙顶留余量')
+// 宽 4.8 沿 Z，整个尺面附近均处于 z<138、|x|<34 的低河床区。
+for (const dx of [-0.5, 0, 0.5]) for (const dz of [-2.4, 0, 2.4]) {
+  assert(terrainHeight(tailwater.x + dx, tailwater.z + dz) <= -4, '尾水尺不能埋入原地形')
+}
+assert.deepEqual(STATION_VIEWS.tailwater.pos, [-17, 4.4, 137])
+assert.deepEqual(STATION_VIEWS.tailwater.target, [tailwater.x, SCENE.water.riverY, tailwater.z])
+assert(STATION_VIEWS.tailwater.pos[0] > tailwater.x, '从 +X 侧正读尾水尺')
+assert.equal(tailwaterTarget(0), TAILWATER_DEFAULTS.level)
+assert.equal(tailwaterTarget(TAILWATER_DEFAULTS.referenceDischarge), TAILWATER_DEFAULTS.maxLevel)
+assert(STATION_DEFS.every(def => Object.hasOwn(STATION_ANCHORS, def.id) && Object.hasOwn(STATION_VIEWS, def.id)))
+
 assert.deepEqual(OVERVIEW_VIEW, { pos: [350, 245, 445], target: [-48, 22, -145] })
-console.log('通过：水量与库容边界、9 个模拟测站、渗压/渗流量分离、3 处位移桩、雨量场防淹/开阔、坝内渗压锚点、坝后量水堰、马道避槽、168–190m 水尺映射/尺寸/上游机位及返回引用。')
+console.log('通过：水量与库容边界、10 个模拟测站、渗压/渗流量分离、3 处位移桩、雨量场防淹/开阔、坝内渗压锚点、坝后量水堰、马道避槽、168–190m 水尺映射/尺寸/上游机位及返回引用、尾水读数/阈值/池末端尺位/原地形净空/近景水面目标/墙顶余量。')

@@ -61,6 +61,10 @@ const { createDam } = await import(await moduleUrl(resolve(root, 'common/dam.js'
 const dam = createDam()
 assert(dam.group.isGroup && dam.gauge.isMesh)
 assert.equal(dam.gauge.userData.yToElevation(dam.gauge.userData.elevationToY(184.2)), 184.2)
+assert(dam.pool.isMesh && dam.foam.isMesh && dam.tailwaterGauge.isMesh)
+assert(dam.tailwaterGaugeBacking.isMesh && dam.tailwaterGaugeAnchors.children.length === 4)
+assert.deepEqual([dam.tailwaterGauge.position.x, dam.tailwaterGauge.position.z], [-28.62, 125])
+assert.deepEqual([dam.tailwaterGauge.userData.minElevation, dam.tailwaterGauge.userData.maxElevation], [166, 168.5])
 let meshes = 0
 dam.group.updateMatrixWorld(true)
 dam.group.traverse(object => {
@@ -70,7 +74,9 @@ dam.group.traverse(object => {
     }
     meshes += 1
 })
-const { STATION_ANCHORS } = await import(await moduleUrl(resolve(root, 'data/stations.js')))
+const { STATION_ANCHORS, STATION_VIEWS } = await import(await moduleUrl(resolve(root, 'data/stations.js')))
+assert.deepEqual([STATION_ANCHORS.tailwater.x, STATION_ANCHORS.tailwater.z], [-28.62, 125], '尾水测站与尺实体坐标一致')
+assert.deepEqual(STATION_VIEWS.tailwater.target, [-28.62, -1.1, 125])
 for (const id of ['disp', 'dispRight', 'dispBench']) {
     const head = dam.instruments.byId[id].head.getWorldPosition(new THREE.Vector3())
     const anchor = STATION_ANCHORS[id]
@@ -90,4 +96,13 @@ const worldSource = await readFile(resolve(root, 'components/world/ReservoirWorl
 assert.match(worldSource, /marker\.sprite\.position\.set\(\.\.\.anchor\.labelOffset\)/)
 assert.doesNotMatch(worldSource, /markerGroup\.position\.set\(\.\.\.anchor\.labelOffset\)/)
 assert.match(worldSource, /gaugeLine\.position\.y = waterY/)
-console.log(`通过：${components} 个 Vue SFC 与样式静态编译、插件 JS 语法、${meshes} 个坝体几何有限值、位移实体与锚点一致、雨雪粒子切换、水尺和标签接线。未执行浏览器或视觉验收。`)
+assert.match(worldSource, /tailwater: \{ type: Number, default: 167\.3125 \}/)
+assert.match(worldSource, /tailY = SCENE\.elevationToY\(props\.tailwater\)/)
+assert.match(worldSource, /riverMesh\.position\.y = tailY/)
+assert.match(worldSource, /riverMaterial\.uniforms\.uLevel\.value = tailY/)
+assert.match(worldSource, /damRefs\.pool\.position\.y = tailY\n/)
+assert.match(worldSource, /damRefs\.foam\.position\.y = tailY \+ 0\.035/)
+assert.match(worldSource, /damRefs\.tailwaterGaugeLine\.position\.y = tailY/)
+assert.match(worldSource, /damRefs\.group\.userData\.waterLevels\.basinWaterY = tailY/)
+assert.match(worldSource, /props\.selectedId === 'level' \|\| props\.selectedId === 'tailwater'/)
+console.log(`通过：${components} 个 Vue SFC 与样式静态编译、插件 JS 语法、${meshes} 个坝体几何有限值、位移实体与锚点一致、尾水贴壁尺/测站/高程接线一致、雨雪粒子切换、水尺和标签接线。未执行浏览器或视觉验收。`)

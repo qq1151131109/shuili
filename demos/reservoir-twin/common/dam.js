@@ -106,6 +106,7 @@ export function createDam() {
   const waterBed = new THREE.MeshStandardMaterial({
     color: '#315953', roughness: 0.32, metalness: 0.12,
     transparent: true, opacity: 0.83, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
 
   const batches = new Map()
@@ -408,7 +409,7 @@ export function createDam() {
   box('submerged-end-sill', [basinHalfWidth * 2 - 2.6, 0.55, 0.9], [0, -3.225, 131.4], concrete)
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(basinHalfWidth * 2 - 2.6, 33), waterBed)
   pool.rotation.x = -Math.PI / 2
-  pool.position.set(0, -1.14, 124.5)
+  pool.position.set(0, -1.1, 124.5)
   pool.renderOrder = 2
   pool.name = 'stilling-basin-water'
   group.add(pool)
@@ -497,6 +498,70 @@ export function createDam() {
   gaugeWarning.rotation.y = Math.PI
   group.add(gaugeWarning)
 
+  // 消力池末端贴壁尾水尺，避开四股水幕；位置及锚固仅为模拟示意。
+  const tailMin = 166
+  const tailMax = 168.5
+  const tailBottom = SCENE.elevationToY(tailMin)
+  const tailTop = SCENE.elevationToY(tailMax)
+  const tailHeight = tailTop - tailBottom
+  const tailWidth = 2.4
+  const tailCanvas = document.createElement('canvas')
+  tailCanvas.width = 768
+  tailCanvas.height = 1536
+  const tailCtx = tailCanvas.getContext('2d')
+  tailCtx.fillStyle = '#f5efdc'
+  tailCtx.fillRect(0, 0, tailCanvas.width, tailCanvas.height)
+  tailCtx.strokeStyle = '#5b5143'
+  tailCtx.lineWidth = 8
+  tailCtx.strokeRect(4, 4, tailCanvas.width - 8, tailCanvas.height - 8)
+  for (let tick = 0; tick <= 25; tick++) {
+    const elevation = tailMin + tick / 10
+    const y = (tailTop - SCENE.elevationToY(elevation)) / tailHeight * tailCanvas.height
+    const major = tick % 2 === 0 || tick === 25
+    const integer = tick % 10 === 0
+    tailCtx.fillStyle = integer ? '#943025' : '#263932'
+    tailCtx.fillRect(major ? 390 : 550, Math.max(0, Math.min(tailCanvas.height - 7, y - 3)), major ? 350 : 190, major ? 8 : 5)
+    if (major) {
+      tailCtx.font = '700 88px Menlo, monospace'
+      tailCtx.textAlign = 'left'
+      tailCtx.textBaseline = 'middle'
+      tailCtx.fillText(elevation.toFixed(1), 22, Math.max(34, Math.min(tailCanvas.height - 34, y)))
+    }
+  }
+  const tailTexture = new THREE.CanvasTexture(tailCanvas)
+  tailTexture.colorSpace = THREE.SRGBColorSpace
+  tailTexture.anisotropy = 8
+  const tailwaterGauge = new THREE.Mesh(
+    new THREE.PlaneGeometry(tailWidth, tailHeight),
+    new THREE.MeshStandardMaterial({ map: tailTexture, roughness: 0.85, side: THREE.DoubleSide }),
+  )
+  tailwaterGauge.name = 'tailwater-gauge-166-168.5m'
+  tailwaterGauge.rotation.y = Math.PI / 2
+  tailwaterGauge.position.set(-28.62, (tailBottom + tailTop) / 2, 125)
+  tailwaterGauge.userData = {
+    minElevation: tailMin, maxElevation: tailMax, width: tailWidth, bottomY: tailBottom, topY: tailTop,
+    minorStep: 0.1, majorStep: 0.2,
+    elevationToY: SCENE.elevationToY, yToElevation: SCENE.yToElevation,
+    description: '消力池末端尾水示意水尺；贴左侧内壁锚固，静态位置非现场设计。',
+  }
+  group.add(tailwaterGauge)
+  // 左池壁内侧为 x=-28.7；背板嵌入池壁，四个锚栓穿过背板固定。
+  const tailwaterGaugeBacking = new THREE.Mesh(new THREE.BoxGeometry(0.12, tailHeight + 0.12, tailWidth + 0.16), metal)
+  tailwaterGaugeBacking.name = 'tailwater-gauge-wall-backing'
+  tailwaterGaugeBacking.position.set(-28.73, (tailBottom + tailTop) / 2, 125)
+  group.add(tailwaterGaugeBacking)
+  const tailwaterGaugeAnchors = new THREE.Group()
+  tailwaterGaugeAnchors.name = 'tailwater-gauge-wall-anchors'
+  for (const y of [tailBottom + 0.16, tailTop - 0.16]) {
+    for (const z of [123.87, 126.13]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.24, 6), trim)
+      bolt.rotation.z = Math.PI / 2
+      bolt.position.set(-28.73, y, z)
+      tailwaterGaugeAnchors.add(bolt)
+    }
+  }
+  group.add(tailwaterGaugeAnchors)
+
   const instruments = createInstruments()
   group.add(instruments.group)
 
@@ -511,7 +576,7 @@ export function createDam() {
   group.userData.staticBatchCount = batches.size
   group.userData.waterLevels = { chuteEndY, chuteEndZ, basinFloorY: -3.5, basinWaterY: -1.1, basinStartZ: 108, basinEndZ: 132 }
   group.userData.midBench = { y: benchY, z: benchZ, wings, description: '中部马道示意，分左右非溢流坝段，中央泄槽留空。' }
-  return { group, gateLeaves, spillMaterial, foamMaterial, beacons, gauge, gaugeWarning, instruments }
+  return { group, gateLeaves, spillMaterial, foamMaterial, pool, foam, beacons, gauge, gaugeWarning, tailwaterGauge, tailwaterGaugeBacking, tailwaterGaugeAnchors, instruments }
 }
 
 // 输入已展开三角形，保留独立水幕 UV / 门叶局部坐标，完成后释放临时几何。

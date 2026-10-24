@@ -39,7 +39,7 @@ const props = defineProps({
 })
 defineEmits(['select'])
 // 仅对列表视图分组，保持 stations 中实体顺序和每一条原始读数不变。
-const keyIds = ['level', 'gate', 'disp', 'seepage', 'seep']
+const keyIds = ['level', 'tailwater', 'gate', 'disp', 'seepage', 'seep']
 const group = ref('key')
 const keyStations = computed(() => keyIds.map((id) => props.stations.find((station) => station.id === id)).filter(Boolean))
 const moreStations = computed(() => props.stations.filter((station) => !keyIds.includes(station.id)))

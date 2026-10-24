@@ -32,6 +32,43 @@ const { placeLabel, layoutStationLabel, labelViewport } = await load('components
 const { environmentStyle } = await load('common/environment.js')
 const { OVERVIEW_VIEW, CRUISE_VIEWS, STATION_VIEWS, STATION_ANCHORS } = await load('data/stations.js')
 const dam = createDam()
+const { SCENE, terrainHeight, getHeightTexture, TERRAIN_BOUNDS } = await load('common/terrain.js')
+const near = (actual, expected, message) => assert(Math.abs(actual - expected) < 1e-8, `${message}: ${actual} != ${expected}`)
+const tailGauge = dam.tailwaterGauge
+assert(tailGauge.isMesh && dam.pool.isMesh && dam.foam.isMesh)
+assert.deepEqual([tailGauge.position.x, tailGauge.position.z], [-28.62, 125])
+near(tailGauge.rotation.y, Math.PI / 2, '尺面朝+X')
+assert.deepEqual([tailGauge.userData.minElevation, tailGauge.userData.maxElevation, tailGauge.userData.minorStep, tailGauge.userData.majorStep], [166, 168.5, 0.1, 0.2])
+near(tailGauge.userData.bottomY, -3.2, '尾水尺底高')
+near(tailGauge.userData.topY, 0.8, '尾水尺顶高')
+const backingBox = new THREE.Box3().setFromObject(dam.tailwaterGaugeBacking)
+assert(backingBox.min.x < -28.7 && backingBox.max.x > -28.7, '背板嵌入消力池墙体内表面')
+assert(backingBox.min.y > -3.5 && backingBox.max.y < 1.02, '背板固定在实体池壁高度内')
+assert.equal(dam.tailwaterGaugeAnchors.children.length, 4)
+for (const anchor of dam.tailwaterGaugeAnchors.children) {
+  const box = new THREE.Box3().setFromObject(anchor)
+  assert(box.min.x < backingBox.min.x && box.max.x > backingBox.max.x, '锚栓穿过背板进入混凝土墙')
+}
+// 同时按实际高度纹理双线性采样，排除尾水被地形裁掉而读不到交点。
+const heightMap = getHeightTexture().image
+function sampledGround(x, z) {
+  const u = (x - TERRAIN_BOUNDS.minX) / (TERRAIN_BOUNDS.maxX - TERRAIN_BOUNDS.minX) * heightMap.width - 0.5
+  const v = (z - TERRAIN_BOUNDS.minZ) / (TERRAIN_BOUNDS.maxZ - TERRAIN_BOUNDS.minZ) * heightMap.height - 0.5
+  const packed = (i, j) => {
+    const k = (j * heightMap.width + i) * 4
+    return (heightMap.data[k] * 256 + heightMap.data[k + 1]) / 65535 * 384 - 64
+  }
+  const i = Math.floor(u), j = Math.floor(v)
+  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(packed(i, j), packed(i + 1, j), u - i), THREE.MathUtils.lerp(packed(i, j + 1), packed(i + 1, j + 1), u - i), v - j)
+}
+for (const elevation of [167.3125, 167.8, 168.3125]) {
+  const y = SCENE.elevationToY(elevation)
+  assert(y > tailGauge.userData.bottomY && y < tailGauge.userData.topY)
+  for (const z of [123.8, 125, 126.2]) {
+    assert(y - terrainHeight(-28.56, z) > 0.12)
+    assert(y - sampledGround(-28.56, z) > 0.12, '贴壁尺交点不被Water高度纹理裁掉')
+  }
+}
 dam.group.updateMatrixWorld(true)
 for (const name of ['four-spillway-streams', 'stilling-basin-foam']) {
   const mesh = dam.group.getObjectByName(name)
@@ -74,6 +111,29 @@ for (const [width, height] of [[320, 540], [390, 510], [700, 420], [1280, 800], 
   }
 }
 assert.deepEqual(STATION_ANCHORS.seep, { x: 62, y: 4, z: 79, labelOffset: [14, 17, 15] })
+for (const elevation of [167.3125, 168.3125]) {
+  const y = SCENE.elevationToY(elevation)
+  for (const [width, height] of [[320, 540], [390, 510], [700, 420], [1280, 800]]) {
+    const cam = new THREE.PerspectiveCamera(46, width / height, 0.5, 4000)
+    const desired = { pos: [-17, y + 5.5, 137], target: [-28.62, y, 125] }
+    const fitted = fitPerspectiveView(cam, desired, stationViewBounds('tailwater', desired.target))
+    cam.position.set(...fitted.pos); cam.lookAt(...fitted.target); cam.updateMatrixWorld(true)
+    const gaugeBox = new THREE.Box3().setFromObject(tailGauge)
+    for (const corner of boxCorners(gaugeBox)) {
+      const ndc = corner.project(cam)
+      assert(Math.abs(ndc.x) < 0.861 && Math.abs(ndc.y) < 0.861, '整个尾水尺处于近景安全范围')
+    }
+    const tickLow = new THREE.Vector3(-28.62, y, 125).project(cam)
+    const tickHigh = new THREE.Vector3(-28.62, y + 0.16, 125).project(cam)
+    assert(Math.abs(tickHigh.y - tickLow.y) * height / 2 > 4, '最小屏幕0.1m小格超过4px')
+    const lineOfSight = new THREE.Vector3(-28.62, y, 125).sub(cam.position)
+    for (let step = 0; step < 20; step++) {
+      const point = cam.position.clone().addScaledVector(lineOfSight, step / 20)
+      assert(point.y > sampledGround(point.x, point.z), '读尺视线高于地形')
+    }
+    assert(cam.position.distanceTo(new THREE.Vector3(...fitted.target)) < 40, '尾水近景未被强制拉远到40')
+  }
+}
 const viewport = { width: 390, height: 510, obstacles: [{ left: 0, top: 0, right: 180, bottom: 140 }] }
 // 抽屉绝对伸出摘要父框；打开时独立避让，关闭时即便宿主保留旧尺寸也忽略。
 let drawerOpen = true
@@ -166,7 +226,52 @@ assert.equal(renders, 3, 'camera motion invalidates immediately')
 water.userData.setQuality('high')
 water.onBeforeRender(renderer, scene, camera)
 assert.equal(renders, 4, 'quality resize invalidates immediately')
+for (const elevation of [167.3125, 168.3125]) {
+  const y = SCENE.elevationToY(elevation)
+  water.position.y = y
+  water.material.uniforms.uLevel.value = y
+  water.updateMatrixWorld(true)
+  const before = renders
+  water.onBeforeRender(renderer, scene, camera)
+  assert.equal(renders, before + 1, '水面高度改变立即更新反射')
+  assert([...water.material.uniforms.textureMatrix.value.elements].every(Number.isFinite), '移动水面反射投影保持有限值')
+  assert.equal(target, null, '反射渲染恢复原render target')
+  assert.equal(water.visible, true)
+}
 const source = await readFile(resolve(root, 'components/world/ReservoirWorld.vue'), 'utf8')
+const syncSource = source.slice(source.indexOf('function syncTailwater()'), source.indexOf('\nfunction buildStations()'))
+const syncCamera = new THREE.PerspectiveCamera()
+syncCamera.position.set(-17, 4.4, 137)
+const syncControl = { target: new THREE.Vector3(-28.62, -1.1, 125), update() {} }
+const syncContext = {
+  THREE, SCENE, props: { tailwater: 167.3125, selectedId: 'tailwater', focus: { id: 'tailwater' } },
+  tailY: -1.1, cameraMode: 'focus', fly: { active: false, toPos: new THREE.Vector3(), toTarget: new THREE.Vector3() },
+  riverMesh: water, riverMaterial: { uniforms: water.material.uniforms },
+  damRefs: { ...dam, tailwaterGaugeLine: new THREE.Mesh() }, activeCamera: () => syncCamera, currentControl: () => syncControl,
+}
+runInNewContext(`${syncSource}\nglobalThis.syncTailwater = syncTailwater`, syncContext)
+for (const elevation of [167.3125, 167.8, 168.3125, 167.3125]) {
+  syncContext.props.tailwater = elevation
+  syncContext.syncTailwater()
+  const y = SCENE.elevationToY(elevation)
+  near(water.position.y, y, '尾水水面同步')
+  near(water.material.uniforms.uLevel.value, y, '尾水地形裁切同步')
+  near(dam.pool.position.y, y, '池面与水尺交点同高')
+  near(dam.foam.position.y, y + 0.035, '泡沫同步')
+  near(syncContext.damRefs.tailwaterGaugeLine.position.y, y, '尾水橙线同步')
+  near(dam.group.userData.waterLevels.basinWaterY, y, '池面元数据同步')
+  near(syncCamera.position.y, y + 5.5, '自动读尺相机随动')
+  near(syncControl.target.y, y, '自动读尺目标随动')
+}
+syncContext.fly.active = true
+syncContext.fly.toPos.set(-17, 4.4, 137); syncContext.fly.toTarget.set(-28.62, -1.1, 125)
+syncContext.props.tailwater = 168.3125; syncContext.syncTailwater()
+near(syncContext.fly.toPos.y, 6, '飞行终点高度跟随尾水')
+near(syncContext.fly.toTarget.y, 0.5, '飞行目标高度跟随尾水')
+syncContext.cameraMode = 'manual'
+syncContext.props.tailwater = 167.3125; syncContext.syncTailwater()
+near(syncContext.fly.toPos.y, 6, '手动相机不再被尾水接管')
+assert.match(source, /readingGauge = props\.selectedId === 'level' \|\| props\.selectedId === 'tailwater'/)
 // 使用当前安装的 Tres dispose 重现祖先先清场；再运行真实 World 卸载回调。
 const { dispose: disposeTres } = await import(pathToFileURL(require.resolve('@tresjs/core')).href)
 const river = createWaterSurface({ width: 10, depth: 10, y: -1, centerZ: 20, material: createWaterMaterial() })

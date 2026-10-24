@@ -10,6 +10,7 @@ export const STATION_DEFS = [
   { id: 'disp', code: 'GP70800C01', name: '坝顶位移·左', unit: 'mm', decimals: 2, color: '#c3a6ff', kind: 'disp', lift: 1, displayTier: 'primary', description: '模拟左侧坝顶位移，实体小桩表示观测标志。', location: '坝顶长度左四分点、下游侧人行道；位置示意，非设计。' },
   { id: 'dispRight', code: 'GP70800C02', name: '坝顶位移·右', unit: 'mm', decimals: 2, color: '#c3a6ff', kind: 'disp', lift: 1, displayTier: 'secondary', description: '模拟右侧坝顶位移，与左测点使用独立模拟响应。', location: '坝顶长度右四分点、下游侧人行道；位置示意，非设计。' },
   { id: 'dispBench', code: 'GP70800C03', name: '马道位移', unit: 'mm', decimals: 2, color: '#b5a2ed', kind: 'disp', lift: 1, displayTier: 'secondary', description: '模拟中部马道位移，实体观测桩落在马道上。', location: '下游左侧非溢流坝段中部马道中点，约 y=16；避开中央泄槽，位置示意，非设计。' },
+  { id: 'tailwater', code: 'ZB70800A02', name: '下游尾水位站', unit: 'm', decimals: 2, color: '#72d8ed', kind: 'level', displayTier: 'primary', description: '模拟下游尾水位；未校准 Q–H 曲线随下泄指数延迟响应，非实测，166–168.5m 为读尺演示量程。', location: '下游消力池末端左侧壁水尺；位置示意，非设计。' },
   { id: 'out', code: 'ZQ70800E01', name: '出库流量', unit: 'm³/s', decimals: 0, color: '#ffa46b', kind: 'out', displayTier: 'primary', description: '简化闸孔与溢流公式得到的模拟出库流量，非实测流量。', location: '下游消力池出口断面；位置示意，非设计。' },
 ]
 
@@ -17,7 +18,8 @@ export const STATION_BY_ID = Object.fromEntries(STATION_DEFS.map((def) => [def.i
 
 /**
  * x/y/z 为真实实体测点的世界坐标；labelOffset 是从实体到标签的偏移，不得用于抬升仪器。
- * level.y 由场景以 elevationToY(水位)+0.4 更新；rain.y 由 terrainHeight 求得。
+ * level/tailwater.y 由场景以 elevationToY(水位)+0.4 更新；rain.y 由 terrainHeight 求得。
+ * 尾水尺固定量程 166–168.5 m（Y=-3.2..0.8），锚点与机位默认对准基准水面。
  */
 export const STATION_ANCHORS = {
   level: { x: -58, y: SCENE.elevationToY(183.5) + 0.4, z: 57.8, labelOffset: [-10, 10, -4] },
@@ -28,6 +30,7 @@ export const STATION_ANCHORS = {
   disp: { x: -85, y: 33.37, z: 72.05, labelOffset: [-12, 10, 2] },
   dispRight: { x: 85, y: 33.37, z: 72.05, labelOffset: [12, 11, -2] },
   dispBench: { x: -98, y: 17.05, z: 84.7, labelOffset: [-12, 8, 8] },
+  tailwater: { x: -28.62, y: SCENE.water.riverY + 0.4, z: 125, labelOffset: [-8, 8, 4] },
   out: { x: 10, y: -0.8, z: 142, labelOffset: [0, 11, 0] },
 }
 
@@ -41,6 +44,8 @@ export const STATION_VIEWS = {
   disp: { pos: [-124, 54, 115], target: [-85, 33.37, 72.05] },
   dispRight: { pos: [54, 55, 118], target: [85, 33.37, 72.05] },
   dispBench: { pos: [-133, 38, 130], target: [-98, 17.05, 84.7] },
+  // 尾水读尺面朝 +X；World 随 tailY 更新 pos.y=tailY+5.5、target.y=tailY。
+  tailwater: { pos: [-17, SCENE.water.riverY + 5.5, 137], target: [-28.62, SCENE.water.riverY, 125] },
   out: { pos: [124, 82, 286], target: [4, 2, 116] },
 }
 
@@ -64,6 +69,7 @@ export const STATION_LIMITS = {
   disp: { warn: 8.0, danger: 14.0 },
   dispRight: { warn: 8.0, danger: 14.0 },
   dispBench: { warn: 6.0, danger: 10.0 },
+  tailwater: { warn: 167.85, danger: 168.15 }, // 未校准演示关注线，非工程报警设计值。
   out: { warn: 320.0, danger: 420.0 },
 }
 

@@ -8,12 +8,13 @@
                     :enable-damping="true"
                     :damping-factor="0.06"
                     :max-distance="1200"
-                    :min-distance="40"
+                    :min-distance="selectedId === 'tailwater' ? 8 : 40"
                     :max-polar-angle="1.48"
                     :target="initialTarget"
                 />
                 <ReservoirWorld
                     :level="liveLevel"
+                    :tailwater="hydro.tailwater"
                     :gate="scenario.gate"
                     :stations="stations"
                     :selected-id="selectedId"
@@ -27,9 +28,11 @@
                 />
             </TresCanvas>
             <HydroGaugeOverlay
-                :visible="selectedId === 'level' && ['rain', 'release', 'full'].includes(hydro.mode)"
-                :level="liveLevel" :start-level="hydro.startLevel" :peak-level="hydro.peakLevel"
-                :trend="readouts.trend" :phase-label="hydro.phaseLabel" :playing="playing"
+                :visible="['level', 'tailwater'].includes(selectedId)"
+                :label="selectedId === 'tailwater' ? '下游水尺' : '上游水尺'"
+                :source-note="selectedId === 'tailwater' ? '简化泄量—尾水响应 · 示意非实测' : '示意非实测'"
+                :level="gaugeReadout.level" :start-level="gaugeReadout.startLevel" :peak-level="gaugeReadout.peakLevel"
+                :trend="gaugeReadout.trend" :phase-label="hydro.phaseLabel" :playing="playing"
                 @view-gate="selectStation('gate')"
             />
         </div>
@@ -41,6 +44,7 @@
             :quality="quality"
             :dpr="canvasState.dpr"
             @view-gauge="selectStation('level')"
+            @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
         />
@@ -106,7 +110,7 @@ import { useDaylight } from '../common/useDaylight'
 import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_LIMITS } from '../data/stations'
-import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
+import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 
 const initialTarget = [-48, 22, -145]
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
@@ -152,7 +156,7 @@ const history = reactive({})
 const playing = ref(false)
 const elapsed = ref(0)
 const activePreset = ref('idle')
-const notice = ref('上游水尺演示 · 选择降雨涨水、开闸退水或完整演示')
+const notice = ref('上下游水尺演示 · 选择降雨涨水、开闸退水或完整演示')
 const selectedId = ref('')
 const focus = reactive({ id: '', nonce: 0 })
 const cruise = ref(false)
@@ -182,10 +186,20 @@ const readouts = computed(() => ({
     trend: !playing.value ? 'steady' : Math.abs(scenario.inflow - totalDischarge(liveLevel.value, scenario.gate)) < 1 ? 'steady'
         : scenario.inflow > totalDischarge(liveLevel.value, scenario.gate) ? 'rising' : 'falling',
 }))
+const gaugeReadout = computed(() => {
+    if (selectedId.value !== 'tailwater') return {
+        level: liveLevel.value, startLevel: hydro.value.startLevel, peakLevel: hydro.value.peakLevel, trend: readouts.value.trend,
+    }
+    const delta = tailwaterTarget(readouts.value.discharge) - hydro.value.tailwater
+    return {
+        level: hydro.value.tailwater, startLevel: hydro.value.startTailwater, peakLevel: hydro.value.peakTailwater,
+        trend: !playing.value || Math.abs(delta) < 0.001 ? 'steady' : delta > 0 ? 'rising' : 'falling',
+    }
+})
 
 let lastHistoryMinute = -1
 function refreshReadings(resetHistory = false) {
-    stations.value = buildStationReadings({ level: liveLevel.value, rain: rain.value, gate: scenario.gate, noise: false })
+    stations.value = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const sampleHistory = resetHistory || Math.floor(elapsed.value / 300) !== lastHistoryMinute || !playing.value
     if (sampleHistory) lastHistoryMinute = Math.floor(elapsed.value / 300)
     for (const station of stations.value) {
@@ -230,11 +244,13 @@ function advanceTick(realSeconds) {
     } else {
         const seconds = realSeconds * 300
         const result = advanceWaterBalance({ level: liveLevel.value, gate: scenario.gate, inflow: scenario.inflow }, seconds)
+        const tailwater = advanceTailwater(hydro.value.tailwater, totalDischarge((liveLevel.value + result.level) / 2, scenario.gate), seconds)
         liveLevel.value = result.level
         elapsed.value += seconds
         accumulatedRain.value += rain.value * seconds / 3600
         hydro.value = { ...snapshotHydro(), realElapsed: hydro.value.realElapsed + realSeconds,
-            peakLevel: Math.max(hydro.value.peakLevel, liveLevel.value), rate: 300 }
+            peakLevel: Math.max(hydro.value.peakLevel, liveLevel.value),
+            tailwater, peakTailwater: Math.max(hydro.value.peakTailwater, tailwater), rate: 300 }
         if (result.bounded) {
             playing.value = false
             hydro.value = { ...hydro.value, playing: false, completed: true, phaseLabel: '边界停止' }
@@ -271,7 +287,7 @@ function updateScenario(key, value) {
     if (key === 'levelTarget') {
         liveLevel.value = scenario.levelTarget
         hydro.value = { ...hydro.value, level: liveLevel.value, startLevel: liveLevel.value, peakLevel: liveLevel.value,
-            elapsed: 0, realElapsed: 0 }
+            startTailwater: hydro.value.tailwater, peakTailwater: hydro.value.tailwater, elapsed: 0, realElapsed: 0 }
         elapsed.value = 0
         refreshReadings(true)
         notice.value = '已设定起始水位并重置过程线；播放后由来水量与下泄量联动'
@@ -286,7 +302,7 @@ function applyPreset(id) {
     syncHydro(startHydroDemo(snapshotHydro(), id))
     activePreset.value = id
     lastHydroAt = performance.now()
-    selectStation('level')
+    selectStation(selectedId.value === 'tailwater' ? 'tailwater' : 'level')
     refreshReadings()
 }
 function resetScenario() {
@@ -297,9 +313,9 @@ function resetScenario() {
         inflow: SCENARIO_DEFAULTS.inflow, rain: BASE_RAIN }))
     activePreset.value = 'idle'
     lastHydroAt = performance.now()
-    notice.value = '已恢复起点 · 水位184.20m、累计雨量和历史归零'
+    notice.value = '已恢复起点 · 上游184.20m、下游167.31m，累计雨量和历史归零'
     refreshReadings(true)
-    selectStation('level')
+    selectStation(selectedId.value === 'tailwater' ? 'tailwater' : 'level')
 }
 function togglePlay() {
     if (hydro.value.completed) return

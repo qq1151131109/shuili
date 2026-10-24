@@ -1,4 +1,4 @@
-import { advanceWaterBalance, RESERVOIR, SCENARIO_DEFAULTS, totalDischarge } from '../data/simulation.js'
+import { advanceTailwater, advanceWaterBalance, RESERVOIR, SCENARIO_DEFAULTS, TAILWATER_DEFAULTS, totalDischarge } from '../data/simulation.js'
 
 // 本地简化演示，非实测、非调度；雨强 mm/h、累计雨量 mm、流量 m³/s。
 // 不读取天气服务。1 实际秒 = 300 情景秒，纯模型不创建 timer。
@@ -9,18 +9,23 @@ const DURATIONS = { rain: 30, release: 40, full: 75 }
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
 const mix = (a, b, t) => a + (b - a) * clamp(t, 0, 1)
 const clone = (state) => ({ ...state, segmentStart: state.segmentStart && { ...state.segmentStart }, _anchor: state._anchor && { ...state._anchor } })
-const physical = (s) => Object.fromEntries(['level', 'gate', 'inflow', 'rain', 'accumulatedRain', 'elapsed', 'realElapsed', 'peakLevel', '_lagRain'].map((key) => [key, s[key]]))
+const physical = (s) => Object.fromEntries(['level', 'tailwater', 'gate', 'inflow', 'rain', 'accumulatedRain', 'elapsed', 'realElapsed', 'peakLevel', 'peakTailwater', '_lagRain'].map((key) => [key, s[key]]))
 
-/** 创建/恢复起点；elapsed 是累计情景秒，realElapsed 是累计播放实际秒。 */
-export function createHydroState({ level = SCENARIO_DEFAULTS.levelTarget, gate = 0, inflow = SCENARIO_DEFAULTS.inflow, rain = 0, accumulatedRain = 0, elapsed = 0 } = {}) {
-  if (![level, gate, inflow, rain, accumulatedRain, elapsed].every(Number.isFinite) || Math.min(inflow, rain, accumulatedRain, elapsed) < 0) {
+/** 创建/恢复起点；elapsed 是累计情景秒，realElapsed 是累计播放实际秒。
+ * startLevel/startTailwater 为本段起点；peakLevel/peakTailwater 为自创建以来全程峰值。
+ * 无 tailwater 入参时恢复基准尾水；尾水 Q–H/延迟未校准、非实测。
+ */
+export function createHydroState({ level = SCENARIO_DEFAULTS.levelTarget, tailwater = TAILWATER_DEFAULTS.level, gate = 0, inflow = SCENARIO_DEFAULTS.inflow, rain = 0, accumulatedRain = 0, elapsed = 0 } = {}) {
+  if (![level, tailwater, gate, inflow, rain, accumulatedRain, elapsed].every(Number.isFinite) || Math.min(inflow, rain, accumulatedRain, elapsed) < 0) {
     throw new RangeError('水文状态须为有限数，流量、雨量和时间不得为负')
   }
   const boundedLevel = clamp(level, RESERVOIR.deadLevel, 190)
+  const boundedTailwater = clamp(tailwater, TAILWATER_DEFAULTS.level, TAILWATER_DEFAULTS.maxLevel)
   return {
-    level: boundedLevel, gate: clamp(gate, 0, 100), inflow, rain, accumulatedRain, elapsed,
+    level: boundedLevel, tailwater: boundedTailwater, gate: clamp(gate, 0, 100), inflow, rain, accumulatedRain, elapsed,
     mode: null, phase: 'idle', phaseLabel: '待开始', playing: false, completed: false, progress: 0,
-    startLevel: boundedLevel, peakLevel: boundedLevel, realElapsed: elapsed / RATE, rate: RATE,
+    startLevel: boundedLevel, peakLevel: boundedLevel, startTailwater: boundedTailwater, peakTailwater: boundedTailwater,
+    realElapsed: elapsed / RATE, rate: RATE,
     notice: SOURCE, source: SOURCE, segmentStart: null, _lagRain: 0, _ticks: 0, _anchor: null,
   }
 }
@@ -34,7 +39,7 @@ export function startHydroDemo(state, mode) {
   if (!Object.hasOwn(DURATIONS, mode)) throw new RangeError('未知水文演示模式')
   const s = clone(state)
   if (s.mode === mode && !s.completed) return s
-  Object.assign(s, { mode, playing: true, completed: false, progress: 0, startLevel: s.level, notice: SOURCE, _ticks: 0 })
+  Object.assign(s, { mode, playing: true, completed: false, progress: 0, startLevel: s.level, startTailwater: s.tailwater, notice: SOURCE, _ticks: 0 })
   s.segmentStart = physical(s)
   s._anchor = physical(s)
   describe(s, 0)
@@ -85,6 +90,10 @@ function integrate(s, t, dt) {
   const target = mid.target ?? (40 + 0.9 * lagMid)
   const inflowMid = s.inflow + (target - s.inflow) * dt / 4
   const balance = advanceWaterBalance({ level: s.level, gate: mid.gate, inflow: inflowMid }, dt * s.rate)
+  // 同一固定小步的平均库水位与中点闸门估算下泄；仅驱动下游，不反算上游水量。
+  const discharge = totalDischarge((s.level + balance.level) / 2, mid.gate)
+  s.tailwater = advanceTailwater(s.tailwater, discharge, dt * s.rate)
+  s.peakTailwater = Math.max(s.peakTailwater, s.tailwater)
   s._lagRain += (mid.rain - lagMid) * dt / 4
   s.inflow += (target - inflowMid) * dt / 2
   s.accumulatedRain += mid.rain * dt * s.rate / 3600

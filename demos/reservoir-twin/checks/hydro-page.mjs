@@ -35,9 +35,9 @@ for (const binding of ['@preset="applyPreset"', '@toggle-play="togglePlay"', '@r
 }
 const exposed = [
     'initialTarget', 'scenario', 'hydro', 'liveLevel', 'rain', 'accumulatedRain', 'playing', 'elapsed', 'activePreset', 'notice',
-    'stations', 'history', 'readouts', 'dirty', 'selectedId', 'selectedStation', 'focus', 'resetNonce', 'cruise',
+    'stations', 'history', 'readouts', 'gaugeReadout', 'dirty', 'selectedId', 'selectedStation', 'focus', 'resetNonce', 'cruise',
     'hydroWeather', 'weather', 'weatherMode', 'sceneWeather', 'syncHydro', 'snapshotHydro', 'tick', 'applyPreset',
-    'togglePlay', 'resetScenario', 'updateScenario', 'overrideWeather', 'overrideWeatherMode', 'resetView', 'toggleCruise',
+    'togglePlay', 'resetScenario', 'updateScenario', 'overrideWeather', 'overrideWeatherMode', 'resetView', 'toggleCruise', 'selectStation',
 ].join(', ')
 const executable = descriptor.scriptSetup.content.replace(/^import .*$/gm, '') + `\n;globalThis.page = { ${exposed} }`
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -286,6 +286,45 @@ check('weather override 仅覆盖特效，播放继续且不污染水文雨量/�
     assert.equal(p.hydroWeather.value, true)
     p.overrideWeatherMode('manual')
     assert.equal(p.hydroWeather.value, false)
+})
+
+check('下游水尺入口、独立趋势、切段保留视角与恢复起点', () => {
+    const { p } = createPage()
+    assert.equal(p.stations.value.length, 10)
+    p.selectStation('tailwater')
+    assert.equal(p.selectedId.value, 'tailwater')
+    assert.equal(p.gaugeReadout.value.level, simulation.TAILWATER_DEFAULTS.level)
+    p.applyPreset('release')
+    assert.equal(p.selectedId.value, 'tailwater', '启动时保留下游读尺视角')
+    p.tick(15)
+    assert(p.hydro.value.tailwater > simulation.TAILWATER_DEFAULTS.level)
+    assert.equal(p.gaugeReadout.value.level, p.hydro.value.tailwater)
+    assert.equal(p.stations.value.find(s => s.id === 'tailwater').value, p.hydro.value.tailwater)
+    assert.equal(p.gaugeReadout.value.trend, 'rising')
+    assert.equal(p.readouts.value.trend, 'falling', '上下游应允许相反趋势')
+    p.togglePlay()
+    const paused = stable(p)
+    p.tick(120)
+    assert.deepEqual(stable(p), paused)
+    assert.equal(p.gaugeReadout.value.trend, 'steady')
+    p.applyPreset('full')
+    assert.equal(p.hydro.value.startTailwater, paused.snapshot.tailwater)
+    assert.equal(p.selectedId.value, 'tailwater')
+    p.resetScenario()
+    assert.equal(p.selectedId.value, 'tailwater')
+    assert.equal(p.hydro.value.tailwater, simulation.TAILWATER_DEFAULTS.level)
+    assert.equal(p.hydro.value.peakTailwater, simulation.TAILWATER_DEFAULTS.level)
+    assert.equal(p.history.tailwater.length, 1)
+})
+check('手动关闸后尾水延迟回落，独立于上游净流量', () => {
+    const { p } = createPage()
+    p.applyPreset('release'); p.tick(20)
+    const elevated = p.hydro.value.tailwater
+    p.selectStation('tailwater'); p.updateScenario('gate', 0)
+    p.togglePlay(); p.tick(1)
+    assert(p.hydro.value.tailwater < elevated)
+    assert.equal(p.gaugeReadout.value.trend, 'falling')
+    assert.equal(p.readouts.value.trend, 'rising')
 })
 
 let failed = 0
