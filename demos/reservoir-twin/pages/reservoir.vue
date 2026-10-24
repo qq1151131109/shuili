@@ -10,7 +10,7 @@
                     :max-distance="1200"
                     :min-distance="40"
                     :max-polar-angle="1.48"
-                    :target="[-48, 22, -145]"
+                    :target="initialTarget"
                 />
                 <ReservoirWorld
                     :level="liveLevel"
@@ -21,11 +21,17 @@
                     :cruise="cruise"
                     :reset-nonce="resetNonce"
                     :quality="quality"
-                    :weather="weather"
+                    :weather="sceneWeather"
                     :daylight="daylight"
                     @select="selectStation"
                 />
             </TresCanvas>
+            <HydroGaugeOverlay
+                :visible="selectedId === 'level' && ['rain', 'release', 'full'].includes(hydro.mode)"
+                :level="liveLevel" :start-level="hydro.startLevel" :peak-level="hydro.peakLevel"
+                :trend="readouts.trend" :phase-label="hydro.phaseLabel" :playing="playing"
+                @view-gate="selectStation('gate')"
+            />
         </div>
         <HudHeader
             :clock="clock"
@@ -60,18 +66,19 @@
             :elapsed="elapsed"
             :active-preset="activePreset"
             :notice="notice"
+            :demo="hydro"
             @update="updateScenario"
             @preset="applyPreset"
             @toggle-play="togglePlay"
             @reset="resetScenario"
         />
         <EnvironmentPanel
-            :weather="weather" :mode="weatherMode" :status="weatherStatus" :error="weatherError"
+            :weather="sceneWeather" :mode="hydroWeather ? 'manual' : weatherMode" :status="hydroWeather ? '水文情景正在控制降雨特效；手动选择天气可独立覆盖特效。' : weatherStatus" :error="hydroWeather ? '' : weatherError"
             :can-follow="canFollow" :quality="quality"
             :daylight="daylight" :time-mode="timeMode" :time-playing="timePlaying" :time-minute="timeMinute"
             :date-label="dateLabel" :time-label="timeLabel" :location-label="locationLabel"
             @update:time-minute="setMinute" @time-play="setPlaying(!timePlaying)" @time-live="setLive"
-            @manual="setManual" @update:mode="setWeatherMode" @refresh="refreshWeather"
+            @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
         <footer class="rt-footnote">程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策</footer>
@@ -89,6 +96,8 @@ import HudHeader from '../components/hud/HudHeader.vue'
 import StationList from '../components/hud/StationList.vue'
 import StationDetail from '../components/hud/StationDetail.vue'
 import ScenarioPanel from '../components/hud/ScenarioPanel.vue'
+import HydroGaugeOverlay from '../components/hud/HydroGaugeOverlay.vue'
+import { createHydroState, startHydroDemo, stepHydroDemo } from '../common/hydroDemo'
 import AlarmBanner from '../components/hud/AlarmBanner.vue'
 import CameraPanel from '../components/hud/CameraPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
@@ -97,8 +106,9 @@ import { useDaylight } from '../common/useDaylight'
 import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_LIMITS } from '../data/stations'
-import { RESERVOIR, SCENARIO_DEFAULTS, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
+import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 
+const initialTarget = [-48, 22, -145]
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
     refresh: refreshWeather, setManual, setMode: setWeatherMode } = useWeather(SITE_CONFIG)
 const { daylight, timeMode, playing: timePlaying, minute: timeMinute, dateLabel, timeLabel, locationLabel,
@@ -118,23 +128,31 @@ const canvasState = reactive({
     shadowMapType: PCFSoftShadowMap,
 })
 
-const BASE_RAIN = 2.6
-// 每个实际秒推进 60 个情景秒；仅在用户播放时计算，不模拟实时采集。
-const STEP_SECONDS = 60
-const presets = {
-    routine: { label: '日常巡检', levelTarget: SCENARIO_DEFAULTS.levelTarget, gate: SCENARIO_DEFAULTS.gate, inflow: SCENARIO_DEFAULTS.inflow, rain: BASE_RAIN },
-    storm: { label: '暴雨预警', levelTarget: 185.9, gate: 0, inflow: 760, rain: 13.2 },
-    release: { label: '开闸泄洪', levelTarget: 187.0, gate: 65, inflow: 480, rain: 8.6 },
-}
+const BASE_RAIN = 0
 const scenario = reactive({ ...SCENARIO_DEFAULTS })
+const hydro = ref(createHydroState({ ...SCENARIO_DEFAULTS, level: SCENARIO_DEFAULTS.levelTarget, rain: BASE_RAIN }))
+const accumulatedRain = ref(0)
+const hydroWeather = ref(false)
+const sceneWeather = computed(() => hydroWeather.value
+    ? { ...weather.value, condition: rain.value > 0.1 ? 'rain' : 'cloudy', cloudCover: rain.value > 0.1 ? 100 : 75,
+        intensity: Math.min(1, rain.value / 80), source: 'manual', label: '水文情景天气（模拟）' }
+    : weather.value)
+function overrideWeather(patch) {
+    hydroWeather.value = false
+    setManual(patch)
+}
+function overrideWeatherMode(mode) {
+    hydroWeather.value = false
+    setWeatherMode(mode)
+}
 const liveLevel = ref(scenario.levelTarget)
 const rain = ref(BASE_RAIN)
 const stations = ref([])
 const history = reactive({})
 const playing = ref(false)
 const elapsed = ref(0)
-const activePreset = ref('routine')
-const notice = ref('日常巡检 · 已载入基准，点击播放开始演示计算')
+const activePreset = ref('idle')
+const notice = ref('上游水尺演示 · 选择降雨涨水、开闸退水或完整演示')
 const selectedId = ref('')
 const focus = reactive({ id: '', nonce: 0 })
 const cruise = ref(false)
@@ -159,46 +177,69 @@ const readouts = computed(() => ({
     discharge: totalDischarge(liveLevel.value, scenario.gate),
     netFlow: scenario.inflow - totalDischarge(liveLevel.value, scenario.gate),
     rain: rain.value,
+    accumulatedRain: accumulatedRain.value,
+    levelChange: liveLevel.value - hydro.value.startLevel,
+    trend: !playing.value ? 'steady' : Math.abs(scenario.inflow - totalDischarge(liveLevel.value, scenario.gate)) < 1 ? 'steady'
+        : scenario.inflow > totalDischarge(liveLevel.value, scenario.gate) ? 'rising' : 'falling',
 }))
 
+let lastHistoryMinute = -1
 function refreshReadings(resetHistory = false) {
     stations.value = buildStationReadings({ level: liveLevel.value, rain: rain.value, gate: scenario.gate, noise: false })
+    const sampleHistory = resetHistory || Math.floor(elapsed.value / 300) !== lastHistoryMinute || !playing.value
+    if (sampleHistory) lastHistoryMinute = Math.floor(elapsed.value / 300)
     for (const station of stations.value) {
         const value = Number(station.text)
         if (resetHistory || !history[station.id]) history[station.id] = [value]
-        else {
+        else if (sampleHistory) {
             history[station.id].push(value)
-            if (history[station.id].length > 30) history[station.id].shift()
+            if (history[station.id].length > 120) history[station.id].shift()
         }
     }
     updatedAt.value = timeFormatter.format(new Date())
 }
 refreshReadings(true)
 
-function tick() {
-    if (!playing.value) return
-    // 将净入库水量加入既有演示库容曲线，再二分反算水位。
-    const currentVolume = volumeWan(liveLevel.value)
-    const targetVolume = currentVolume + readouts.value.netFlow * STEP_SECONDS / 10000
-    let low = RESERVOIR.deadLevel
-    let high = 190
-    const boundedVolume = Math.max(volumeWan(low), Math.min(volumeWan(high), targetVolume))
-    if (Math.abs(targetVolume - currentVolume) > 1e-10) {
-        if (targetVolume <= volumeWan(low)) liveLevel.value = low
-        else if (targetVolume >= volumeWan(high)) liveLevel.value = high
-        else {
-            for (let i = 0; i < 36; i += 1) {
-                const mid = (low + high) / 2
-                if (volumeWan(mid) < boundedVolume) low = mid
-                else high = mid
-            }
-            liveLevel.value = (low + high) / 2
-        }
+function syncHydro(state) {
+    hydro.value = state
+    liveLevel.value = state.level
+    scenario.gate = state.gate
+    scenario.inflow = state.inflow
+    rain.value = state.rain
+    accumulatedRain.value = state.accumulatedRain
+    elapsed.value = state.elapsed
+    playing.value = state.playing
+    notice.value = state.notice
+}
+function snapshotHydro() {
+    return { ...hydro.value, level: liveLevel.value, gate: scenario.gate, inflow: scenario.inflow,
+        rain: rain.value, accumulatedRain: accumulatedRain.value, elapsed: elapsed.value, playing: playing.value }
+}
+function tick(realSeconds) {
+    let remaining = realSeconds
+    while (playing.value && remaining > 1e-8) {
+        const step = Math.min(1, remaining)
+        advanceTick(step)
+        remaining -= step
     }
-    elapsed.value += STEP_SECONDS
-    if (targetVolume <= volumeWan(RESERVOIR.deadLevel) || targetVolume >= volumeWan(190)) {
-        playing.value = false
-        notice.value = '已到演示水位边界，计算暂停；可手动设定水位后继续'
+}
+function advanceTick(realSeconds) {
+    if (!playing.value) return
+    if (['rain', 'release', 'full'].includes(hydro.value.mode)) {
+        syncHydro(stepHydroDemo(snapshotHydro(), realSeconds))
+    } else {
+        const seconds = realSeconds * 300
+        const result = advanceWaterBalance({ level: liveLevel.value, gate: scenario.gate, inflow: scenario.inflow }, seconds)
+        liveLevel.value = result.level
+        elapsed.value += seconds
+        accumulatedRain.value += rain.value * seconds / 3600
+        hydro.value = { ...snapshotHydro(), realElapsed: hydro.value.realElapsed + realSeconds,
+            peakLevel: Math.max(hydro.value.peakLevel, liveLevel.value), rate: 300 }
+        if (result.bounded) {
+            playing.value = false
+            hydro.value = { ...hydro.value, playing: false, completed: true, phaseLabel: '边界停止' }
+            notice.value = '已到演示水位边界，计算暂停'
+        }
     }
     refreshReadings()
 }
@@ -222,10 +263,15 @@ function clearSelection() {
 function updateScenario(key, value) {
     const ranges = { levelTarget: [168, 190], gate: [0, 100], inflow: [0, 800] }
     if (!ranges[key] || !Number.isFinite(value)) return
+    playing.value = false
+    lastHydroAt = performance.now()
     scenario[key] = Math.max(ranges[key][0], Math.min(ranges[key][1], value))
     activePreset.value = 'custom'
+    hydro.value = { ...snapshotHydro(), mode: 'custom', phaseLabel: '手动推演', completed: false, progress: 0, rate: 300 }
     if (key === 'levelTarget') {
         liveLevel.value = scenario.levelTarget
+        hydro.value = { ...hydro.value, level: liveLevel.value, startLevel: liveLevel.value, peakLevel: liveLevel.value,
+            elapsed: 0, realElapsed: 0 }
         elapsed.value = 0
         refreshReadings(true)
         notice.value = '已设定起始水位并重置过程线；播放后由来水量与下泄量联动'
@@ -235,25 +281,32 @@ function updateScenario(key, value) {
     }
 }
 function applyPreset(id) {
-    const preset = presets[id]
-    if (!preset) return
-    playing.value = false
-    Object.assign(scenario, { levelTarget: preset.levelTarget, gate: preset.gate, inflow: preset.inflow })
-    liveLevel.value = preset.levelTarget
-    rain.value = preset.rain
-    elapsed.value = 0
+    if (!['rain', 'release', 'full'].includes(id)) return
+    hydroWeather.value = true
+    syncHydro(startHydroDemo(snapshotHydro(), id))
     activePreset.value = id
-    refreshReadings(true)
-    notice.value = `${preset.label} · 已重新载入，历史已重置，演示计算待播放`
-    resetView()
+    lastHydroAt = performance.now()
+    selectStation('level')
+    refreshReadings()
 }
 function resetScenario() {
-    applyPreset('routine')
-    notice.value = '基准已恢复 · 水位、雨量、闸门、来水量及历史已即时重置'
+    playing.value = false
+    hydroWeather.value = false
+    Object.assign(scenario, SCENARIO_DEFAULTS)
+    syncHydro(createHydroState({ level: SCENARIO_DEFAULTS.levelTarget, gate: SCENARIO_DEFAULTS.gate,
+        inflow: SCENARIO_DEFAULTS.inflow, rain: BASE_RAIN }))
+    activePreset.value = 'idle'
+    lastHydroAt = performance.now()
+    notice.value = '已恢复起点 · 水位184.20m、累计雨量和历史归零'
+    refreshReadings(true)
+    selectStation('level')
 }
 function togglePlay() {
+    if (hydro.value.completed) return
     playing.value = !playing.value
-    notice.value = playing.value ? '演示计算播放中 · 每秒推进 1 分钟情景时间' : '演示计算已暂停 · 读数与情景时间保持不变'
+    hydro.value = { ...hydro.value, playing: playing.value }
+    lastHydroAt = performance.now()
+    notice.value = playing.value ? '情景继续 · 每秒推进5分钟，水位按水量平衡计算' : '情景已暂停 · 雨量、水位与过程保持不变'
 }
 function toggleCruise() {
     cruise.value = !cruise.value
@@ -267,6 +320,7 @@ function resetView() {
     showScene()
 }
 let timer = null
+let lastHydroAt = 0
 let qualityTimer = null
 let sceneResizeObserver = null
 function refreshQuality() {
@@ -286,10 +340,14 @@ onMounted(() => {
         sceneResizeObserver = new ResizeObserver(scheduleQualityRefresh)
         sceneResizeObserver.observe(sceneElement.value)
     }
+    lastHydroAt = performance.now()
     timer = setInterval(() => {
+        const now = performance.now()
+        const seconds = Math.max(0, (now - lastHydroAt) / 1000)
+        lastHydroAt = now
         clock.value = timeFormatter.format(new Date())
-        tick()
-    }, 1000)
+        tick(seconds)
+    }, 250)
 })
 onBeforeUnmount(() => {
     if (timer) clearInterval(timer)

@@ -7,7 +7,7 @@
         <div class="rt-detail-value"><b data-testid="detail-value">{{ station.text }}</b><span>{{ station.unit }}</span></div>
         <p class="rt-detail-tone">{{ toneLabel }}</p>
         <div class="rt-detail-chart" data-testid="detail-history" :data-samples="history.length">
-            <div class="rt-chart-head"><span>本次演示过程线</span><small>{{ history.length }} / 30 个状态点</small></div>
+            <div class="rt-chart-head"><span>本次演示过程线</span><small>{{ history.length }} / 120 个状态点</small></div>
             <svg viewBox="0 0 260 72" preserveAspectRatio="none" class="rt-spark" role="img" :aria-label="`${station.name}过程线，${history.length}个演示状态点，最小${minText}，最大${maxText}${station.unit}`">
                 <path d="M0 20H260 M0 52H260" stroke="currentColor" stroke-opacity="0.12" stroke-dasharray="3 5" />
                 <path :d="areaPath" :fill="toneColor" fill-opacity="0.08" />
@@ -23,7 +23,7 @@
             <div><dt>数据来源</dt><dd>本地演示计算</dd></div>
         </dl>
         <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
-        <p class="rt-detail-note">测点位置、水尺与读数均为示意，不代表真实采集。过程线仅记录本次演示；载入情景或恢复基准后重新开始，不用于调度决策。</p>
+        <p class="rt-detail-note">测点位置、水尺与读数均为示意，不代表真实采集。过程线仅记录本次演示；切换演示阶段继续保留，恢复起点或手动重设水位后重新开始，不用于调度决策。</p>
         <button type="button" class="rt-btn rt-detail-scene" data-testid="detail-view-scene" @click="$emit('view-scene')">回到场景查看测点</button>
     </aside>
 </template>

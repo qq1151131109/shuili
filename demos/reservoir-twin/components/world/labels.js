@@ -7,7 +7,7 @@ const world = new THREE.Vector3()
 export function labelViewport(canvas) {
   const rect = canvas.getBoundingClientRect()
   const obstacles = []
-  for (const element of document.querySelectorAll('.rt-header, .rt-stations, .rt-detail, .rt-camera, .rt-scenario, .rt-environment, .rt-environment-drawer, .rt-alarm')) {
+  for (const element of document.querySelectorAll('.rt-header, .rt-stations, .rt-detail, .rt-camera, .rt-scenario, .rt-environment, .rt-environment-drawer, .rt-hydro-gauge, .rt-alarm')) {
     // 折叠 details 的子节点在部分宿主仍可能保留布局尺寸。
     if (element.closest?.('details:not([open])')) continue
     const box = element.getBoundingClientRect()

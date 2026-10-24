@@ -33,6 +33,27 @@ const { environmentStyle } = await load('common/environment.js')
 const { OVERVIEW_VIEW, CRUISE_VIEWS, STATION_VIEWS, STATION_ANCHORS } = await load('data/stations.js')
 const dam = createDam()
 dam.group.updateMatrixWorld(true)
+for (const name of ['four-spillway-streams', 'stilling-basin-foam']) {
+  const mesh = dam.group.getObjectByName(name)
+  const motion = mesh.material.fragmentShader.match(/vUv\.y\*([\d.]+)\s*([+-])\s*uTime\*([\d.]+)/)
+  assert(motion, `${name}: 沿坡流动相位存在`)
+  const dv = -(motion[2] === '+' ? 1 : -1) * Number(motion[3]) / Number(motion[1])
+  const uv = mesh.geometry.attributes.uv, position = mesh.geometry.attributes.position
+  const low = new THREE.Vector3(), high = new THREE.Vector3()
+  const counts = [0, 0]
+  for (let i = 0; i < uv.count; i++) {
+    const v = uv.getY(i)
+    if (v !== 0 && v !== 1) continue
+    const endpoint = v === 0 ? low : high
+    endpoint.add(mesh.localToWorld(new THREE.Vector3().fromBufferAttribute(position, i)))
+    counts[v]++
+  }
+  low.divideScalar(counts[0]); high.divideScalar(counts[1])
+  const velocity = high.sub(low).multiplyScalar(dv)
+  assert(velocity.z > 0, `${name}: 纹理沿 +Z 向下游移动`)
+  if (name === 'four-spillway-streams') assert(velocity.y < 0, '水幕沿坡面向低处移动')
+}
+console.log('通过：实际水幕与泡沫几何/UV/着色器相位联合验证，水纹向下游、水幕向低处移动。')
 const bounds = new THREE.Box3().setFromObject(dam.group)
 assert(bounds.min.x <= -170 && bounds.max.x >= 170)
 let projections = 0

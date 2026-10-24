@@ -26,7 +26,7 @@
                 <span class="rt-station-dot" aria-hidden="true" />
             </button>
         </div>
-        <p class="rt-panel-foot">{{ playing ? '演示计算 · 每秒推进 1 分钟' : '模拟快照 · 播放后更新' }}<span v-if="group === 'more'"> · 雨量 / 更多位移 / 出库</span></p>
+        <p class="rt-panel-foot">{{ playing ? '演示计算 · 每秒推进 5 分钟' : '模拟快照 · 播放后更新' }}<span v-if="group === 'more'"> · 雨量 / 更多位移 / 出库</span></p>
     </aside>
 </template>
 

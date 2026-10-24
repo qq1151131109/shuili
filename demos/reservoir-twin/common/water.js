@@ -125,7 +125,7 @@ const fragment = `
   float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);}
   void main(){
-    float n=noise(vec2(vUv.x*30.0,vUv.y*8.0-uTime*4.8));
+    float n=noise(vec2(vUv.x*30.0,vUv.y*8.0+uTime*4.8));
     float threads=pow(abs(sin(vUv.x*110.0+noise(vec2(vUv.x*12.0,uTime))*3.0)),12.0);
     float edge=smoothstep(0.0,0.08,vUv.x)*(1.0-smoothstep(0.92,1.0,vUv.x));
     float a=edge*clamp(uFlow*2.0,0.0,1.0)*(0.45+n*0.45);

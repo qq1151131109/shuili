@@ -42,6 +42,25 @@ export function totalDischarge(level, gatePercent) {
   return gateDischarge(level, gatePercent) + overflowDischarge(level)
 }
 
+/** 简化演示水量平衡，非调度计算。以库容积分、反算水位；返回 168–190 m 内水位。 */
+export function advanceWaterBalance({ level, gate, inflow }, seconds) {
+  if (![level, gate, inflow, seconds].every(Number.isFinite) || seconds < 0 || inflow < 0) {
+    throw new RangeError('水量平衡参数须为有限数，入库流量与时间不得为负')
+  }
+  const minVolume = volumeWan(RESERVOIR.deadLevel), maxVolume = volumeWan(190)
+  const levelOf = (volume) => RESERVOIR.deadLevel + Math.pow(Math.max(0, (volume - 80) / 5.7), 1 / 1.8)
+  let volume = volumeWan(clamp(level, RESERVOIR.deadLevel, 190))
+  // 显式中点法；每步不超过 5 情景秒，避免大 dt 越界或泄流反馈振荡。
+  for (let remaining = seconds; remaining > 0;) {
+    const dt = Math.min(5, remaining)
+    const midpoint = clamp(volume + (inflow - totalDischarge(levelOf(volume), gate)) * dt / 20000, minVolume, maxVolume)
+    volume = clamp(volume + (inflow - totalDischarge(levelOf(midpoint), gate)) * dt / 10000, minVolume, maxVolume)
+    remaining -= dt
+  }
+  const nextLevel = clamp(levelOf(volume), RESERVOIR.deadLevel, 190)
+  return { level: nextLevel, bounded: volume <= minVolume ? 'low' : volume >= maxVolume ? 'high' : null }
+}
+
 export function levelStatus(level) {
   if (level >= STATION_LIMITS.level.danger) return 'danger'
   if (level >= STATION_LIMITS.level.warn) return 'warn'
