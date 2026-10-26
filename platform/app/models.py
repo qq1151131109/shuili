@@ -1,0 +1,676 @@
+"""领域模型：水库、测站、监测数据、预警、巡检、用户、审计。
+
+设计原则：
+- 观测与业务分离：Measurement 只追加不改写，保证追溯。
+- 预警规则与预警实例分离，规则可版本化。
+- 巡检按点-线-任务-记录-隐患五层，覆盖水利部标准化管理要求。
+- 所有业务表带 site_id，便于单县部署与市级多租户演进。
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .config import platform_now
+from .db import Base
+
+
+class Site(Base):
+    """水库/工程对象。"""
+
+    __tablename__ = "sites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), index=True)
+    region: Mapped[str] = mapped_column(String(128), default="")
+    river: Mapped[str] = mapped_column(String(128), default="")
+    reservoir_type: Mapped[str] = mapped_column(String(32), default="small2")
+    total_capacity: Mapped[float | None] = mapped_column(Float)
+    normal_level: Mapped[float | None] = mapped_column(Float)
+    flood_limit_level: Mapped[float | None] = mapped_column(Float)
+    design_flood_level: Mapped[float | None] = mapped_column(Float)
+    check_flood_level: Mapped[float | None] = mapped_column(Float)
+    dam_type: Mapped[str] = mapped_column(String(64), default="")
+    dam_height: Mapped[float | None] = mapped_column(Float)
+    crest_elevation: Mapped[float | None] = mapped_column(Float)
+    dead_level: Mapped[float | None] = mapped_column(Float)
+    catchment_area_km2: Mapped[float | None] = mapped_column(Float)
+    surface_area_km2: Mapped[float | None] = mapped_column(Float)
+    built_year: Mapped[int | None] = mapped_column(Integer)
+    safety_category: Mapped[str] = mapped_column(String(32), default="")
+    manager: Mapped[str] = mapped_column(String(128), default="")
+    responsibility: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+    stations: Mapped[list["Station"]] = relationship(back_populates="site", cascade="all, delete-orphan")
+
+
+class Station(Base):
+    """测站/测点。metric 决定数据含义，type 决定业务分类。"""
+
+    __tablename__ = "stations"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_station_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64), index=True)
+    telemetry_code: Mapped[str] = mapped_column(String(32), default="", index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    type: Mapped[str] = mapped_column(String(32), default="water_level")
+    metric: Mapped[str] = mapped_column(String(32), default="water_level")
+    unit: Mapped[str] = mapped_column(String(16), default="m")
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    elevation: Mapped[float | None] = mapped_column(Float)
+    install_date: Mapped[date | None] = mapped_column(Date)
+    manufacturer: Mapped[str] = mapped_column(String(128), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    range_min: Mapped[float | None] = mapped_column(Float)
+    range_max: Mapped[float | None] = mapped_column(Float)
+    accuracy: Mapped[str] = mapped_column(String(64), default="")
+    expected_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    status: Mapped[str] = mapped_column(String(16), default="online")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+    site: Mapped[Site] = relationship(back_populates="stations")
+
+
+class StationInstrument(Base):
+    """测点仪器履历与检定证书：支撑考证表、比测与到期提醒。"""
+
+    __tablename__ = "station_instruments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    model: Mapped[str] = mapped_column(String(128), default="")
+    serial_no: Mapped[str] = mapped_column(String(128), default="")
+    manufacturer: Mapped[str] = mapped_column(String(128), default="")
+    install_date: Mapped[date | None] = mapped_column(Date)
+    last_calibrated_on: Mapped[date | None] = mapped_column(Date)
+    calibration_valid_until: Mapped[date | None] = mapped_column(Date, index=True)
+    certificate_no: Mapped[str] = mapped_column(String(128), default="")
+    certificate_url: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class Measurement(Base):
+    """监测数据，只追加。quality: ok/suspect/bad。"""
+
+    __tablename__ = "measurements"
+    __table_args__ = (
+        # 同一测站、指标、时刻只允许一条，既保证幂等，也避免并发重传写入重复数据
+        Index("uq_measurement_station_metric_ts", "station_id", "metric", "ts", unique=True),
+        Index("ix_measurement_site_ts", "site_id", "ts"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    metric: Mapped[str] = mapped_column(String(32), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    value: Mapped[float] = mapped_column(Float)
+    quality: Mapped[str] = mapped_column(String(16), default="ok")
+    quality_note: Mapped[str] = mapped_column(String(255), default="")
+    quality_updated_by: Mapped[str] = mapped_column(String(64), default="")
+    quality_updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source: Mapped[str] = mapped_column(String(32), default="api")
+    raw: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+
+class IngestBatch(Base):
+    """补传批次：用于断网续传的幂等控制与运行审计。"""
+
+    __tablename__ = "ingest_batches"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    batch_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    source: Mapped[str] = mapped_column(String(32), default="backfill")
+    accepted: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates: Mapped[int] = mapped_column(Integer, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    first_ts: Mapped[datetime | None] = mapped_column(DateTime)
+    last_ts: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class AlarmRule(Base):
+    """预警规则。
+
+    rule_type:
+      threshold  阈值比较（operator/threshold_a/threshold_b）
+      rate       窗口内变化率（单位/小时），operator 作用于变化率
+      trend      最近 trend_points 点的线性斜率（单位/小时）
+      forecast   按当前变化率外推 lead_minutes，预测越限时提前预警
+      compound   阈值条件与变化率条件同时满足
+    level 1 最高。
+    """
+
+    __tablename__ = "alarm_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"), index=True)
+    metric: Mapped[str] = mapped_column(String(32), index=True)
+    operator: Mapped[str] = mapped_column(String(16), default="ge")
+    threshold_a: Mapped[float] = mapped_column(Float)
+    threshold_b: Mapped[float | None] = mapped_column(Float)
+    level: Mapped[int] = mapped_column(Integer, default=3)
+    name: Mapped[str] = mapped_column(String(128))
+    message_template: Mapped[str] = mapped_column(String(255), default="{station} {metric} 触发预警：{value}")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    cooldown_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    rule_type: Mapped[str] = mapped_column(String(16), default="threshold")
+    window_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    trend_points: Mapped[int] = mapped_column(Integer, default=6)
+    lead_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    rate_operator: Mapped[str] = mapped_column(String(16), default="ge")
+    rate_threshold: Mapped[float | None] = mapped_column(Float)
+    suppress_lower: Mapped[bool] = mapped_column(Boolean, default=True)
+    escalate_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class Alarm(Base):
+    """预警实例。status: open/acked/closed。"""
+
+    __tablename__ = "alarms"
+    __table_args__ = (Index("ix_alarm_status_level", "status", "level", "triggered_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("alarm_rules.id"), index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    metric: Mapped[str] = mapped_column(String(32))
+    level: Mapped[int] = mapped_column(Integer, default=3)
+    value: Mapped[float] = mapped_column(Float)
+    message: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    triggered_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    acked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    acked_by: Mapped[str] = mapped_column(String(64), default="")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    close_note: Mapped[str] = mapped_column(String(255), default="")
+    trigger_kind: Mapped[str] = mapped_column(String(16), default="threshold")
+    baseline_value: Mapped[float | None] = mapped_column(Float)
+    trend_slope: Mapped[float | None] = mapped_column(Float)
+    projected_value: Mapped[float | None] = mapped_column(Float)
+    projected_at: Mapped[datetime | None] = mapped_column(DateTime)
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    escalation_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class InspectionPoint(Base):
+    __tablename__ = "inspection_points"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_inspection_point_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(32), default="dam")
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    qr_token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    hazard_types: Mapped[list[str]] = mapped_column(JSON, default=list)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class InspectionRoute(Base):
+    __tablename__ = "inspection_routes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    point_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class InspectionTask(Base):
+    """type: daily/annual/flood；status: pending/in_progress/done/overdue。"""
+
+    __tablename__ = "inspection_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    route_id: Mapped[int] = mapped_column(ForeignKey("inspection_routes.id"))
+    type: Mapped[str] = mapped_column(String(16), default="daily")
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    start_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class InspectionRecord(Base):
+    __tablename__ = "inspection_records"
+    __table_args__ = (Index("ix_inspection_record_task", "task_id", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("inspection_tasks.id"), index=True)
+    point_id: Mapped[int] = mapped_column(ForeignKey("inspection_points.id"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="normal")
+    note: Mapped[str] = mapped_column(Text, default="")
+    photo_url: Mapped[str] = mapped_column(String(255), default="")
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    recorded_by: Mapped[str] = mapped_column(String(64), default="")
+    # 移动端离线队列幂等键：断网重试/多端同步时不重复写入
+    client_uuid: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+
+
+class Hazard(Base):
+    """隐患闭环：open → rectifying → closed。"""
+
+    __tablename__ = "hazards"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("inspection_tasks.id"))
+    point_id: Mapped[int | None] = mapped_column(ForeignKey("inspection_points.id"))
+    title: Mapped[str] = mapped_column(String(128))
+    severity: Mapped[str] = mapped_column(String(16), default="medium")
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    close_note: Mapped[str] = mapped_column(Text, default="")
+
+
+class User(Base):
+    """role: admin/manager/inspector/viewer；site_ids 为空表示全部。"""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    full_name: Mapped[str] = mapped_column(String(64), default="")
+    role: Mapped[str] = mapped_column(String(16), default="viewer")
+    site_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime)
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ManagementRecord(Base):
+    """管理台账：制度/培训/资金/预案/演练等四制四管资料的统一登记。
+
+    category: system/training/funding/plan/drill
+    status: registered/expired/missing
+    """
+
+    __tablename__ = "management_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    category: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16), default="registered")
+    occurred_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    file_url: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class NotificationLog(Base):
+    """预警叫应记录：webhook/短信通道的发送结果，未配置也留痕。"""
+
+    __tablename__ = "notification_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alarm_id: Mapped[int | None] = mapped_column(ForeignKey("alarms.id"), index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"), index=True)
+    level: Mapped[int] = mapped_column(Integer, default=3)
+    channel: Mapped[str] = mapped_column(String(32), default="webhook")
+    target: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="skipped", index=True)
+    response_code: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_created", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), default="", index=True)
+    action: Mapped[str] = mapped_column(String(16), default="")
+    method: Mapped[str] = mapped_column(String(8), default="")
+    path: Mapped[str] = mapped_column(String(255), default="")
+    status_code: Mapped[int] = mapped_column(Integer, default=0)
+    object_type: Mapped[str] = mapped_column(String(64), default="")
+    object_id: Mapped[str] = mapped_column(String(64), default="")
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class DikeSegment(Base):
+    """堤防分段台账：桩号、长度、级别、风险与巡查责任人。
+
+    risk_level: low/medium/high/major；status: normal/watch/abnormal。
+    """
+
+    __tablename__ = "dike_segments"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_dike_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    start_station: Mapped[str] = mapped_column(String(32), default="")
+    end_station: Mapped[str] = mapped_column(String(32), default="")
+    length_km: Mapped[float] = mapped_column(Float, default=0.0)
+    dike_type: Mapped[str] = mapped_column(String(32), default="土堤")
+    grade: Mapped[str] = mapped_column(String(16), default="5")
+    crest_elevation: Mapped[float | None] = mapped_column(Float)
+    design_level: Mapped[float | None] = mapped_column(Float)
+    risk_level: Mapped[str] = mapped_column(String(16), default="low", index=True)
+    status: Mapped[str] = mapped_column(String(16), default="normal", index=True)
+    responsible: Mapped[str] = mapped_column(String(64), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    inspection_point_id: Mapped[int | None] = mapped_column(ForeignKey("inspection_points.id"))
+    last_inspection_at: Mapped[datetime | None] = mapped_column(DateTime)
+    next_inspection_at: Mapped[datetime | None] = mapped_column(DateTime)
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class RiskSource(Base):
+    """危险源清单与风险分级：L×C 计算风险等级，支持季度复核。"""
+
+    __tablename__ = "risk_sources"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_risk_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(32), default="dam", index=True)
+    location: Mapped[str] = mapped_column(String(128), default="")
+    hazard_type: Mapped[str] = mapped_column(String(64), default="")
+    likelihood: Mapped[int] = mapped_column(Integer, default=2)
+    consequence: Mapped[int] = mapped_column(Integer, default=2)
+    risk_level: Mapped[str] = mapped_column(String(16), default="low", index=True)
+    control_measures: Mapped[str] = mapped_column(Text, default="")
+    monitor_measures: Mapped[str] = mapped_column(Text, default="")
+    responsible: Mapped[str] = mapped_column(String(64), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    identified_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    review_due_at: Mapped[datetime | None] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, onupdate=platform_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class EmergencyResource(Base):
+    """应急队伍与物资：处置机制的基础台账。category: team/material。"""
+
+    __tablename__ = "emergency_resources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    category: Mapped[str] = mapped_column(String(16), default="material", index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    unit: Mapped[str] = mapped_column(String(16), default="件")
+    location: Mapped[str] = mapped_column(String(128), default="")
+    contact: Mapped[str] = mapped_column(String(64), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(16), default="ready")
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, onupdate=platform_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DisposalRecord(Base):
+    """处置记录：危险源/隐患/预警的联动处置闭环。"""
+
+    __tablename__ = "disposal_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    source_type: Mapped[str] = mapped_column(String(16), default="risk", index=True)
+    source_id: Mapped[int | None] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(128))
+    action: Mapped[str] = mapped_column(Text, default="")
+    team: Mapped[str] = mapped_column(String(128), default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime)
+    result: Mapped[str] = mapped_column(String(32), default="ongoing")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class Asset(Base):
+    """工程资产：闸门/启闭机、供电、通信、防雷、视频、白蚁防治设施等。
+
+    category: gate/power/communication/lightning/video/termite/civil
+    status: normal/fault/maintenance/retired
+    """
+
+    __tablename__ = "assets"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_asset_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(32), default="civil", index=True)
+    model: Mapped[str] = mapped_column(String(128), default="")
+    manufacturer: Mapped[str] = mapped_column(String(128), default="")
+    install_date: Mapped[date | None] = mapped_column(Date)
+    location: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(16), default="normal", index=True)
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime)
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime)
+    responsible: Mapped[str] = mapped_column(String(64), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    stream_url: Mapped[str] = mapped_column(String(255), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class MaintenanceOrder(Base):
+    """物业化管护工单：维修/保洁/割草/值守/白蚁防治，含验收评分。"""
+
+    __tablename__ = "maintenance_orders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64), default="", index=True)
+    category: Mapped[str] = mapped_column(String(32), default="repair", index=True)
+    title: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    planned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    responded_at: Mapped[datetime | None] = mapped_column(DateTime)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    score: Mapped[int | None] = mapped_column(Integer)
+    cost: Mapped[float | None] = mapped_column(Float)
+    acceptance_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class PlatformCheckPlan(Base):
+    """平台巡检计划：按日/周/月检查平台、通信、数据与备份。"""
+
+    __tablename__ = "platform_check_plans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    frequency: Mapped[str] = mapped_column(String(16), default="weekly")
+    checklist: Mapped[list[str]] = mapped_column(JSON, default=list)
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class PlatformCheckRun(Base):
+    """平台巡检记录：结果、发现问题与耗时。"""
+
+    __tablename__ = "platform_check_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("platform_check_plans.id"), index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    run_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    result: Mapped[str] = mapped_column(String(16), default="ok")
+    findings: Mapped[str] = mapped_column(Text, default="")
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class SparePart(Base):
+    """备件库存：低于 min_quantity 时在运维体检中告警。"""
+
+    __tablename__ = "spare_parts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    model: Mapped[str] = mapped_column(String(128), default="")
+    quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    min_quantity: Mapped[float] = mapped_column(Float, default=0.0)
+    unit: Mapped[str] = mapped_column(String(16), default="件")
+    location: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(16), default="ok")
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, onupdate=platform_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ServiceContract(Base):
+    """运维/SLA 合同：服务范围、响应时限、到期提醒。"""
+
+    __tablename__ = "service_contracts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(128))
+    scope: Mapped[str] = mapped_column(Text, default="")
+    contact: Mapped[str] = mapped_column(String(64), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    response_hours: Mapped[int] = mapped_column(Integer, default=24)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class SafetyAppraisal(Base):
+    """注册登记、安全鉴定、除险加固等工程档案。"""
+
+    __tablename__ = "safety_appraisals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    category: Mapped[str] = mapped_column(String(32), default="appraisal", index=True)
+    title: Mapped[str] = mapped_column(String(128))
+    organization: Mapped[str] = mapped_column(String(128), default="")
+    appraisal_date: Mapped[date | None] = mapped_column(Date)
+    valid_until: Mapped[date | None] = mapped_column(Date)
+    conclusion: Mapped[str] = mapped_column(String(128), default="")
+    issues: Mapped[str] = mapped_column(Text, default="")
+    file_url: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class KnowledgeDoc(Base):
+    """知识库文档：用于 RAG 检索；site_id 为空表示全局规范/制度。"""
+
+    __tablename__ = "knowledge_docs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sites.id"), index=True)
+    category: Mapped[str] = mapped_column(String(32), default="regulation", index=True)
+    title: Mapped[str] = mapped_column(String(200), index=True)
+    content: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    source: Mapped[str] = mapped_column(String(255), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, onupdate=platform_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ProvincePushLog(Base):
+    """省市平台上报批次：签名、重试与对账依据。"""
+
+    __tablename__ = "province_push_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    batch_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    target: Mapped[str] = mapped_column(String(255), default="")
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    payload_hash: Mapped[str] = mapped_column(String(64), default="")
+    payload: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    response_code: Mapped[int | None] = mapped_column(Integer)
+    error: Mapped[str] = mapped_column(String(255), default="")
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class DischargeCurve(Base):
+    """水位-流量关系曲线：Q = a × (H - h0)^b，用于流量推算并标注率定状态。"""
+
+    __tablename__ = "discharge_curves"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    h0: Mapped[float] = mapped_column(Float, default=0.0)
+    a: Mapped[float] = mapped_column(Float, default=1.0)
+    b: Mapped[float] = mapped_column(Float, default=1.5)
+    min_level: Mapped[float | None] = mapped_column(Float)
+    max_level: Mapped[float | None] = mapped_column(Float)
+    calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

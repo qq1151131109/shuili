@@ -1,0 +1,872 @@
+"""API 输入输出模型。"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ORMModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ---------- auth ----------
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserOut(ORMModel):
+    id: int
+    username: str
+    full_name: str
+    role: str
+    site_ids: list[int] = Field(default_factory=list)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+# ---------- site / station ----------
+class SiteCreate(BaseModel):
+    code: str
+    name: str
+    region: str = ""
+    river: str = ""
+    reservoir_type: str = "small2"
+    total_capacity: float | None = None
+    normal_level: float | None = None
+    flood_limit_level: float | None = None
+    design_flood_level: float | None = None
+    check_flood_level: float | None = None
+    dam_type: str = ""
+    dam_height: float | None = None
+    crest_elevation: float | None = None
+    dead_level: float | None = None
+    catchment_area_km2: float | None = None
+    surface_area_km2: float | None = None
+    built_year: int | None = None
+    safety_category: str = ""
+    manager: str = ""
+    responsibility: dict[str, Any] = Field(default_factory=dict)
+    lon: float | None = None
+    lat: float | None = None
+
+
+class SiteOut(ORMModel):
+    id: int
+    code: str
+    name: str
+    region: str
+    river: str
+    reservoir_type: str
+    total_capacity: float | None
+    normal_level: float | None
+    flood_limit_level: float | None
+    design_flood_level: float | None
+    check_flood_level: float | None
+    dam_type: str
+    dam_height: float | None
+    crest_elevation: float | None
+    dead_level: float | None
+    catchment_area_km2: float | None
+    surface_area_km2: float | None
+    built_year: int | None
+    safety_category: str
+    manager: str
+    responsibility: dict[str, Any]
+    lon: float | None
+    lat: float | None
+
+
+class StationCreate(BaseModel):
+    site_id: int
+    code: str
+    telemetry_code: str = ""
+    name: str
+    type: str = "water_level"
+    metric: str = "water_level"
+    unit: str = "m"
+    lon: float | None = None
+    lat: float | None = None
+    elevation: float | None = None
+    install_date: date | None = None
+    manufacturer: str = ""
+    model: str = ""
+    range_min: float | None = None
+    range_max: float | None = None
+    accuracy: str = ""
+    expected_interval_minutes: int = 60
+    status: str = "online"
+
+
+class StationOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    telemetry_code: str
+    name: str
+    type: str
+    metric: str
+    unit: str
+    lon: float | None
+    lat: float | None
+    elevation: float | None
+    manufacturer: str
+    model: str
+    range_min: float | None
+    range_max: float | None
+    accuracy: str
+    expected_interval_minutes: int
+    status: str
+    last_seen_at: datetime | None
+
+
+class StationInstrumentCreate(BaseModel):
+    site_id: int
+    station_id: int
+    name: str
+    model: str = ""
+    serial_no: str = ""
+    manufacturer: str = ""
+    install_date: date | None = None
+    last_calibrated_on: date | None = None
+    calibration_valid_until: date | None = None
+    certificate_no: str = ""
+    status: str = "active"
+    note: str = ""
+
+
+class StationInstrumentOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int
+    name: str
+    model: str
+    serial_no: str
+    manufacturer: str
+    install_date: date | None
+    last_calibrated_on: date | None
+    calibration_valid_until: date | None
+    certificate_no: str
+    certificate_url: str
+    status: str
+    note: str
+    created_at: datetime
+
+
+class MeasurementQualityUpdate(BaseModel):
+    quality: str
+    note: str = ""
+
+
+# ---------- measurement / ingest ----------
+class MeasurementIn(BaseModel):
+    station_code: str
+    ts: datetime | None = None
+    value: float = Field(allow_inf_nan=False)
+    metric: str | None = None
+    quality: str = "ok"
+    source: str = "api"
+
+
+class MeasurementBatchIn(BaseModel):
+    items: list[MeasurementIn] = Field(min_length=1, max_length=5000)
+
+
+class MeasurementOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int
+    metric: str
+    ts: datetime
+    value: float
+    quality: str
+    source: str
+
+
+class Sl651In(BaseModel):
+    hex: str
+    source: str = "sl651"
+
+
+class BackfillItem(BaseModel):
+    ts: datetime
+    value: float = Field(allow_inf_nan=False)
+    metric: str | None = None
+    quality: str = "ok"
+
+
+class BackfillIn(BaseModel):
+    station_code: str
+    batch_id: str
+    items: list[BackfillItem] = Field(min_length=1, max_length=5000)
+    source: str = "backfill"
+
+
+class IngestBatchOut(ORMModel):
+    id: int
+    batch_id: str
+    site_id: int
+    station_id: int
+    source: str
+    accepted: int
+    duplicates: int
+    rejected: int
+    first_ts: datetime | None
+    last_ts: datetime | None
+    created_at: datetime
+
+
+# ---------- alarm ----------
+class AlarmRuleCreate(BaseModel):
+    site_id: int
+    station_id: int | None = None
+    metric: str
+    operator: str = "ge"
+    threshold_a: float
+    threshold_b: float | None = None
+    level: int = 3
+    name: str
+    message_template: str = "{station} {metric} 触发预警：{value}"
+    enabled: bool = True
+    cooldown_minutes: int = 30
+    rule_type: str = "threshold"
+    window_minutes: int = 60
+    trend_points: int = 6
+    lead_minutes: int = 60
+    rate_operator: str = "ge"
+    rate_threshold: float | None = None
+    suppress_lower: bool = True
+    escalate_minutes: int = 0
+
+
+class AlarmRuleOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int | None
+    metric: str
+    operator: str
+    threshold_a: float
+    threshold_b: float | None
+    level: int
+    name: str
+    message_template: str
+    enabled: bool
+    cooldown_minutes: int
+    rule_type: str
+    window_minutes: int
+    trend_points: int
+    lead_minutes: int
+    rate_operator: str
+    rate_threshold: float | None
+    suppress_lower: bool
+    escalate_minutes: int
+
+
+class AlarmOut(ORMModel):
+    id: int
+    rule_id: int | None
+    site_id: int
+    station_id: int
+    metric: str
+    level: int
+    value: float
+    message: str
+    status: str
+    triggered_at: datetime
+    acked_at: datetime | None
+    acked_by: str
+    closed_at: datetime | None
+    close_note: str
+    trigger_kind: str = "threshold"
+    baseline_value: float | None = None
+    trend_slope: float | None = None
+    projected_value: float | None = None
+    projected_at: datetime | None = None
+    escalated_at: datetime | None = None
+    escalation_count: int = 0
+
+
+class AlarmClose(BaseModel):
+    note: str = ""
+
+
+# ---------- inspection ----------
+class InspectionPointCreate(BaseModel):
+    site_id: int
+    code: str
+    name: str
+    category: str = "dam"
+    lon: float | None = None
+    lat: float | None = None
+    hazard_types: list[str] = Field(default_factory=list)
+
+
+class InspectionPointOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    name: str
+    category: str
+    lon: float | None
+    lat: float | None
+    qr_token: str
+    hazard_types: list[str]
+    active: bool
+
+
+class InspectionRouteCreate(BaseModel):
+    site_id: int
+    name: str
+    point_ids: list[int]
+
+
+class InspectionRouteOut(ORMModel):
+    id: int
+    site_id: int
+    name: str
+    point_ids: list[int]
+    active: bool
+
+
+class InspectionTaskCreate(BaseModel):
+    site_id: int
+    route_id: int
+    type: str = "daily"
+    assignee: str = ""
+    due_at: datetime | None = None
+    notes: str = ""
+
+
+class InspectionTaskOut(ORMModel):
+    id: int
+    site_id: int
+    route_id: int
+    type: str
+    assignee: str
+    start_at: datetime
+    due_at: datetime | None
+    status: str
+    completed_at: datetime | None
+    notes: str
+
+
+class InspectionRecordIn(BaseModel):
+    point_id: int
+    status: str = "normal"
+    note: str = ""
+    photo_url: str = ""
+    lon: float | None = None
+    lat: float | None = None
+    recorded_at: datetime | None = None
+    client_uuid: str | None = None
+
+
+class InspectionRecordOut(ORMModel):
+    id: int
+    task_id: int
+    point_id: int
+    status: str
+    note: str
+    photo_url: str
+    lon: float | None
+    lat: float | None
+    recorded_at: datetime
+    recorded_by: str
+    client_uuid: str | None
+
+
+class HazardCreate(BaseModel):
+    site_id: int
+    task_id: int | None = None
+    point_id: int | None = None
+    title: str
+    severity: str = "medium"
+    description: str = ""
+
+
+class HazardOut(ORMModel):
+    id: int
+    site_id: int
+    task_id: int | None
+    point_id: int | None
+    title: str
+    severity: str
+    description: str
+    status: str
+    created_at: datetime
+    closed_at: datetime | None
+    close_note: str
+
+
+class HazardClose(BaseModel):
+    note: str = ""
+
+
+# ---------- management records ----------
+class ManagementRecordCreate(BaseModel):
+    site_id: int
+    category: str
+    title: str
+    status: str = "registered"
+    occurred_on: date | None = None
+    note: str = ""
+    file_url: str = ""
+
+
+class ManagementRecordOut(ORMModel):
+    id: int
+    site_id: int
+    category: str
+    title: str
+    status: str
+    occurred_on: date | None
+    note: str
+    file_url: str
+    created_at: datetime
+
+
+# ---------- dashboard ----------
+class OverviewOut(BaseModel):
+    site_count: int
+    station_count: int
+    online_station_count: int
+    online_rate: float
+    open_alarms: int
+    alarms_by_level: dict[str, int]
+    measurements_today: int
+    inspection_open_tasks: int
+    inspection_overdue_tasks: int
+    hazards_open: int
+    latest_water_level: dict[str, Any] | None
+    latest_rainfall: dict[str, Any] | None
+
+
+class TimeseriesPoint(BaseModel):
+    ts: datetime
+    value: float
+
+
+class TimeseriesOut(BaseModel):
+    station_id: int
+    station_name: str
+    metric: str
+    unit: str
+    points: list[TimeseriesPoint]
+
+
+class AssistantAsk(BaseModel):
+    site_id: int
+    question: str
+
+
+class AssistantAnswer(BaseModel):
+    mode: str
+    answer: str
+    local_answer: str = ""
+    error: str = ""
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+
+
+# ---------- dike ----------
+class DikeSegmentCreate(BaseModel):
+    site_id: int
+    code: str
+    name: str
+    start_station: str = ""
+    end_station: str = ""
+    length_km: float = 0.0
+    dike_type: str = "土堤"
+    grade: str = "5"
+    crest_elevation: float | None = None
+    design_level: float | None = None
+    risk_level: str = "low"
+    status: str = "normal"
+    responsible: str = ""
+    phone: str = ""
+    inspection_point_id: int | None = None
+    last_inspection_at: datetime | None = None
+    next_inspection_at: datetime | None = None
+    lon: float | None = None
+    lat: float | None = None
+    notes: str = ""
+
+
+class DikeSegmentOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    name: str
+    start_station: str
+    end_station: str
+    length_km: float
+    dike_type: str
+    grade: str
+    crest_elevation: float | None
+    design_level: float | None
+    risk_level: str
+    status: str
+    responsible: str
+    phone: str
+    inspection_point_id: int | None
+    last_inspection_at: datetime | None
+    next_inspection_at: datetime | None
+    lon: float | None
+    lat: float | None
+    notes: str
+
+
+# ---------- risk / emergency ----------
+class RiskSourceCreate(BaseModel):
+    site_id: int
+    code: str
+    name: str
+    category: str = "dam"
+    location: str = ""
+    hazard_type: str = ""
+    likelihood: int = Field(default=2, ge=1, le=5)
+    consequence: int = Field(default=2, ge=1, le=5)
+    control_measures: str = ""
+    monitor_measures: str = ""
+    responsible: str = ""
+    phone: str = ""
+    lon: float | None = None
+    lat: float | None = None
+    status: str = "open"
+    review_due_at: datetime | None = None
+
+
+class RiskSourceOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    name: str
+    category: str
+    location: str
+    hazard_type: str
+    likelihood: int
+    consequence: int
+    risk_level: str
+    control_measures: str
+    monitor_measures: str
+    responsible: str
+    phone: str
+    lon: float | None
+    lat: float | None
+    status: str
+    identified_at: datetime
+    review_due_at: datetime | None
+    updated_at: datetime
+
+
+class EmergencyResourceCreate(BaseModel):
+    site_id: int
+    category: str = "material"
+    name: str
+    quantity: float = 0.0
+    unit: str = "件"
+    location: str = ""
+    contact: str = ""
+    phone: str = ""
+    status: str = "ready"
+    note: str = ""
+
+
+class EmergencyResourceOut(ORMModel):
+    id: int
+    site_id: int
+    category: str
+    name: str
+    quantity: float
+    unit: str
+    location: str
+    contact: str
+    phone: str
+    status: str
+    note: str
+    updated_at: datetime
+
+
+class DisposalRecordCreate(BaseModel):
+    site_id: int
+    source_type: str = "risk"
+    source_id: int | None = None
+    title: str
+    action: str = ""
+    team: str = ""
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    result: str = "ongoing"
+    note: str = ""
+
+
+class DisposalRecordOut(ORMModel):
+    id: int
+    site_id: int
+    source_type: str
+    source_id: int | None
+    title: str
+    action: str
+    team: str
+    started_at: datetime
+    ended_at: datetime | None
+    result: str
+    note: str
+    created_by: str
+    created_at: datetime
+
+
+# ---------- assets / maintenance / appraisal ----------
+class AssetCreate(BaseModel):
+    site_id: int
+    code: str
+    name: str
+    category: str = "civil"
+    model: str = ""
+    manufacturer: str = ""
+    install_date: date | None = None
+    location: str = ""
+    status: str = "normal"
+    last_check_at: datetime | None = None
+    next_check_at: datetime | None = None
+    responsible: str = ""
+    phone: str = ""
+    stream_url: str = ""
+    notes: str = ""
+
+
+class AssetOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    name: str
+    category: str
+    model: str
+    manufacturer: str
+    install_date: date | None
+    location: str
+    status: str
+    last_check_at: datetime | None
+    next_check_at: datetime | None
+    responsible: str
+    phone: str
+    stream_url: str
+    notes: str
+
+
+class MaintenanceOrderCreate(BaseModel):
+    site_id: int
+    category: str = "repair"
+    title: str
+    description: str = ""
+    assignee: str = ""
+    planned_at: datetime | None = None
+    cost: float | None = None
+
+
+class MaintenanceOrderOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    category: str
+    title: str
+    description: str
+    assignee: str
+    planned_at: datetime | None
+    completed_at: datetime | None
+    status: str
+    score: int | None
+    cost: float | None
+    acceptance_note: str
+    created_at: datetime
+
+
+class MaintenanceComplete(BaseModel):
+    score: int | None = Field(default=None, ge=0, le=100)
+    cost: float | None = None
+    acceptance_note: str = ""
+
+
+class PlatformCheckPlanCreate(BaseModel):
+    site_id: int
+    name: str
+    frequency: str = "weekly"
+    checklist: list[str] = Field(default_factory=list)
+    assignee: str = ""
+    next_run_at: datetime | None = None
+    status: str = "active"
+    note: str = ""
+
+
+class PlatformCheckPlanOut(ORMModel):
+    id: int
+    site_id: int
+    name: str
+    frequency: str
+    checklist: list[str]
+    assignee: str
+    next_run_at: datetime | None
+    last_run_at: datetime | None
+    status: str
+    note: str
+
+
+class PlatformCheckRunIn(BaseModel):
+    result: str = "ok"
+    findings: str = ""
+    duration_minutes: int = Field(default=0, ge=0, le=1440)
+
+
+class PlatformCheckRunOut(ORMModel):
+    id: int
+    plan_id: int
+    site_id: int
+    run_at: datetime
+    result: str
+    findings: str
+    duration_minutes: int
+    created_by: str
+
+
+class SparePartCreate(BaseModel):
+    site_id: int
+    name: str
+    model: str = ""
+    quantity: float = 0.0
+    min_quantity: float = 0.0
+    unit: str = "件"
+    location: str = ""
+    note: str = ""
+
+
+class SparePartOut(ORMModel):
+    id: int
+    site_id: int
+    name: str
+    model: str
+    quantity: float
+    min_quantity: float
+    unit: str
+    location: str
+    status: str
+    note: str
+    updated_at: datetime
+
+
+class ServiceContractCreate(BaseModel):
+    site_id: int
+    provider: str
+    scope: str = ""
+    contact: str = ""
+    phone: str = ""
+    start_date: date | None = None
+    end_date: date | None = None
+    response_hours: int = Field(default=24, ge=1, le=720)
+    note: str = ""
+
+
+class ServiceContractOut(ORMModel):
+    id: int
+    site_id: int
+    provider: str
+    scope: str
+    contact: str
+    phone: str
+    start_date: date | None
+    end_date: date | None
+    response_hours: int
+    status: str
+    note: str
+    created_at: datetime
+
+
+class SafetyAppraisalCreate(BaseModel):
+    site_id: int
+    category: str = "appraisal"
+    title: str
+    organization: str = ""
+    appraisal_date: date | None = None
+    valid_until: date | None = None
+    conclusion: str = ""
+    issues: str = ""
+    file_url: str = ""
+
+
+class SafetyAppraisalOut(ORMModel):
+    id: int
+    site_id: int
+    category: str
+    title: str
+    organization: str
+    appraisal_date: date | None
+    valid_until: date | None
+    conclusion: str
+    issues: str
+    file_url: str
+    created_at: datetime
+
+
+class DischargeCurveCreate(BaseModel):
+    site_id: int
+    station_id: int
+    name: str
+    h0: float = 0.0
+    a: float = 1.0
+    b: float = 1.5
+    min_level: float | None = None
+    max_level: float | None = None
+    calibrated: bool = False
+    note: str = ""
+
+
+class DischargeCurveOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int
+    name: str
+    h0: float
+    a: float
+    b: float
+    min_level: float | None
+    max_level: float | None
+    calibrated: bool
+    note: str
+
+
+# ---------- knowledge ----------
+class KnowledgeDocCreate(BaseModel):
+    site_id: int | None = None
+    category: str = "regulation"
+    title: str
+    content: str = ""
+    tags: list[str] = Field(default_factory=list)
+    source: str = ""
+
+
+class KnowledgeDocOut(ORMModel):
+    id: int
+    site_id: int | None
+    category: str
+    title: str
+    content: str
+    tags: list[str]
+    source: str
+    updated_at: datetime
+    created_at: datetime
+
+
+# ---------- auth ----------
+class PasswordChange(BaseModel):
+    old_password: str
+    new_password: str
+
+
+class SmsTest(BaseModel):
+    site_id: int
+    content: str = "【测试】水库运行安全平台短信通道测试，收到即表示配置可用。"

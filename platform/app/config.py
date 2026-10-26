@@ -1,0 +1,108 @@
+"""平台配置。所有值可通过环境变量覆盖，便于单县私有化与市级多租户部署。"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def platform_now() -> datetime:
+    """平台统一使用配置时区的 naive 时间（默认 Asia/Shanghai）。
+
+    说明：SL651 观测时间、报表日期、巡检时间都按同一时区存储，避免设备本地时间
+    与服务端 UTC 混用。跨时区部署时通过 TIMEZONE 环境变量切换。
+    """
+    tz = ZoneInfo(settings.timezone)
+    return datetime.now(tz).replace(tzinfo=None)
+
+
+def to_platform_naive(value: datetime | None) -> datetime | None:
+    """把带时区的输入（如浏览器 toISOString() 的 UTC）转换为平台本地 naive 时间。"""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(ZoneInfo(settings.timezone)).replace(tzinfo=None)
+
+
+@dataclass(frozen=True)
+class Settings:
+    app_name: str = os.getenv("APP_NAME", "水库运行安全平台")
+    app_version: str = os.getenv("APP_VERSION", "0.3.0")
+    database_url: str = os.getenv("DATABASE_URL", "sqlite:///./platform.db")
+    jwt_secret: str = os.getenv("JWT_SECRET", "dev-only-change-me-please-override-32chars")
+    jwt_expire_minutes: int = _int("JWT_EXPIRE_MINUTES", 480)
+    seed_demo: bool = _bool("SEED_DEMO", True)
+    use_alembic: bool = _bool("USE_ALEMBIC", False)
+    timezone: str = os.getenv("TIMEZONE", "Asia/Shanghai")
+    admin_password: str = os.getenv("ADMIN_PASSWORD", "admin123")
+    manager_password: str = os.getenv("MANAGER_PASSWORD", "manager123")
+    inspector_password: str = os.getenv("INSPECTOR_PASSWORD", "inspector123")
+    bootstrap_admin_username: str = os.getenv("BOOTSTRAP_ADMIN_USERNAME", "admin")
+    bootstrap_site_code: str = os.getenv("BOOTSTRAP_SITE_CODE", "")
+    bootstrap_site_name: str = os.getenv("BOOTSTRAP_SITE_NAME", "")
+    # 设备侧上报使用 API Key；生产环境必须改掉
+    ingest_api_key: str = os.getenv("INGEST_API_KEY", "dev-ingest-key")
+    sl651_tcp_host: str = os.getenv("SL651_TCP_HOST", "0.0.0.0")
+    sl651_tcp_port: int = _int("SL651_TCP_PORT", 9500)
+    upload_dir: str = os.getenv("UPLOAD_DIR", "./uploads")
+    max_upload_mb: int = _int("MAX_UPLOAD_MB", 10)
+    alarm_webhook_url: str = os.getenv("ALARM_WEBHOOK_URL", "")
+    alarm_webhook_type: str = os.getenv("ALARM_WEBHOOK_TYPE", "wecom")
+    alarm_notify_min_level: int = _int("ALARM_NOTIFY_MIN_LEVEL", 2)
+    alarm_notify_timeout_seconds: int = _int("ALARM_NOTIFY_TIMEOUT_SECONDS", 5)
+    # 未确认预警升级叫应：0 表示关闭；规则上可单独覆盖
+    alarm_escalate_minutes: int = _int("ALARM_ESCALATE_MINUTES", 0)
+    alarm_escalate_max: int = _int("ALARM_ESCALATE_MAX", 2)
+    alarm_escalate_interval_seconds: int = _int("ALARM_ESCALATE_INTERVAL_SECONDS", 60)
+    # Prometheus 指标；设置 METRICS_TOKEN 后需 Bearer 或 ?token= 访问
+    metrics_token: str = os.getenv("METRICS_TOKEN", "")
+    access_log_json: bool = _bool("ACCESS_LOG_JSON", False)
+    llm_base_url: str = os.getenv("LLM_BASE_URL", "")
+    llm_api_key: str = os.getenv("LLM_API_KEY", "")
+    llm_model: str = os.getenv("LLM_MODEL", "")
+    llm_timeout_seconds: int = _int("LLM_TIMEOUT_SECONDS", 20)
+    # 短信叫应：provider=generic 走 HTTP 网关；provider=aliyun 走阿里云短信
+    sms_provider: str = os.getenv("SMS_PROVIDER", "")  # generic / aliyun
+    sms_webhook_url: str = os.getenv("SMS_WEBHOOK_URL", "")
+    sms_api_key: str = os.getenv("SMS_API_KEY", "")
+    sms_receivers: str = os.getenv("SMS_RECEIVERS", "")  # 逗号分隔；为空时取水库责任人电话
+    sms_sign_name: str = os.getenv("SMS_SIGN_NAME", "")
+    sms_template_code: str = os.getenv("SMS_TEMPLATE_CODE", "")
+    sms_template_param: str = os.getenv("SMS_TEMPLATE_PARAM", "content")
+    aliyun_sms_access_key_id: str = os.getenv("ALIYUN_SMS_ACCESS_KEY_ID", "")
+    aliyun_sms_access_key_secret: str = os.getenv("ALIYUN_SMS_ACCESS_KEY_SECRET", "")
+    aliyun_sms_region: str = os.getenv("ALIYUN_SMS_REGION", "cn-hangzhou")
+    sms_timeout_seconds: int = _int("SMS_TIMEOUT_SECONDS", 6)
+    # 省市平台上报
+    province_report_url: str = os.getenv("PROVINCE_REPORT_URL", "")
+    province_report_key: str = os.getenv("PROVINCE_REPORT_KEY", "")
+    province_report_enabled: bool = _bool("PROVINCE_REPORT_ENABLED", False)
+    province_report_timeout_seconds: int = _int("PROVINCE_REPORT_TIMEOUT_SECONDS", 8)
+    province_report_interval_minutes: int = _int("PROVINCE_REPORT_INTERVAL_MINUTES", 60)
+    login_max_attempts: int = _int("LOGIN_MAX_ATTEMPTS", 5)
+    login_lock_minutes: int = _int("LOGIN_LOCK_MINUTES", 15)
+    password_min_length: int = _int("PASSWORD_MIN_LENGTH", 10)
+    cors_origins: str = os.getenv("CORS_ORIGINS", "*")
+
+
+settings = Settings()

@@ -1,0 +1,119 @@
+"""认证、授权与设备接入鉴权。"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import os
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+
+import jwt
+from fastapi import Depends, Header, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import settings
+from .db import get_db
+from .models import User
+
+PBKDF2_ITERATIONS = 120_000
+WEAK_PASSWORDS = {"12345678", "123456789", "password", "admin123", "qwerty123", "11111111"}
+bearer = HTTPBearer(auto_error=False)
+
+
+def validate_password(password: str) -> str | None:
+    """返回错误说明；None 表示通过。"""
+    if len(password) < settings.password_min_length:
+        return f"密码至少 {settings.password_min_length} 位"
+    if password.lower() in WEAK_PASSWORDS:
+        return "密码过于简单"
+    if password.isdigit() or password.isalpha():
+        return "密码需同时包含字母和数字"
+    return None
+
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITERATIONS)
+    return "pbkdf2_sha256${}${}${}".format(
+        PBKDF2_ITERATIONS,
+        base64.b64encode(salt).decode(),
+        base64.b64encode(digest).decode(),
+    )
+
+
+def verify_password(password: str, encoded: str) -> bool:
+    try:
+        algo, iterations, salt_b64, digest_b64 = encoded.split("$", 3)
+        if algo != "pbkdf2_sha256":
+            return False
+        salt = base64.b64decode(salt_b64)
+        expected = base64.b64decode(digest_b64)
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, int(iterations))
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def create_access_token(user: User) -> str:
+    # JWT 的 iat/exp 必须用 UTC，不能用业务本地时区，否则会被判为“签发时间在未来”
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user.id),
+        "username": user.username,
+        "role": user.role,
+        "pwd": int(user.password_changed_at.timestamp() * 1_000_000) if user.password_changed_at else 0,
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.jwt_expire_minutes),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def decode_token(token: str) -> dict:
+    try:
+        return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="登录已过期") from exc
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证") from exc
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="未登录")
+    payload = decode_token(credentials.credentials)
+    user = db.get(User, int(payload["sub"]))
+    if user is None or not user.active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在或已停用")
+    current_pwd = int(user.password_changed_at.timestamp() * 1_000_000) if user.password_changed_at else 0
+    if int(payload.get("pwd", 0)) != current_pwd:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="密码已变更，请重新登录")
+    return user
+
+
+def require_roles(*roles: str) -> Callable:
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if user.role not in roles:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="权限不足")
+        return user
+
+    return dependency
+
+
+def require_ingest_key(x_api_key: str | None = Header(default=None)) -> None:
+    """设备/网关上报使用独立 API Key，不复用用户令牌。"""
+    if not x_api_key or not hmac.compare_digest(x_api_key, settings.ingest_api_key):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的设备密钥")
+
+
+def ensure_site_access(user: User, site_id: int) -> None:
+    if user.role == "admin":
+        return
+    if user.site_ids and site_id not in user.site_ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权访问该水库")

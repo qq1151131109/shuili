@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse, StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import platform_now, to_platform_naive
+from ..db import get_db
+from ..models import Site, Station, User
+from ..security import ensure_site_access, get_current_user
+from ..services import reports
+
+router = APIRouter(prefix="/api/reports", tags=["reports"])
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def _get_site(db: Session, user: User, site_id: int) -> Site:
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    return site
+
+
+def _get_station(db: Session, site: Site, station_id: int) -> Station:
+    station = db.get(Station, station_id)
+    if station is None or station.site_id != site.id:
+        raise HTTPException(status_code=404, detail="测站不存在")
+    return station
+
+
+def _xlsx_response(buffer, filename: str) -> StreamingResponse:
+    return StreamingResponse(
+        buffer,
+        media_type=XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/water-level.xlsx")
+def water_level_report(
+    site_id: int,
+    station_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    site = _get_site(db, user, site_id)
+    station = _get_station(db, site, station_id)
+    buffer = reports.water_level_report(db, site, station, year, month)
+    return _xlsx_response(buffer, f"water_level_{year}_{month:02d}.xlsx")
+
+
+@router.get("/rainfall.xlsx")
+def rainfall_report(
+    site_id: int,
+    station_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    site = _get_site(db, user, site_id)
+    station = _get_station(db, site, station_id)
+    buffer = reports.rainfall_report(db, site, station, year, month)
+    return _xlsx_response(buffer, f"rainfall_{year}_{month:02d}.xlsx")
+
+
+@router.get("/safety.xlsx")
+def safety_report(
+    site_id: int,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    site = _get_site(db, user, site_id)
+    end = to_platform_naive(end) or platform_now()
+    start = to_platform_naive(start) or (end - timedelta(days=30))
+    buffer = reports.safety_report(db, site, start, end)
+    return _xlsx_response(buffer, f"safety_{start:%Y%m%d}_{end:%Y%m%d}.xlsx")
+
+
+@router.get("/integrity.html", response_class=HTMLResponse)
+def integrity_report(
+    site_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    site = _get_site(db, user, site_id)
+    html = reports.integrity_report_html(db, site, year, month)
+    return HTMLResponse(content=html)
+
+
+@router.get("/integrity.docx")
+def integrity_report_docx(
+    site_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    site = _get_site(db, user, site_id)
+    buffer = reports.integrity_report_docx(db, site, year, month)
+    return StreamingResponse(
+        buffer,
+        media_type=DOCX,
+        headers={"Content-Disposition": f'attachment; filename="integrity_{year}_{month:02d}.docx"'},
+    )

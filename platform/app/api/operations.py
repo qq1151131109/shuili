@@ -1,0 +1,844 @@
+"""工程运管：工情资产、物业化管护、档案/安全鉴定、流量推算与运维体检。"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import platform_now
+from ..db import get_db
+from ..models import (
+    Asset,
+    DischargeCurve,
+    Hazard,
+    InspectionTask,
+    MaintenanceOrder,
+    Measurement,
+    PlatformCheckPlan,
+    PlatformCheckRun,
+    SafetyAppraisal,
+    ServiceContract,
+    Site,
+    SparePart,
+    Station,
+    User,
+)
+from ..schemas import (
+    AssetCreate,
+    AssetOut,
+    DischargeCurveCreate,
+    DischargeCurveOut,
+    MaintenanceComplete,
+    MaintenanceOrderCreate,
+    MaintenanceOrderOut,
+    PlatformCheckPlanCreate,
+    PlatformCheckPlanOut,
+    PlatformCheckRunIn,
+    PlatformCheckRunOut,
+    SafetyAppraisalCreate,
+    SafetyAppraisalOut,
+    ServiceContractCreate,
+    ServiceContractOut,
+    SparePartCreate,
+    SparePartOut,
+)
+from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.metrics import label_for, unit_for
+
+router = APIRouter(prefix="/api/ops", tags=["operations"])
+
+ASSET_CATEGORIES = {"gate", "power", "communication", "lightning", "video", "termite", "civil", "other"}
+ASSET_STATUSES = {"normal", "fault", "maintenance", "retired"}
+ORDER_CATEGORIES = {"repair", "clean", "mow", "duty", "termite", "other"}
+ORDER_STATUSES = {"pending", "in_progress", "done", "overdue"}
+APPRAISAL_CATEGORIES = {"registration", "appraisal", "identification", "reinforcement", "archive"}
+
+
+def _site(db: Session, user: User, site_id: int) -> Site:
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    return site
+
+
+@router.get("/assets", response_model=list[AssetOut])
+def list_assets(
+    site_id: int,
+    category: str | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[AssetOut]:
+    ensure_site_access(user, site_id)
+    stmt = select(Asset).where(Asset.site_id == site_id)
+    if category:
+        stmt = stmt.where(Asset.category == category)
+    rows = db.scalars(stmt.order_by(Asset.category, Asset.code)).all()
+    return [AssetOut.model_validate(row) for row in rows]
+
+
+@router.post("/assets", response_model=AssetOut, status_code=201)
+def create_asset(
+    payload: AssetCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> AssetOut:
+    if payload.category not in ASSET_CATEGORIES:
+        raise HTTPException(status_code=422, detail="资产类别不合法")
+    if payload.status not in ASSET_STATUSES:
+        raise HTTPException(status_code=422, detail="资产状态不合法")
+    _site(db, user, payload.site_id)
+    exists = db.scalars(
+        select(Asset).where(Asset.site_id == payload.site_id, Asset.code == payload.code)
+    ).first()
+    if exists:
+        raise HTTPException(status_code=409, detail="资产编码已存在")
+    asset = Asset(**payload.model_dump())
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return AssetOut.model_validate(asset)
+
+
+@router.patch("/assets/{asset_id}", response_model=AssetOut)
+def update_asset(
+    asset_id: int,
+    payload: dict,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> AssetOut:
+    asset = db.get(Asset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    ensure_site_access(user, asset.site_id)
+    if payload.get("status") and payload["status"] not in ASSET_STATUSES:
+        raise HTTPException(status_code=422, detail="资产状态不合法")
+    allowed = {
+        "name", "category", "model", "manufacturer", "install_date", "location", "status",
+        "last_check_at", "next_check_at", "responsible", "phone", "stream_url", "notes",
+    }
+    for key, value in payload.items():
+        if key in allowed:
+            setattr(asset, key, value)
+    db.commit()
+    db.refresh(asset)
+    return AssetOut.model_validate(asset)
+
+
+@router.post("/assets/{asset_id}/check", response_model=AssetOut)
+def check_asset(
+    asset_id: int,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> AssetOut:
+    asset = db.get(Asset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="资产不存在")
+    ensure_site_access(user, asset.site_id)
+    now = platform_now()
+    asset.last_check_at = now
+    asset.next_check_at = now + timedelta(days=30)
+    if asset.status == "fault":
+        asset.status = "normal"
+    db.commit()
+    db.refresh(asset)
+    return AssetOut.model_validate(asset)
+
+
+@router.get("/maintenance", response_model=list[MaintenanceOrderOut])
+def list_orders(
+    site_id: int,
+    status: str | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[MaintenanceOrderOut]:
+    ensure_site_access(user, site_id)
+    stmt = select(MaintenanceOrder).where(MaintenanceOrder.site_id == site_id)
+    if status:
+        stmt = stmt.where(MaintenanceOrder.status == status)
+    rows = db.scalars(stmt.order_by(MaintenanceOrder.created_at.desc())).all()
+    now = platform_now()
+    changed = False
+    for order in rows:
+        if order.status in {"pending", "in_progress"} and order.planned_at and order.planned_at < now:
+            order.status = "overdue"
+            changed = True
+    if changed:
+        db.commit()
+    return [MaintenanceOrderOut.model_validate(row) for row in rows]
+
+
+@router.post("/maintenance", response_model=MaintenanceOrderOut, status_code=201)
+def create_order(
+    payload: MaintenanceOrderCreate,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> MaintenanceOrderOut:
+    if payload.category not in ORDER_CATEGORIES:
+        raise HTTPException(status_code=422, detail="管护类别不合法")
+    _site(db, user, payload.site_id)
+    now = platform_now()
+    order = MaintenanceOrder(
+        **payload.model_dump(),
+        code=f"WX-{now:%Y%m%d}-{uuid.uuid4().hex[:6].upper()}",
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+    return MaintenanceOrderOut.model_validate(order)
+
+
+@router.post("/maintenance/{order_id}/start", response_model=MaintenanceOrderOut)
+def start_order(
+    order_id: int,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> MaintenanceOrderOut:
+    order = db.get(MaintenanceOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="管护工单不存在")
+    ensure_site_access(user, order.site_id)
+    if order.status == "done":
+        raise HTTPException(status_code=409, detail="工单已完成")
+    order.status = "in_progress"
+    if order.responded_at is None:
+        order.responded_at = platform_now()
+    db.commit()
+    db.refresh(order)
+    return MaintenanceOrderOut.model_validate(order)
+
+
+@router.post("/maintenance/{order_id}/complete", response_model=MaintenanceOrderOut)
+def complete_order(
+    order_id: int,
+    payload: MaintenanceComplete,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> MaintenanceOrderOut:
+    order = db.get(MaintenanceOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="管护工单不存在")
+    ensure_site_access(user, order.site_id)
+    order.status = "done"
+    order.completed_at = platform_now()
+    order.score = payload.score
+    order.cost = payload.cost
+    order.acceptance_note = payload.acceptance_note
+    db.commit()
+    db.refresh(order)
+    return MaintenanceOrderOut.model_validate(order)
+
+
+@router.get("/appraisals", response_model=list[SafetyAppraisalOut])
+def list_appraisals(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SafetyAppraisalOut]:
+    ensure_site_access(user, site_id)
+    rows = db.scalars(
+        select(SafetyAppraisal)
+        .where(SafetyAppraisal.site_id == site_id)
+        .order_by(SafetyAppraisal.appraisal_date.desc())
+    ).all()
+    return [SafetyAppraisalOut.model_validate(row) for row in rows]
+
+
+@router.post("/appraisals", response_model=SafetyAppraisalOut, status_code=201)
+def create_appraisal(
+    payload: SafetyAppraisalCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> SafetyAppraisalOut:
+    if payload.category not in APPRAISAL_CATEGORIES:
+        raise HTTPException(status_code=422, detail="档案类别不合法")
+    _site(db, user, payload.site_id)
+    appraisal = SafetyAppraisal(**payload.model_dump())
+    db.add(appraisal)
+    db.commit()
+    db.refresh(appraisal)
+    return SafetyAppraisalOut.model_validate(appraisal)
+
+
+@router.get("/spare-parts", response_model=list[SparePartOut])
+def list_spare_parts(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[SparePartOut]:
+    ensure_site_access(user, site_id)
+    rows = db.scalars(
+        select(SparePart).where(SparePart.site_id == site_id).order_by(SparePart.name)
+    ).all()
+    changed = False
+    for part in rows:
+        status = "low" if part.quantity <= part.min_quantity else "ok"
+        if part.status != status:
+            part.status = status
+            changed = True
+    if changed:
+        db.commit()
+    return [SparePartOut.model_validate(row) for row in rows]
+
+
+@router.post("/spare-parts", response_model=SparePartOut, status_code=201)
+def create_spare_part(
+    payload: SparePartCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> SparePartOut:
+    _site(db, user, payload.site_id)
+    part = SparePart(**payload.model_dump())
+    part.status = "low" if part.quantity <= part.min_quantity else "ok"
+    db.add(part)
+    db.commit()
+    db.refresh(part)
+    return SparePartOut.model_validate(part)
+
+
+@router.patch("/spare-parts/{part_id}", response_model=SparePartOut)
+def update_spare_part(
+    part_id: int,
+    payload: dict,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> SparePartOut:
+    part = db.get(SparePart, part_id)
+    if part is None:
+        raise HTTPException(status_code=404, detail="备件不存在")
+    ensure_site_access(user, part.site_id)
+    for key in ("name", "model", "quantity", "min_quantity", "unit", "location", "note"):
+        if key in payload:
+            setattr(part, key, payload[key])
+    part.status = "low" if part.quantity <= part.min_quantity else "ok"
+    part.updated_at = platform_now()
+    db.commit()
+    db.refresh(part)
+    return SparePartOut.model_validate(part)
+
+
+def _contract_status(end_date) -> str:
+    if end_date is None:
+        return "active"
+    today = platform_now().date()
+    if end_date < today:
+        return "expired"
+    if end_date <= today + timedelta(days=30):
+        return "expiring"
+    return "active"
+
+
+@router.get("/contracts", response_model=list[ServiceContractOut])
+def list_contracts(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[ServiceContractOut]:
+    ensure_site_access(user, site_id)
+    rows = db.scalars(
+        select(ServiceContract).where(ServiceContract.site_id == site_id).order_by(ServiceContract.end_date)
+    ).all()
+    changed = False
+    for contract in rows:
+        status = _contract_status(contract.end_date)
+        if contract.status != status:
+            contract.status = status
+            changed = True
+    if changed:
+        db.commit()
+    return [ServiceContractOut.model_validate(row) for row in rows]
+
+
+@router.post("/contracts", response_model=ServiceContractOut, status_code=201)
+def create_contract(
+    payload: ServiceContractCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> ServiceContractOut:
+    _site(db, user, payload.site_id)
+    values = payload.model_dump()
+    values["status"] = _contract_status(payload.end_date)
+    contract = ServiceContract(**values)
+    db.add(contract)
+    db.commit()
+    db.refresh(contract)
+    return ServiceContractOut.model_validate(contract)
+
+
+@router.patch("/contracts/{contract_id}", response_model=ServiceContractOut)
+def update_contract(
+    contract_id: int,
+    payload: dict,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> ServiceContractOut:
+    contract = db.get(ServiceContract, contract_id)
+    if contract is None:
+        raise HTTPException(status_code=404, detail="运维合同不存在")
+    ensure_site_access(user, contract.site_id)
+    for key in ("provider", "scope", "contact", "phone", "start_date", "end_date", "response_hours", "note"):
+        if key in payload:
+            value = payload[key]
+            if key in {"start_date", "end_date"} and isinstance(value, str):
+                value = date.fromisoformat(value) if value else None
+            setattr(contract, key, value)
+    contract.status = _contract_status(contract.end_date)
+    db.commit()
+    db.refresh(contract)
+    return ServiceContractOut.model_validate(contract)
+
+
+@router.get("/platform-checks", response_model=list[PlatformCheckPlanOut])
+def list_platform_checks(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[PlatformCheckPlanOut]:
+    ensure_site_access(user, site_id)
+    rows = db.scalars(
+        select(PlatformCheckPlan)
+        .where(PlatformCheckPlan.site_id == site_id)
+        .order_by(PlatformCheckPlan.next_run_at)
+    ).all()
+    return [PlatformCheckPlanOut.model_validate(row) for row in rows]
+
+
+@router.post("/platform-checks", response_model=PlatformCheckPlanOut, status_code=201)
+def create_platform_check(
+    payload: PlatformCheckPlanCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> PlatformCheckPlanOut:
+    if payload.frequency not in {"daily", "weekly", "monthly"}:
+        raise HTTPException(status_code=422, detail="巡检频率必须为 daily/weekly/monthly")
+    _site(db, user, payload.site_id)
+    values = payload.model_dump()
+    if values.get("next_run_at") is None:
+        values["next_run_at"] = platform_now() + timedelta(days=7)
+    plan = PlatformCheckPlan(**values)
+    db.add(plan)
+    db.commit()
+    db.refresh(plan)
+    return PlatformCheckPlanOut.model_validate(plan)
+
+
+@router.patch("/platform-checks/{plan_id}", response_model=PlatformCheckPlanOut)
+def update_platform_check(
+    plan_id: int,
+    payload: dict,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> PlatformCheckPlanOut:
+    plan = db.get(PlatformCheckPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="平台巡检计划不存在")
+    ensure_site_access(user, plan.site_id)
+    if payload.get("frequency") and payload["frequency"] not in {"daily", "weekly", "monthly"}:
+        raise HTTPException(status_code=422, detail="巡检频率不合法")
+    for key in ("name", "frequency", "checklist", "assignee", "next_run_at", "status", "note"):
+        if key in payload:
+            setattr(plan, key, payload[key])
+    db.commit()
+    db.refresh(plan)
+    return PlatformCheckPlanOut.model_validate(plan)
+
+
+@router.post("/platform-checks/{plan_id}/run", response_model=PlatformCheckRunOut, status_code=201)
+def run_platform_check(
+    plan_id: int,
+    payload: PlatformCheckRunIn,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> PlatformCheckRunOut:
+    plan = db.get(PlatformCheckPlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="平台巡检计划不存在")
+    ensure_site_access(user, plan.site_id)
+    if payload.result not in {"ok", "issue"}:
+        raise HTTPException(status_code=422, detail="巡检结果必须为 ok/issue")
+    now = platform_now()
+    run = PlatformCheckRun(
+        plan_id=plan.id,
+        site_id=plan.site_id,
+        run_at=now,
+        result=payload.result,
+        findings=payload.findings,
+        duration_minutes=payload.duration_minutes,
+        created_by=user.username,
+    )
+    db.add(run)
+    plan.last_run_at = now
+    days = {"daily": 1, "weekly": 7, "monthly": 30}.get(plan.frequency, 7)
+    plan.next_run_at = now + timedelta(days=days)
+    db.commit()
+    db.refresh(run)
+    return PlatformCheckRunOut.model_validate(run)
+
+
+@router.get("/platform-check-runs", response_model=list[PlatformCheckRunOut])
+def list_platform_check_runs(
+    site_id: int,
+    limit: int = Query(default=50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[PlatformCheckRunOut]:
+    ensure_site_access(user, site_id)
+    rows = db.scalars(
+        select(PlatformCheckRun)
+        .where(PlatformCheckRun.site_id == site_id)
+        .order_by(PlatformCheckRun.run_at.desc())
+        .limit(limit)
+    ).all()
+    return [PlatformCheckRunOut.model_validate(row) for row in rows]
+
+
+@router.get("/curves", response_model=list[DischargeCurveOut])
+def list_curves(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[DischargeCurveOut]:
+    ensure_site_access(user, site_id)
+    rows = db.scalars(select(DischargeCurve).where(DischargeCurve.site_id == site_id)).all()
+    return [DischargeCurveOut.model_validate(row) for row in rows]
+
+
+@router.post("/curves", response_model=DischargeCurveOut, status_code=201)
+def create_curve(
+    payload: DischargeCurveCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> DischargeCurveOut:
+    _site(db, user, payload.site_id)
+    station = db.get(Station, payload.station_id)
+    if station is None or station.site_id != payload.site_id:
+        raise HTTPException(status_code=404, detail="测站不存在")
+    if payload.b <= 0:
+        raise HTTPException(status_code=422, detail="指数 b 必须大于 0")
+    curve = DischargeCurve(**payload.model_dump())
+    db.add(curve)
+    db.commit()
+    db.refresh(curve)
+    return DischargeCurveOut.model_validate(curve)
+
+
+def _latest_level(db: Session, site_id: int, station_id: int) -> Measurement | None:
+    return db.scalars(
+        select(Measurement)
+        .where(
+            Measurement.site_id == site_id,
+            Measurement.station_id == station_id,
+            Measurement.metric.in_(["water_level", "water_level_down"]),
+        )
+        .order_by(Measurement.ts.desc())
+        .limit(1)
+    ).first()
+
+
+def _compute_flow(curve: DischargeCurve, level: float) -> dict:
+    depth = level - curve.h0
+    flow = curve.a * depth ** curve.b if depth > 0 else 0.0
+    in_range = True
+    if curve.min_level is not None and level < curve.min_level:
+        in_range = False
+    if curve.max_level is not None and level > curve.max_level:
+        in_range = False
+    return {
+        "level": round(level, 3),
+        "flow": round(flow, 3),
+        "depth": round(depth, 3),
+        "in_range": in_range,
+        "calibrated": curve.calibrated,
+        "formula": f"Q = {curve.a} × (H - {curve.h0})^{curve.b}",
+        "note": curve.note,
+        "warning": "" if curve.calibrated else "曲线未率定，流量为推算值，不得直接用于水资源计量或调度决策",
+    }
+
+
+@router.get("/discharge")
+def discharge(
+    site_id: int,
+    curve_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    ensure_site_access(user, site_id)
+    stmt = select(DischargeCurve).where(DischargeCurve.site_id == site_id)
+    if curve_id is not None:
+        stmt = stmt.where(DischargeCurve.id == curve_id)
+    curve = db.scalars(stmt.order_by(DischargeCurve.id)).first()
+    if curve is None:
+        return {"configured": False, "warning": "未配置水位-流量关系曲线，流量监测未启用"}
+    measurement = _latest_level(db, site_id, curve.station_id)
+    if measurement is None:
+        return {"configured": True, "curve_id": curve.id, "level": None, "flow": None, "warning": "测站暂无水位数据"}
+    result = _compute_flow(curve, measurement.value)
+    if not result["in_range"]:
+        result["warning"] = "当前水位超出曲线适用范围，流量推算不可靠，请人工复核"
+    result.update(
+        {
+            "configured": True,
+            "curve_id": curve.id,
+            "curve_name": curve.name,
+            "station_id": curve.station_id,
+            "ts": measurement.ts.isoformat(),
+            "unit": "m³/s",
+            "level_unit": "m",
+        }
+    )
+    return result
+
+
+@router.get("/gate")
+def gate_state(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    ensure_site_access(user, site_id)
+    station = db.scalars(
+        select(Station).where(Station.site_id == site_id, Station.metric == "gate").order_by(Station.id)
+    ).first()
+    if station is None:
+        return {"configured": False, "warning": "未接入闸门开度测点"}
+    measurement = db.scalars(
+        select(Measurement)
+        .where(Measurement.station_id == station.id, Measurement.metric == "gate")
+        .order_by(Measurement.ts.desc())
+        .limit(1)
+    ).first()
+    return {
+        "configured": True,
+        "station_id": station.id,
+        "station_name": station.name,
+        "metric": "gate",
+        "label": label_for("gate"),
+        "unit": unit_for("gate", station.unit),
+        "value": measurement.value if measurement else None,
+        "ts": measurement.ts.isoformat() if measurement else None,
+        "source": measurement.source if measurement else "",
+    }
+
+
+@router.get("/summary")
+def summary(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    now = platform_now()
+    assets = db.scalars(select(Asset).where(Asset.site_id == site_id)).all()
+    orders = db.scalars(select(MaintenanceOrder).where(MaintenanceOrder.site_id == site_id)).all()
+    appraisals = db.scalars(select(SafetyAppraisal).where(SafetyAppraisal.site_id == site_id)).all()
+    spare_parts = db.scalars(select(SparePart).where(SparePart.site_id == site_id)).all()
+    contracts = db.scalars(select(ServiceContract).where(ServiceContract.site_id == site_id)).all()
+    platform_checks = db.scalars(
+        select(PlatformCheckPlan)
+        .where(PlatformCheckPlan.site_id == site_id)
+        .order_by(PlatformCheckPlan.next_run_at)
+    ).all()
+    check_runs = db.scalars(
+        select(PlatformCheckRun)
+        .where(PlatformCheckRun.site_id == site_id)
+        .order_by(PlatformCheckRun.run_at.desc())
+        .limit(10)
+    ).all()
+    stations = db.scalars(select(Station).where(Station.site_id == site_id)).all()
+    tasks = db.scalars(select(InspectionTask).where(InspectionTask.site_id == site_id)).all()
+    hazards = db.scalars(
+        select(Hazard).where(Hazard.site_id == site_id, Hazard.status != "closed")
+    ).all()
+
+    asset_by_category: dict[str, int] = {}
+    asset_by_status: dict[str, int] = {}
+    for asset in assets:
+        asset_by_category[asset.category] = asset_by_category.get(asset.category, 0) + 1
+        asset_by_status[asset.status] = asset_by_status.get(asset.status, 0) + 1
+
+    pending_orders = [order for order in orders if order.status in {"pending", "in_progress"}]
+    overdue_orders = [
+        order
+        for order in orders
+        if order.status != "done" and order.planned_at and order.planned_at < now
+    ]
+    done_orders = [order for order in orders if order.status == "done"]
+    scored = [order.score for order in done_orders if order.score is not None]
+    average_score = round(sum(scored) / len(scored), 1) if scored else None
+
+    asset_due = [
+        asset
+        for asset in assets
+        if asset.status != "retired" and asset.next_check_at and asset.next_check_at < now
+    ]
+    appraisal_expiring = [
+        appraisal
+        for appraisal in appraisals
+        if appraisal.valid_until and appraisal.valid_until < (now + timedelta(days=90)).date()
+    ]
+    low_parts = [part for part in spare_parts if part.quantity <= part.min_quantity]
+    expiring_contracts = [
+        contract
+        for contract in contracts
+        if contract.end_date and contract.end_date <= (now + timedelta(days=30)).date()
+    ]
+    platform_overdue = [
+        plan
+        for plan in platform_checks
+        if plan.status == "active" and plan.next_run_at and plan.next_run_at < now
+    ]
+    active_contracts = [contract for contract in contracts if contract.status in {"active", "expiring"}]
+    sla_target_hours = min((contract.response_hours for contract in active_contracts), default=None)
+    responded_orders = [order for order in orders if order.responded_at is not None]
+    response_minutes = [
+        max(0.0, (order.responded_at - order.created_at).total_seconds() / 60)
+        for order in responded_orders
+    ]
+    average_response_minutes = round(sum(response_minutes) / len(response_minutes), 1) if response_minutes else None
+    sla_compliant = (
+        sum(1 for minutes in response_minutes if minutes <= sla_target_hours * 60)
+        if sla_target_hours is not None
+        else None
+    )
+    sla_rate = (
+        round(sla_compliant / len(response_minutes), 3)
+        if sla_compliant is not None and response_minutes
+        else None
+    )
+    offline = []
+    for station in stations:
+        if station.status != "online" or station.last_seen_at is None:
+            offline.append(station)
+        elif station.last_seen_at < now - timedelta(minutes=max(1, station.expected_interval_minutes) * 2):
+            offline.append(station)
+    overdue_tasks = [task for task in tasks if task.status == "overdue"]
+
+    issues = []
+    if offline:
+        issues.append(f"{len(offline)} 个测站离线或超时未上报")
+    if asset_due:
+        issues.append(f"{len(asset_due)} 项资产检查超期")
+    if overdue_orders:
+        issues.append(f"{len(overdue_orders)} 个管护工单逾期")
+    if appraisal_expiring:
+        issues.append(f"{len(appraisal_expiring)} 项安全鉴定/注册登记临近到期或已过期")
+    if low_parts:
+        issues.append(f"{len(low_parts)} 项备件低于最低库存")
+    if expiring_contracts:
+        issues.append(f"{len(expiring_contracts)} 项运维/SLA 合同临近到期或已过期")
+    if platform_overdue:
+        issues.append(f"{len(platform_overdue)} 项平台巡检计划逾期")
+    if sla_target_hours is not None and sla_compliant is not None and sla_compliant < len(response_minutes):
+        issues.append(f"{len(response_minutes) - sla_compliant} 个工单响应超出 SLA {sla_target_hours} 小时")
+    if overdue_tasks:
+        issues.append(f"{len(overdue_tasks)} 个巡检任务逾期")
+    if hazards:
+        issues.append(f"{len(hazards)} 项隐患未闭环")
+
+    score = 100
+    score -= min(30, len(offline) * 6)
+    score -= min(20, len(asset_due) * 6)
+    score -= min(20, len(overdue_orders) * 6)
+    score -= min(15, len(appraisal_expiring) * 8)
+    score -= min(12, len(low_parts) * 4)
+    score -= min(12, len(expiring_contracts) * 4)
+    score -= min(10, len(platform_overdue) * 5)
+    score -= min(10, (len(response_minutes) - sla_compliant) * 3 if sla_compliant is not None else 0)
+    score -= min(15, len(overdue_tasks) * 5)
+    score = max(0, score)
+
+    return {
+        "site": {"id": site.id, "name": site.name},
+        "generated_at": now.isoformat(),
+        "health_score": score,
+        "health_level": "good" if score >= 85 else "watch" if score >= 65 else "risk",
+        "issues": issues,
+        "assets": {
+            "total": len(assets),
+            "by_category": asset_by_category,
+            "by_status": asset_by_status,
+            "check_due": len(asset_due),
+        },
+        "maintenance": {
+            "total": len(orders),
+            "pending": len(pending_orders),
+            "overdue": len(overdue_orders),
+            "done": len(done_orders),
+            "average_score": average_score,
+            "cost_total": round(sum(order.cost or 0 for order in orders), 2),
+        },
+        "appraisals": {
+            "total": len(appraisals),
+            "expiring": len(appraisal_expiring),
+            "latest": appraisals[0].title if appraisals else None,
+        },
+        "spare_parts": {
+            "total": len(spare_parts),
+            "low": len(low_parts),
+            "items": [
+                {
+                    "name": part.name,
+                    "quantity": part.quantity,
+                    "min_quantity": part.min_quantity,
+                    "unit": part.unit,
+                    "status": "low" if part.quantity <= part.min_quantity else "ok",
+                }
+                for part in low_parts[:8]
+            ],
+        },
+        "contracts": {
+            "total": len(contracts),
+            "expiring": len(expiring_contracts),
+            "items": [
+                {
+                    "provider": contract.provider,
+                    "end_date": contract.end_date.isoformat() if contract.end_date else None,
+                    "response_hours": contract.response_hours,
+                }
+                for contract in expiring_contracts[:8]
+            ],
+        },
+        "platform_checks": {
+            "total": len(platform_checks),
+            "overdue": len(platform_overdue),
+            "items": [
+                {
+                    "id": plan.id,
+                    "name": plan.name,
+                    "frequency": plan.frequency,
+                    "next_run_at": plan.next_run_at.isoformat() if plan.next_run_at else None,
+                    "last_run_at": plan.last_run_at.isoformat() if plan.last_run_at else None,
+                    "status": plan.status,
+                }
+                for plan in platform_checks
+            ],
+            "recent_runs": [
+                {
+                    "plan_id": run.plan_id,
+                    "run_at": run.run_at.isoformat(),
+                    "result": run.result,
+                    "findings": run.findings,
+                    "duration_minutes": run.duration_minutes,
+                }
+                for run in check_runs
+            ],
+        },
+        "sla": {
+            "target_hours": sla_target_hours,
+            "responded_orders": len(response_minutes),
+            "average_response_minutes": average_response_minutes,
+            "compliant": sla_compliant,
+            "compliance_rate": sla_rate,
+        },
+        "stations": {
+            "total": len(stations),
+            "offline": len(offline),
+            "offline_names": [station.name for station in offline][:8],
+        },
+        "inspection": {"overdue": len(overdue_tasks)},
+        "hazards_open": len(hazards),
+    }

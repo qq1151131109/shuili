@@ -1,0 +1,11 @@
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+platform.db
+platform.db-*
+uploads
+backups
+dist
+.env
+.git

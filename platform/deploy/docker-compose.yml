@@ -1,0 +1,57 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ros}
+      POSTGRES_USER: ${POSTGRES_USER:-ros}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-db-password}
+      TZ: Asia/Shanghai
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ros} -d ${POSTGRES_DB:-ros}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_VERSION: ${APP_VERSION:-0.3.0}
+      TIMEZONE: Asia/Shanghai
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ros}:${POSTGRES_PASSWORD:-change-me-db-password}@db:5432/${POSTGRES_DB:-ros}
+      USE_ALEMBIC: "1"
+      SEED_DEMO: ${SEED_DEMO:-0}
+      JWT_SECRET: ${JWT_SECRET:-please-change-to-a-random-32-plus-character-secret}
+      INGEST_API_KEY: ${INGEST_API_KEY:-please-change-device-ingest-key}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-please-change-admin-password}
+      MANAGER_PASSWORD: ${MANAGER_PASSWORD:-please-change-manager-password}
+      INSPECTOR_PASSWORD: ${INSPECTOR_PASSWORD:-please-change-inspector-password}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      UPLOAD_DIR: /data/uploads
+      MAX_UPLOAD_MB: "10"
+      ALARM_WEBHOOK_URL: ${ALARM_WEBHOOK_URL:-}
+      ALARM_WEBHOOK_TYPE: ${ALARM_WEBHOOK_TYPE:-wecom}
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      PROVINCE_REPORT_ENABLED: ${PROVINCE_REPORT_ENABLED:-0}
+      PROVINCE_REPORT_URL: ${PROVINCE_REPORT_URL:-}
+      PROVINCE_REPORT_KEY: ${PROVINCE_REPORT_KEY:-}
+    ports:
+      - "${APP_PORT:-8796}:8796"
+    volumes:
+      - uploads:/data/uploads
+      - backups:/data/backups
+
+volumes:
+  pgdata:
+  uploads:
+  backups:

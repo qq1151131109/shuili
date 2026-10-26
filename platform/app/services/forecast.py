@@ -1,0 +1,301 @@
+"""简化洪水预报与调度预演。
+
+只做水量平衡外推：用近期水位趋势 + 面雨量 + 水位-流量曲线推演库水位。
+没有率定的产汇流模型、没有区间来水与洪水演进，结果明确标注为“非专业洪水预报，
+不得作为调度依据”。商用交付时应替换为合作单位的专业模型。
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import platform_now
+from ..models import DischargeCurve, Measurement, Site, Station
+
+WARNING = (
+    "简化水量平衡外推：采用近期水位趋势、面雨量与水位-流量曲线，未考虑区间来水、"
+    "洪水演进与闸门调度过程，不是专业洪水预报，不得作为调度依据。"
+)
+
+
+def _linear_slope(points: list[tuple]) -> float:
+    if len(points) < 2:
+        return 0.0
+    origin = points[0][0]
+    xs = [(ts - origin).total_seconds() / 3600 for ts, _ in points]
+    ys = [value for _, value in points]
+    mean_x = sum(xs) / len(xs)
+    mean_y = sum(ys) / len(ys)
+    denominator = sum((x - mean_x) ** 2 for x in xs)
+    if denominator == 0:
+        return 0.0
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / denominator
+    return max(-0.5, min(0.5, slope))
+
+
+def _recent_water(db: Session, site_id: int, hours: int = 6) -> list[tuple]:
+    cutoff = platform_now() - timedelta(hours=hours)
+    rows = db.execute(
+        select(Measurement.ts, Measurement.value)
+        .where(
+            Measurement.site_id == site_id,
+            Measurement.metric == "water_level",
+            Measurement.ts >= cutoff,
+        )
+        .order_by(Measurement.ts)
+    ).all()
+    return [(row[0], row[1]) for row in rows]
+
+
+def _recent_rain(db: Session, site_id: int, hours: int = 3) -> float:
+    cutoff = platform_now() - timedelta(hours=hours)
+    rows = db.execute(
+        select(Measurement.value).where(
+            Measurement.site_id == site_id,
+            Measurement.metric == "rainfall",
+            Measurement.ts >= cutoff,
+        )
+    ).all()
+    return round(sum(row[0] for row in rows), 2)
+
+
+def _surface_area(site: Site) -> float:
+    if site.surface_area_km2 and site.surface_area_km2 > 0:
+        return site.surface_area_km2
+    capacity_m3 = (site.total_capacity or 100.0) * 10_000
+    height = max(3.0, site.dam_height or 10.0)
+    return max(0.02, round(capacity_m3 / height / 1_000_000, 4))
+
+
+def _catchment_area(site: Site) -> float:
+    if site.catchment_area_km2 and site.catchment_area_km2 > 0:
+        return site.catchment_area_km2
+    return max(1.0, round(_surface_area(site) * 20, 2))
+
+
+def _curve(db: Session, site_id: int, station_id: int | None = None) -> DischargeCurve | None:
+    stmt = select(DischargeCurve).where(DischargeCurve.site_id == site_id)
+    if station_id is not None:
+        stmt = stmt.where(DischargeCurve.station_id == station_id)
+    return db.scalars(stmt.order_by(DischargeCurve.id)).first()
+
+
+def _curve_flow(curve: DischargeCurve | None, level: float) -> float:
+    if curve is None:
+        return 0.0
+    depth = level - curve.h0
+    return curve.a * depth ** curve.b if depth > 0 else 0.0
+
+
+def _rain_profile(hours: int, total_mm: float | None, observed_3h: float) -> list[float]:
+    """前 6 小时按总量均分，其后按 0.55 衰减；total_mm=None 时用近 3 小时实测延续。"""
+    if total_mm is None:
+        base = max(0.0, observed_3h) / 3.0
+    else:
+        base = max(0.0, total_mm) / min(6, max(1, hours))
+    profile = []
+    for hour in range(hours):
+        if hour < 6:
+            profile.append(base)
+        else:
+            profile.append(base * (0.55 ** ((hour - 5) // 3)))
+    return profile
+
+
+def build_forecast(
+    db: Session,
+    site: Site,
+    hours: int = 24,
+    rain_mm: float | None = None,
+    runoff_coeff: float = 0.55,
+    outflow_m3s: float | None = None,
+) -> dict:
+    hours = max(1, min(72, hours))
+    points = _recent_water(db, site.id, 6)
+    if not points:
+        return {"configured": False, "warning": "暂无近 6 小时水位观测，无法外推"}
+    current_ts, current_level = points[-1]
+    station = db.scalars(
+        select(Station).where(Station.site_id == site.id, Station.metric == "water_level").order_by(Station.id)
+    ).first()
+    slope = _linear_slope(points)
+    surface = _surface_area(site)
+    catchment = _catchment_area(site)
+    observed_rain = _recent_rain(db, site.id, 3)
+    profile = _rain_profile(hours, rain_mm, observed_rain)
+    total_rain = round(sum(profile), 2)
+    curve = _curve(db, site.id, station.id if station else None)
+    base_outflow = _curve_flow(curve, current_level) if outflow_m3s is None else max(0.0, outflow_m3s)
+    if base_outflow <= 0 and outflow_m3s is None:
+        base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
+    base_inflow = max(0.0, slope * surface * 1e6 / 3600)
+    recession = max(0.0, -slope * surface * 1e6 / 3600)
+    dead_level = site.dead_level if site.dead_level is not None else current_level - 10
+
+    series = []
+    level = current_level
+    volume_change = 0.0
+    hit_dead = False
+    for hour in range(1, hours + 1):
+        rain = profile[hour - 1]
+        runoff = runoff_coeff * rain * catchment * 1000 / 3600
+        inflow = base_inflow + runoff
+        outflow = base_outflow + recession
+        delta_volume = (inflow - outflow) * 3600
+        volume_change += delta_volume
+        level = level + delta_volume / (surface * 1e6)
+        if level < dead_level:
+            level = dead_level
+            hit_dead = True
+        uncertainty = 0.05 + 0.012 * hour
+        series.append(
+            {
+                "hour": hour,
+                "ts": (current_ts + timedelta(hours=hour)).isoformat(),
+                "level": round(level, 3),
+                "lower": round(level - uncertainty, 3),
+                "upper": round(level + uncertainty, 3),
+                "rain_mm": round(rain, 2),
+                "inflow_m3s": round(inflow, 3),
+                "outflow_m3s": round(outflow, 3),
+            }
+        )
+
+    def time_to(threshold: float | None) -> int | None:
+        if threshold is None:
+            return None
+        for item in series:
+            if item["level"] >= threshold:
+                return item["hour"]
+        return None
+
+    levels = [item["level"] for item in series]
+    summary = {
+        "max_level": max(levels),
+        "min_level": min(levels),
+        "final_level": levels[-1],
+        "change": round(levels[-1] - current_level, 3),
+        "volume_change_wan_m3": round(volume_change / 10_000, 2),
+        "time_to_flood_limit_h": time_to(site.flood_limit_level),
+        "time_to_crest_h": time_to(site.crest_elevation),
+    }
+    warnings = [WARNING]
+    if site.crest_elevation is not None and summary["max_level"] >= site.crest_elevation:
+        warnings.append("预报最高水位达到或超过坝顶高程，属极端情景，必须立即组织人工会商并按预案处置。")
+    elif site.flood_limit_level is not None and summary["max_level"] >= site.flood_limit_level:
+        warnings.append("预报最高水位超过汛限水位，应提前会商预泄方案并报调度权限单位批准。")
+    if curve is None:
+        warnings.append("未配置水位-流量曲线，出库流量采用默认估计值。")
+    elif not curve.calibrated:
+        warnings.append("水位-流量曲线未率定，流量与库水位变化存在系统偏差。")
+    if curve is not None and (
+        (curve.min_level is not None and current_level < curve.min_level)
+        or (curve.max_level is not None and current_level > curve.max_level)
+    ):
+        warnings.append("当前水位超出水位-流量曲线适用范围，出库流量推算不可靠。")
+    if hit_dead:
+        warnings.append("演算触及死水位，实际调度受放水设施能力限制，结果偏保守。")
+
+    return {
+        "configured": True,
+        "site": {"id": site.id, "name": site.name},
+        "generated_at": platform_now().isoformat(),
+        "current": {
+            "level": round(current_level, 3),
+            "ts": current_ts.isoformat(),
+            "station": station.name if station else "",
+            "trend_m_per_h": round(slope, 4),
+            "observed_rain_3h_mm": observed_rain,
+        },
+        "assumptions": {
+            "hours": hours,
+            "surface_area_km2": surface,
+            "catchment_area_km2": catchment,
+            "runoff_coeff": runoff_coeff,
+            "rain_total_mm": total_rain,
+            "rain_source": "用户设定情景" if rain_mm is not None else "近期实测延续",
+            "base_inflow_m3s": round(base_inflow, 3),
+            "base_outflow_m3s": round(base_outflow + recession, 3),
+            "outflow_source": "水位-流量曲线" if curve else "默认估计",
+            "curve_id": curve.id if curve else None,
+            "curve_calibrated": curve.calibrated if curve else False,
+        },
+        "thresholds": {
+            "dead_level": dead_level,
+            "flood_limit_level": site.flood_limit_level,
+            "crest_elevation": site.crest_elevation,
+        },
+        "series": series,
+        "summary": summary,
+        "warnings": warnings,
+        "model": "simplified-water-balance-v1",
+    }
+
+
+def rehearse(
+    db: Session,
+    site: Site,
+    gate_pct: float = 50.0,
+    hours: int = 12,
+) -> dict:
+    hours = max(1, min(48, hours))
+    gate_pct = max(0.0, min(100.0, gate_pct))
+    points = _recent_water(db, site.id, 6)
+    if not points:
+        return {"configured": False, "warning": "暂无近 6 小时水位观测，无法预演"}
+    current_ts, current_level = points[-1]
+    surface = _surface_area(site)
+    station = db.scalars(
+        select(Station).where(Station.site_id == site.id, Station.metric == "water_level").order_by(Station.id)
+    ).first()
+    curve = _curve(db, site.id, station.id if station else None)
+    max_flow = _curve_flow(curve, current_level) if curve else 50.0
+    if max_flow <= 0:
+        max_flow = 50.0
+    dead_level = site.dead_level if site.dead_level is not None else current_level - 10
+    series = []
+    level = current_level
+    released = 0.0
+    for hour in range(1, hours + 1):
+        outflow = max_flow * gate_pct / 100.0
+        delta_volume = -outflow * 3600
+        level = level + delta_volume / (surface * 1e6)
+        if level < dead_level:
+            delta_volume = delta_volume - (dead_level - level) * surface * 1e6
+            level = dead_level
+            outflow = max(0.0, -delta_volume / 3600)
+        released += max(0.0, -delta_volume)
+        series.append(
+            {
+                "hour": hour,
+                "ts": (current_ts + timedelta(hours=hour)).isoformat(),
+                "level": round(level, 3),
+                "outflow_m3s": round(outflow, 3),
+            }
+        )
+    return {
+        "configured": True,
+        "site": {"id": site.id, "name": site.name},
+        "scenario": {
+            "gate_pct": gate_pct,
+            "hours": hours,
+            "initial_level": round(current_level, 3),
+            "max_outflow_m3s": round(max_flow, 3),
+            "outflow_source": "水位-流量曲线" if curve else "默认估计",
+            "curve_calibrated": curve.calibrated if curve else False,
+        },
+        "series": series,
+        "summary": {
+            "final_level": series[-1]["level"],
+            "drop": round(current_level - series[-1]["level"], 3),
+            "released_wan_m3": round(released / 10_000, 2),
+        },
+        "warnings": [
+            "预演仅按闸门开度线性缩放出库流量，未模拟闸门水力特性、下游河道演进与防洪调度规则；结果不得作为调度依据。",
+            *([] if curve and curve.calibrated else ["水位-流量曲线未率定或缺失，预演结果仅供方案比选。"]),
+        ],
+        "model": "simplified-gate-rehearsal-v1",
+    }

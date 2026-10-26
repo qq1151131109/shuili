@@ -1,0 +1,821 @@
+"""演示种子数据：一个水库、七类测站、五条预警规则、六个巡检点、七天观测。"""
+
+from __future__ import annotations
+
+import math
+import random
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import settings, platform_now
+from .models import (
+    Alarm,
+    AlarmRule,
+    Asset,
+    DikeSegment,
+    DischargeCurve,
+    DisposalRecord,
+    EmergencyResource,
+    InspectionPoint,
+    InspectionRoute,
+    InspectionTask,
+    KnowledgeDoc,
+    MaintenanceOrder,
+    ManagementRecord,
+    Measurement,
+    PlatformCheckPlan,
+    PlatformCheckRun,
+    RiskSource,
+    SafetyAppraisal,
+    ServiceContract,
+    Site,
+    SparePart,
+    Station,
+    StationInstrument,
+    User,
+)
+from .security import hash_password
+from .services.ingest import ingest_one
+
+random.seed(20261026)
+
+
+def seed_if_empty(db: Session) -> bool:
+    if db.scalars(select(User)).first() is not None:
+        if not settings.seed_demo:
+            return False
+        site = db.scalars(select(Site).order_by(Site.id)).first()
+        if site is not None:
+            _backfill_demo_last_seen(db, site)
+            _seed_operations(db, site)
+            db.commit()
+        return False
+    if not settings.seed_demo:
+        _bootstrap_production(db)
+        return True
+    _seed(db)
+    return True
+
+
+def _backfill_demo_last_seen(db: Session, site: Site) -> None:
+    """旧演示库补 last_seen，避免把有历史数据的演示测站误判为从未上报。"""
+    now = platform_now()
+    changed = False
+    for station in db.scalars(select(Station).where(Station.site_id == site.id)).all():
+        if station.last_seen_at is None:
+            station.last_seen_at = now
+            changed = True
+    if changed:
+        db.flush()
+
+
+def _bootstrap_production(db: Session) -> None:
+    """生产空库初始化：创建管理员，按需创建首个水库；不写入演示业务数据。"""
+    admin = User(
+        username=settings.bootstrap_admin_username,
+        password_hash=hash_password(settings.admin_password),
+        full_name="系统管理员",
+        role="admin",
+        active=True,
+    )
+    db.add(admin)
+    if settings.bootstrap_site_code:
+        db.add(
+            Site(
+                code=settings.bootstrap_site_code,
+                name=settings.bootstrap_site_name or settings.bootstrap_site_code,
+                region="",
+                reservoir_type="small2",
+                manager="",
+                responsibility={},
+            )
+        )
+    db.commit()
+
+
+def _seed(db: Session) -> None:
+    now = platform_now()
+
+    users = [
+        User(username="admin", password_hash=hash_password(settings.admin_password), full_name="系统管理员", role="admin"),
+        User(username="manager", password_hash=hash_password(settings.manager_password), full_name="水库管理员", role="manager"),
+        User(username="inspector", password_hash=hash_password(settings.inspector_password), full_name="巡查员", role="inspector"),
+        User(username="viewer", password_hash=hash_password("viewer123"), full_name="查看用户", role="viewer"),
+    ]
+    db.add_all(users)
+
+    site = Site(
+        code="QS001",
+        name="青山水库",
+        region="浙江 杭州",
+        river="钱塘江支流",
+        reservoir_type="medium",
+        total_capacity=1200.0,
+        normal_level=185.0,
+        flood_limit_level=185.0,
+        design_flood_level=187.0,
+        check_flood_level=188.0,
+        dam_type="粘土心墙土石坝",
+        dam_height=35.0,
+        crest_elevation=188.0,
+        dead_level=175.0,
+        catchment_area_km2=18.5,
+        surface_area_km2=0.42,
+        built_year=1998,
+        safety_category="一类坝",
+        manager="青山水库管理所",
+        responsibility={
+            "government": {"name": "张建国", "title": "副区长", "phone": "13800000001"},
+            "department": {"name": "李文", "title": "水利局局长", "phone": "13800000002"},
+            "management": {"name": "王强", "title": "水库管理所主任", "phone": "13800000003"},
+            "patrol": {"name": "赵敏", "title": "巡查员", "phone": "13800000004"},
+        },
+        lon=119.95,
+        lat=30.25,
+    )
+    db.add(site)
+    db.flush()
+
+    station_defs = [
+        ("QS-WL-UP", "3120010001", "上游水位站", "water_level", "water_level", "m", "雷达水位计", 180.0, 189.0, "±1cm"),
+        ("QS-WL-DOWN", "3120010002", "下游水位站", "water_level", "water_level_down", "m", "压力式水位计", 165.0, 170.0, "±2cm"),
+        ("QS-RG", "3120010003", "坝上雨量站", "rainfall", "rainfall", "mm", "翻斗式雨量计", 0.0, 300.0, "±4%"),
+        ("QS-PZ-01", "3120010004", "渗压计1", "piezometer", "pore_pressure", "kPa", "振弦式渗压计", 0.0, 350.0, "±0.5%FS"),
+        ("QS-PZ-02", "3120010005", "渗压计2", "piezometer", "pore_pressure", "kPa", "振弦式渗压计", 0.0, 350.0, "±0.5%FS"),
+        ("QS-GNSS-01", "3120010006", "GNSS变形监测", "gnss", "displacement", "mm", "GNSS接收机", -50.0, 50.0, "±3mm"),
+        ("QS-VIDEO-01", "3120010007", "坝顶视频监控", "video", "video", "-", "球机", None, None, ""),
+        ("QS-GATE-01", "3120010008", "溢洪道闸门", "gate", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS"),
+    ]
+    stations: dict[str, Station] = {}
+    for code, telemetry, name, stype, metric, unit, model, rmin, rmax, acc in station_defs:
+        station = Station(
+            site_id=site.id,
+            code=code,
+            telemetry_code=telemetry,
+            name=name,
+            type=stype,
+            metric=metric,
+            unit=unit,
+            model=model,
+            manufacturer="演示厂商",
+            range_min=rmin,
+            range_max=rmax,
+            accuracy=acc,
+            status="online",
+            last_seen_at=now,
+            install_date=date(2024, 3, 1),
+            lon=site.lon,
+            lat=site.lat,
+        )
+        db.add(station)
+        stations[code] = station
+    db.flush()
+
+    rules = [
+        AlarmRule(site_id=site.id, station_id=stations["QS-WL-UP"].id, metric="water_level", operator="ge", threshold_a=185.0, level=2, name="水位达到汛限", message_template="{station} 水位 {value}m 达到汛限 {threshold}m", cooldown_minutes=30),
+        AlarmRule(site_id=site.id, station_id=stations["QS-WL-UP"].id, metric="water_level", operator="ge", threshold_a=185.6, level=1, name="水位接近坝顶", message_template="{station} 水位 {value}m 接近坝顶，请立即处置", cooldown_minutes=30),
+        AlarmRule(site_id=site.id, station_id=stations["QS-RG"].id, metric="rainfall", operator="ge", threshold_a=50.0, level=2, name="短时强降雨", message_template="{station} 雨量 {value}mm 超过 50mm 阈值", cooldown_minutes=60),
+        AlarmRule(site_id=site.id, station_id=stations["QS-PZ-01"].id, metric="pore_pressure", operator="ge", threshold_a=120.0, level=2, name="渗压异常", message_template="{station} 渗压 {value}kPa 超过 120kPa", cooldown_minutes=60),
+        AlarmRule(site_id=site.id, station_id=stations["QS-GNSS-01"].id, metric="displacement", operator="ge", threshold_a=10.0, level=2, name="坝体位移异常", message_template="{station} 位移 {value}mm 超过 10mm", cooldown_minutes=120),
+        AlarmRule(
+            site_id=site.id,
+            station_id=stations["QS-WL-UP"].id,
+            metric="water_level",
+            operator="ge",
+            threshold_a=0.12,
+            level=2,
+            name="水位快速上涨",
+            message_template="{station} 水位 {value}m，近 {window} 分钟涨幅 {rate}m/h，触发快速上涨预警",
+            cooldown_minutes=60,
+            rule_type="rate",
+            window_minutes=120,
+        ),
+        AlarmRule(
+            site_id=site.id,
+            station_id=stations["QS-PZ-01"].id,
+            metric="pore_pressure",
+            operator="ge",
+            threshold_a=0.8,
+            level=3,
+            name="渗压持续上升",
+            message_template="{station} 渗压 {value}kPa，趋势斜率 {slope}kPa/h，请核查渗流",
+            cooldown_minutes=120,
+            rule_type="trend",
+            trend_points=6,
+        ),
+        AlarmRule(
+            site_id=site.id,
+            station_id=stations["QS-WL-UP"].id,
+            metric="water_level",
+            operator="ge",
+            threshold_a=185.6,
+            level=2,
+            name="外推接近坝顶",
+            message_template="{station} 水位 {value}m，按当前趋势预计 {projected_at} 达到 {projected}m",
+            cooldown_minutes=120,
+            rule_type="forecast",
+            window_minutes=120,
+            lead_minutes=180,
+        ),
+        AlarmRule(
+            site_id=site.id,
+            station_id=stations["QS-RG"].id,
+            metric="rainfall",
+            operator="ge",
+            threshold_a=30.0,
+            level=2,
+            name="强降雨且快速累积",
+            message_template="{station} 雨量 {value}mm，且近 {window} 分钟增速 {rate}mm/h",
+            cooldown_minutes=60,
+            rule_type="compound",
+            window_minutes=60,
+            rate_operator="ge",
+            rate_threshold=5.0,
+        ),
+    ]
+    db.add_all(rules)
+    db.flush()
+
+    # 七天历史观测（直接入库，避免种子阶段刷出大量预警）
+    for hour_offset in range(7 * 24, -1, -1):
+        ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+        phase = 2 * math.pi * (ts.hour / 24)
+        level = 184.2 + 0.55 * math.sin(phase) + 0.35 * math.sin(phase / 3) + random.uniform(-0.02, 0.02)
+        down = 167.3 + 0.15 * math.sin(phase + 0.6) + random.uniform(-0.01, 0.01)
+        rain = 0.0 if random.random() < 0.82 else round(random.uniform(0.5, 9.0), 1)
+        pz1 = 98 + 8 * math.sin(phase / 5) + random.uniform(-1.2, 1.2)
+        pz2 = 94 + 6 * math.sin(phase / 6) + random.uniform(-1.0, 1.0)
+        disp = 3.5 + 1.2 * math.sin(phase / 8) + random.uniform(-0.3, 0.3)
+        gate = 32 + 9 * math.sin(phase / 4) + random.uniform(-1.5, 1.5)
+        for code, metric, value in [
+            ("QS-WL-UP", "water_level", level),
+            ("QS-WL-DOWN", "water_level_down", down),
+            ("QS-RG", "rainfall", rain),
+            ("QS-PZ-01", "pore_pressure", pz1),
+            ("QS-PZ-02", "pore_pressure", pz2),
+            ("QS-GNSS-01", "displacement", disp),
+            ("QS-GATE-01", "gate", gate),
+        ]:
+            db.add(
+                Measurement(
+                    site_id=site.id,
+                    station_id=stations[code].id,
+                    metric=metric,
+                    ts=ts,
+                    value=round(value, 3),
+                    quality="ok",
+                    source="seed",
+                )
+            )
+    db.flush()
+
+    # 用最新一条水位触发真实预警链路
+    ingest_one(
+        db,
+        stations["QS-WL-UP"],
+        value=185.12,
+        metric="water_level",
+        ts=now - timedelta(minutes=8),
+        source="seed",
+    )
+    db.flush()
+
+    points = [
+        ("P-01", "坝顶", "dam", ["坝顶裂缝", "防浪墙破损", "照明缺失"]),
+        ("P-02", "上游坝坡", "upstream_slope", ["护坡塌陷", "浪坎", "杂草丛生"]),
+        ("P-03", "下游坝坡", "downstream_slope", ["渗水", "滑坡", "雨淋沟"]),
+        ("P-04", "溢洪道", "spillway", ["堵塞", "裂缝", "闸门卡阻"]),
+        ("P-05", "放水涵管", "outlet", ["渗漏", "阀门锈蚀", "启闭异常"]),
+        ("P-06", "坝脚", "toe", ["渗流", "管涌", "积水"]),
+        ("P-07", "堤防 0+600", "dike", ["堤身渗水", "滑坡", "雨淋沟"]),
+        ("P-08", "堤防 1+100", "dike", ["堤脚冲刷", "白蚁害", "违规堆载"]),
+    ]
+    point_objs = []
+    for idx, (code, name, category, hazard_types) in enumerate(points):
+        point = InspectionPoint(
+            site_id=site.id,
+            code=code,
+            name=name,
+            category=category,
+            lon=site.lon + idx * 0.0003,
+            lat=site.lat + idx * 0.0002,
+            qr_token=f"QS001-{code}",
+            hazard_types=hazard_types,
+        )
+        db.add(point)
+        point_objs.append(point)
+    db.flush()
+
+    route = InspectionRoute(
+        site_id=site.id,
+        name="日常巡查路线",
+        point_ids=[p.id for p in point_objs],
+    )
+    db.add(route)
+    db.flush()
+
+    task = InspectionTask(
+        site_id=site.id,
+        route_id=route.id,
+        type="daily",
+        assignee="inspector",
+        start_at=now - timedelta(hours=1),
+        due_at=now + timedelta(hours=12),
+        status="pending",
+        notes="汛期日常巡查",
+    )
+    db.add(task)
+    db.flush()
+
+    # 一条已确认预警，便于演示不同状态
+    db.add(
+        Alarm(
+            rule_id=rules[3].id,
+            site_id=site.id,
+            station_id=stations["QS-PZ-01"].id,
+            metric="pore_pressure",
+            level=3,
+            value=118.6,
+            message="渗压计1 渗压 118.6kPa 接近预警阈值",
+            status="acked",
+            triggered_at=now - timedelta(hours=5),
+            acked_at=now - timedelta(hours=4),
+            acked_by="manager",
+        )
+    )
+    _seed_operations(db, site, point_objs, route, stations)
+    db.commit()
+
+
+def _ensure_dike_points(db: Session, site: Site) -> list[InspectionPoint]:
+    points = db.scalars(
+        select(InspectionPoint).where(InspectionPoint.site_id == site.id).order_by(InspectionPoint.id)
+    ).all()
+    by_code = {point.code: point for point in points}
+    for code, name, hazard_types in [
+        ("P-07", "堤防 0+600", ["堤身渗水", "滑坡", "雨淋沟"]),
+        ("P-08", "堤防 1+100", ["堤脚冲刷", "白蚁害", "违规堆载"]),
+    ]:
+        if code not in by_code:
+            point = InspectionPoint(
+                site_id=site.id,
+                code=code,
+                name=name,
+                category="dike",
+                lon=site.lon,
+                lat=site.lat,
+                qr_token=f"{site.code}-{code}",
+                hazard_types=hazard_types,
+            )
+            db.add(point)
+            db.flush()
+            by_code[code] = point
+    route = db.scalars(
+        select(InspectionRoute).where(InspectionRoute.site_id == site.id).order_by(InspectionRoute.id)
+    ).first()
+    if route is not None:
+        point_ids = list(route.point_ids or [])
+        for code in ("P-07", "P-08"):
+            if by_code[code].id not in point_ids:
+                point_ids.append(by_code[code].id)
+        route.point_ids = point_ids
+    return [by_code["P-07"], by_code["P-08"]]
+
+
+def _seed_operations(
+    db: Session,
+    site: Site,
+    point_objs: list[InspectionPoint] | None = None,
+    route: InspectionRoute | None = None,
+    stations: dict[str, Station] | None = None,
+) -> None:
+    """补齐堤防/风险/资源/资产/管护/档案/知识库演示数据；已存在则跳过。"""
+    if db.scalars(select(DikeSegment).where(DikeSegment.site_id == site.id)).first() is not None:
+        return
+    now = platform_now()
+    if point_objs is None:
+        point_objs = db.scalars(
+            select(InspectionPoint).where(InspectionPoint.site_id == site.id).order_by(InspectionPoint.id)
+        ).all()
+    if route is None:
+        route = db.scalars(
+            select(InspectionRoute).where(InspectionRoute.site_id == site.id).order_by(InspectionRoute.id)
+        ).first()
+    if stations is None:
+        stations = {
+            station.code: station
+            for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
+        }
+    if "QS-GATE-01" not in stations:
+        gate_station = Station(
+            site_id=site.id,
+            code="QS-GATE-01",
+            telemetry_code="3120010008",
+            name="溢洪道闸门",
+            type="gate",
+            metric="gate",
+            unit="%",
+            model="闸门开度仪",
+            manufacturer="演示厂商",
+            range_min=0,
+            range_max=100,
+            accuracy="±1%FS",
+            status="online",
+            last_seen_at=now,
+            install_date=date(2024, 3, 1),
+            lon=site.lon,
+            lat=site.lat,
+        )
+        db.add(gate_station)
+        db.flush()
+        stations["QS-GATE-01"] = gate_station
+        for hour_offset in range(24, -1, -1):
+            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+            db.add(
+                Measurement(
+                    site_id=site.id,
+                    station_id=gate_station.id,
+                    metric="gate",
+                    ts=ts,
+                    value=round(32 + 8 * math.sin(hour_offset / 5), 2),
+                    quality="ok",
+                    source="seed",
+                )
+            )
+    dike_points = _ensure_dike_points(db, site)
+    by_code = {point.code: point for point in point_objs}
+    by_code.setdefault("P-07", dike_points[0])
+    by_code.setdefault("P-08", dike_points[1])
+
+    segments = [
+        DikeSegment(
+            site_id=site.id, code="QS-DK-01", name="左岸堤防 0+000~0+800",
+            start_station="0+000", end_station="0+800", length_km=0.8,
+            dike_type="土堤", grade="4", crest_elevation=172.5, design_level=171.2,
+            risk_level="medium", status="watch", responsible="赵敏", phone="13800000004",
+            inspection_point_id=by_code["P-07"].id, last_inspection_at=now - timedelta(days=3),
+            next_inspection_at=now - timedelta(days=1), lon=site.lon + 0.001,
+            lat=site.lat - 0.001, notes="堤身局部渗水，已列入观察。",
+        ),
+        DikeSegment(
+            site_id=site.id, code="QS-DK-02", name="右岸堤防 0+800~1+600",
+            start_station="0+800", end_station="1+600", length_km=0.8,
+            dike_type="土堤", grade="4", crest_elevation=172.3, design_level=171.0,
+            risk_level="high", status="abnormal", responsible="王强", phone="13800000003",
+            inspection_point_id=by_code["P-08"].id, last_inspection_at=now - timedelta(hours=20),
+            next_inspection_at=now + timedelta(days=2), lon=site.lon - 0.001,
+            lat=site.lat - 0.0012, notes="堤脚冲刷，已抛石护脚，汛期加密巡查。",
+        ),
+        DikeSegment(
+            site_id=site.id, code="QS-DK-03", name="下游护岸 1+600~2+200",
+            start_station="1+600", end_station="2+200", length_km=0.6,
+            dike_type="护岸", grade="5", crest_elevation=170.8, design_level=169.9,
+            risk_level="low", status="normal", responsible="赵敏", phone="13800000004",
+            last_inspection_at=now - timedelta(days=2), next_inspection_at=now + timedelta(days=10),
+            lon=site.lon - 0.0016, lat=site.lat - 0.0016, notes="",
+        ),
+    ]
+    db.add_all(segments)
+
+    risks = [
+        RiskSource(
+            site_id=site.id, code="FX-01", name="极端降雨工况下坝坡失稳", category="dam",
+            location="大坝下游坝坡 0+120", hazard_type="滑坡", likelihood=4, consequence=4,
+            risk_level="major", control_measures="控制汛限水位；加密渗流与位移观测；储备反滤料。",
+            monitor_measures="GNSS 位移、渗压计、人工巡查", responsible="王强", phone="13800000003",
+            status="open", identified_at=now - timedelta(days=30),
+            review_due_at=now + timedelta(days=30),
+        ),
+        RiskSource(
+            site_id=site.id, code="FX-02", name="坝体渗流异常", category="dam",
+            location="坝体 0+080 渗压计附近", hazard_type="渗流", likelihood=3, consequence=4,
+            risk_level="high", control_measures="导渗沟检查；控制蓄水位；必要时降低水位。",
+            monitor_measures="渗压计 2 支、坝脚渗流量", responsible="王强", phone="13800000003",
+            status="open", identified_at=now - timedelta(days=25),
+            review_due_at=now + timedelta(days=15),
+        ),
+        RiskSource(
+            site_id=site.id, code="FX-03", name="堤防 1+100 堤脚冲刷", category="dike",
+            location="右岸堤防 1+100", hazard_type="冲刷", likelihood=3, consequence=4,
+            risk_level="high", control_measures="抛石护脚、设置防冲槽；汛期加密巡查。",
+            monitor_measures="堤脚巡查、水位流速观测", responsible="赵敏", phone="13800000004",
+            status="open", identified_at=now - timedelta(days=18),
+            review_due_at=now + timedelta(days=7),
+        ),
+        RiskSource(
+            site_id=site.id, code="FX-04", name="溢洪道进口堵塞", category="spillway",
+            location="溢洪道进口", hazard_type="堵塞", likelihood=2, consequence=4,
+            risk_level="medium", control_measures="汛前清障；拦污栅检查；启闭机试运行。",
+            monitor_measures="视频巡查、人工检查", responsible="王强", phone="13800000003",
+            status="open", identified_at=now - timedelta(days=20),
+            review_due_at=now + timedelta(days=20),
+        ),
+        RiskSource(
+            site_id=site.id, code="FX-05", name="备用电源失效", category="power",
+            location="管理房配电室", hazard_type="供电中断", likelihood=2, consequence=5,
+            risk_level="high", control_measures="每月空载试机；储备燃油；双回路改造。",
+            monitor_measures="电源状态监测、人工试机", responsible="李文", phone="13800000002",
+            status="open", identified_at=now - timedelta(days=40),
+            review_due_at=now - timedelta(days=2),
+        ),
+        RiskSource(
+            site_id=site.id, code="FX-06", name="白蚁危害", category="termite",
+            location="左岸堤防 0+300~0+600", hazard_type="生物洞穴", likelihood=3, consequence=3,
+            risk_level="medium", control_measures="饵站监测、诱杀；汛前专项检查。",
+            monitor_measures="白蚁监测桩 20 个", responsible="赵敏", phone="13800000004",
+            status="controlled", identified_at=now - timedelta(days=60),
+            review_due_at=now + timedelta(days=45),
+        ),
+    ]
+    db.add_all(risks)
+    db.flush()
+    for risk, (dlon, dlat) in zip(
+        risks,
+        [(0.0012, -0.0008), (0.0006, -0.0004), (-0.0010, -0.0010),
+         (0.0008, 0.0005), (-0.0004, 0.0006), (0.0016, -0.0002)],
+    ):
+        risk.lon = round(site.lon + dlon, 6)
+        risk.lat = round(site.lat + dlat, 6)
+
+    resources = [
+        EmergencyResource(
+            site_id=site.id, category="team", name="水库应急抢险队", quantity=30, unit="人",
+            location="青山水库管理所", contact="王强", phone="13800000003",
+        ),
+        EmergencyResource(
+            site_id=site.id, category="team", name="区级防汛机动队", quantity=50, unit="人",
+            location="区水利局", contact="李文", phone="13800000002",
+        ),
+        EmergencyResource(site_id=site.id, category="material", name="编织袋", quantity=5000, unit="只", location="防汛仓库"),
+        EmergencyResource(site_id=site.id, category="material", name="砂石料", quantity=300, unit="m³", location="坝下堆场"),
+        EmergencyResource(site_id=site.id, category="material", name="土工布", quantity=2000, unit="m²", location="防汛仓库"),
+        EmergencyResource(site_id=site.id, category="material", name="抽水泵", quantity=4, unit="台", location="泵房"),
+        EmergencyResource(site_id=site.id, category="material", name="柴油发电机", quantity=2, unit="台", location="管理房"),
+        EmergencyResource(
+            site_id=site.id, category="material", name="移动泵车", quantity=0, unit="台",
+            location="区级调拨", status="shortage", note="依赖区级支援，本地无储备",
+        ),
+    ]
+    db.add_all(resources)
+    db.add_all(
+        [
+            DisposalRecord(
+                site_id=site.id, source_type="risk", source_id=risks[2].id,
+                title="堤防 1+100 堤脚冲刷处置", action="抛石护脚 120 m³，设置防冲槽",
+                team="水库应急抢险队", started_at=now - timedelta(days=5),
+                ended_at=now - timedelta(days=4), result="resolved", note="巡查未见新的冲刷",
+                created_by="manager",
+            ),
+            DisposalRecord(
+                site_id=site.id, source_type="risk", source_id=risks[1].id,
+                title="坝体渗流加密观测", action="渗压计比测，坝脚导渗沟清理",
+                team="巡查队", started_at=now - timedelta(hours=12), result="ongoing",
+                note="持续观测中", created_by="inspector",
+            ),
+        ]
+    )
+    risks[2].status = "controlled"
+
+    db.add_all(
+        [
+            Asset(site_id=site.id, code="ZM-01", name="溢洪道工作闸门", category="gate",
+                  model="QPK-2×250", manufacturer="演示厂商", install_date=date(2019, 5, 1),
+                  location="溢洪道", status="normal", last_check_at=now - timedelta(days=10),
+                  next_check_at=now + timedelta(days=20), responsible="王强", phone="13800000003"),
+            Asset(site_id=site.id, code="DY-01", name="柴油发电机 120kW", category="power",
+                  model="120GF", install_date=date(2020, 3, 1), location="管理房",
+                  status="normal", last_check_at=now - timedelta(days=40),
+                  next_check_at=now - timedelta(days=5), responsible="李文", phone="13800000002"),
+            Asset(site_id=site.id, code="TX-01", name="4G/北斗通信终端", category="communication",
+                  model="BD-4G-01", install_date=date(2022, 6, 1), location="管理房",
+                  status="fault", last_check_at=now - timedelta(days=3),
+                  next_check_at=now + timedelta(days=1), responsible="李文", phone="13800000002",
+                  notes="4G 主通道中断，北斗备用链路正常，待更换模块。"),
+            Asset(site_id=site.id, code="FL-01", name="避雷针与接地网", category="lightning",
+                  location="坝顶/管理房", status="normal", last_check_at=now - timedelta(days=30),
+                  next_check_at=now + timedelta(days=150), responsible="王强", phone="13800000003"),
+            Asset(site_id=site.id, code="SP-01", name="坝顶视频球机", category="video",
+                  model="DS-2DE", install_date=date(2021, 8, 1), location="坝顶",
+                  status="normal", last_check_at=now - timedelta(days=5),
+                  next_check_at=now + timedelta(days=25), responsible="李文", phone="13800000002",
+                  notes="视频通道尚未接入 GB28181 平台，仅登记资产。"),
+            Asset(site_id=site.id, code="BY-01", name="白蚁监测桩", category="termite",
+                  location="左岸堤防", status="normal", last_check_at=now - timedelta(days=15),
+                  next_check_at=now + timedelta(days=15), responsible="赵敏", phone="13800000004"),
+            Asset(site_id=site.id, code="TJ-01", name="坝顶道路与防浪墙", category="civil",
+                  location="坝顶", status="normal", last_check_at=now - timedelta(days=20),
+                  next_check_at=now + timedelta(days=70), responsible="王强", phone="13800000003"),
+        ]
+    )
+
+    db.add_all(
+        [
+            MaintenanceOrder(site_id=site.id, code="WX-2026-001", category="mow", title="坝顶及下游坝坡除草",
+                             description="清除高草，保持巡查通道畅通", assignee="养护班组",
+                             created_at=now - timedelta(days=12),
+                             planned_at=now - timedelta(days=12), responded_at=now - timedelta(days=12) + timedelta(minutes=30),
+                             completed_at=now - timedelta(days=10),
+                             status="done", score=92, cost=3500, acceptance_note="验收合格"),
+            MaintenanceOrder(site_id=site.id, code="WX-2026-002", category="repair", title="溢洪道闸门启闭机保养",
+                             description="加注润滑脂、检查限位与备用电源切换", assignee="机电班组",
+                             planned_at=now + timedelta(days=3), status="pending"),
+            MaintenanceOrder(site_id=site.id, code="WX-2026-003", category="clean", title="坝脚排水沟清淤",
+                             description="清理淤积，保证渗水排出", assignee="养护班组",
+                             planned_at=now - timedelta(days=2), status="pending"),
+            MaintenanceOrder(site_id=site.id, code="WX-2026-004", category="termite", title="白蚁饵站检查与补设",
+                             description="检查 20 个监测桩，补充饵剂", assignee="白蚁防治单位",
+                             created_at=now - timedelta(days=5),
+                             planned_at=now + timedelta(days=5), responded_at=now - timedelta(days=5) + timedelta(minutes=20),
+                             status="in_progress"),
+        ]
+    )
+
+    db.add_all(
+        [
+            SafetyAppraisal(site_id=site.id, category="registration", title="小型水库注册登记",
+                            organization="区水利局", appraisal_date=date(2021, 6, 1),
+                            valid_until=date(2026, 12, 31), conclusion="已注册登记",
+                            issues="", file_url=""),
+            SafetyAppraisal(site_id=site.id, category="appraisal", title="大坝安全鉴定",
+                            organization="省水利水电勘测设计院", appraisal_date=date(2023, 11, 15),
+                            valid_until=date(2028, 11, 14), conclusion="一类坝",
+                            issues="下游坝坡局部渗水，建议加强观测。", file_url=""),
+            SafetyAppraisal(site_id=site.id, category="reinforcement", title="除险加固竣工验收",
+                            organization="市水利局", appraisal_date=date(2024, 9, 20),
+                            conclusion="通过竣工验收", issues="", file_url=""),
+        ]
+    )
+
+    db.add_all(
+        [
+            SparePart(site_id=site.id, name="渗压计", model="VW-350", quantity=2, min_quantity=1, unit="支", location="备件柜 A", status="ok"),
+            SparePart(site_id=site.id, name="遥测终端电池", model="12V 24Ah", quantity=1, min_quantity=2, unit="块", location="备件柜 B", status="low", note="低于最低库存，需采购"),
+            SparePart(site_id=site.id, name="闸门启闭机接触器", model="CJX2-2510", quantity=3, min_quantity=1, unit="个", location="机电库", status="ok"),
+            SparePart(site_id=site.id, name="雨量计翻斗", model="JD-05", quantity=2, min_quantity=1, unit="套", location="备件柜 A", status="ok"),
+        ]
+    )
+    db.add_all(
+        [
+            ServiceContract(
+                site_id=site.id, provider="市水利自动化运维中心",
+                scope="雨水情/安全监测平台远程巡检、故障响应、季度保养",
+                contact="陈工", phone="13800000005", start_date=(now - timedelta(days=300)).date(),
+                end_date=(now + timedelta(days=20)).date(), response_hours=4, status="expiring",
+                note="SLA：一般故障 4 小时响应，24 小时恢复；汛期 2 小时响应。",
+            ),
+            ServiceContract(
+                site_id=site.id, provider="白蚁防治服务单位",
+                scope="白蚁监测桩检查、饵剂补充、汛前专项检查",
+                contact="周工", phone="13800000006", start_date=(now - timedelta(days=60)).date(),
+                end_date=(now + timedelta(days=300)).date(), response_hours=24, status="active",
+            ),
+        ]
+    )
+
+    db.add_all(
+        [
+            PlatformCheckPlan(
+                site_id=site.id, name="平台日巡检",
+                frequency="daily",
+                checklist=["登录与权限", "测站在线率", "最新数据时间", "未闭环预警", "磁盘与备份"],
+                assignee="系统管理员", next_run_at=now - timedelta(days=1),
+                last_run_at=now - timedelta(days=2), status="active",
+                note="每日检查平台可用性与数据连续性。",
+            ),
+            PlatformCheckPlan(
+                site_id=site.id, name="数据备份周检",
+                frequency="weekly",
+                checklist=["数据库备份文件", "uploads 备份", "恢复演练记录", "证书到期"],
+                assignee="运维单位", next_run_at=now + timedelta(days=3),
+                last_run_at=now - timedelta(days=4), status="active",
+            ),
+        ]
+    )
+    db.flush()
+    plans = db.scalars(
+        select(PlatformCheckPlan).where(PlatformCheckPlan.site_id == site.id).order_by(PlatformCheckPlan.id)
+    ).all()
+    db.add_all(
+        [
+            PlatformCheckRun(
+                plan_id=plans[0].id, site_id=site.id, run_at=now - timedelta(days=2),
+                result="ok", findings="测站在线 8/8，报警 3 条已确认，备份正常。",
+                duration_minutes=18, created_by="admin",
+            ),
+            PlatformCheckRun(
+                plan_id=plans[1].id, site_id=site.id, run_at=now - timedelta(days=4),
+                result="issue", findings="备份文件存在，但上次恢复演练超过 90 天，已安排补做。",
+                duration_minutes=35, created_by="admin",
+            ),
+        ]
+    )
+
+    db.add_all(
+        [
+            StationInstrument(
+                site_id=site.id, station_id=stations["QS-WL-UP"].id, name="雷达水位计",
+                model="RD-800", serial_no="SN-WL-001", manufacturer="演示厂商",
+                install_date=date(2024, 3, 1), last_calibrated_on=date(2026, 3, 10),
+                calibration_valid_until=date(2027, 3, 9), certificate_no="JL-2026-0310",
+                status="active", note="每半年与人工水尺比测一次。",
+            ),
+            StationInstrument(
+                site_id=site.id, station_id=stations["QS-PZ-01"].id, name="振弦式渗压计",
+                model="VW-350", serial_no="SN-PZ-001", manufacturer="演示厂商",
+                install_date=date(2024, 3, 1), last_calibrated_on=date(2025, 11, 20),
+                calibration_valid_until=date(2026, 11, 19), certificate_no="JL-2025-1120",
+                status="active",
+            ),
+            StationInstrument(
+                site_id=site.id, station_id=stations["QS-RG"].id, name="翻斗式雨量计",
+                model="JD-05", serial_no="SN-RG-001", manufacturer="演示厂商",
+                install_date=date(2024, 3, 1), last_calibrated_on=date(2024, 5, 1),
+                calibration_valid_until=date(2026, 4, 30), certificate_no="JL-2024-0501",
+                status="expired", note="检定已过期，需重新送检。",
+            ),
+        ]
+    )
+
+    db.add(
+        DischargeCurve(
+            site_id=site.id, station_id=stations["QS-WL-UP"].id, name="坝前水位-出库流量关系（演示）",
+            h0=184.0, a=2.5, b=1.5, min_level=184.0, max_level=188.0, calibrated=False,
+            note="坝前水位-出库流量演示曲线，未经实测流量率定；仅用于功能展示，不得用于计量或调度。",
+        )
+    )
+
+    db.add_all(
+        [
+            KnowledgeDoc(
+                site_id=site.id, category="system", title="青山水库调度规程（演示）",
+                content=(
+                    "汛限水位为 185.0 m，正常蓄水位 185.0 m，设计洪水位 187.0 m，校核洪水位 188.0 m。"
+                    "水库调度应坚持兴利服从防洪、局部服从整体的原则。水位接近汛限水位时，应提前通过发电、"
+                    "供水或放水设施预泄，严禁擅自超汛限水位蓄水。遇强降雨预报，应结合气象预报和入库流量"
+                    "滚动会商，按调度权限报批后实施。超标准洪水时，应优先保障大坝安全，及时启动应急预案"
+                    "并向下游预警。任何调度指令均应记录、复核并留痕，不得仅凭系统推算结果直接调度。"
+                ),
+                tags=["调度", "汛限水位", "预泄", "调度权限"],
+                source="平台演示文档",
+            ),
+            KnowledgeDoc(
+                site_id=site.id, category="plan", title="青山水库防汛应急预案（演示）",
+                content=(
+                    "预警分为四级：红色、橙色、黄色、蓝色。红色预警由区防指启动Ⅰ级响应，水库管理所全员"
+                    "到岗，24 小时值守，加密观测并每 1 小时报告；橙色预警启动Ⅱ级响应，抢险队伍集结，"
+                    "物资出库；黄色预警启动Ⅲ级响应，加强巡查；蓝色预警启动Ⅳ级响应，关注天气变化。"
+                    "预警发布后应通过电话、短信、微信等方式叫应到责任人，并记录叫应时间和反馈。"
+                    "需要转移下游人员时，由属地政府组织实施，水库管理单位提供水情信息和险情研判意见。"
+                ),
+                tags=["防汛", "应急预案", "响应", "叫应", "人员转移"],
+                source="平台演示文档",
+            ),
+            KnowledgeDoc(
+                site_id=site.id, category="regulation", title="大坝安全巡视检查制度（演示）",
+                content=(
+                    "日常巡查每日不少于 1 次，汛期、高水位或恶劣天气时加密至每日 2 次以上；年度检查每年"
+                    "不少于 1 次；汛前、汛后各开展 1 次专项检查。重点检查坝顶、上下游坝坡、坝脚、溢洪道、"
+                    "放水涵管、启闭机和观测设施。发现渗水、裂缝、滑坡、管涌、白蚁害等异常，应立即拍照、"
+                    "记录位置和范围，能处理的及时处理，不能处理的按程序报告并设置警示。巡查记录应包含"
+                    "时间、人员、路线、点位、结果和照片，发现异常应转入隐患台账闭环管理。"
+                ),
+                tags=["巡视检查", "日常巡查", "年度检查", "隐患", "闭环"],
+                source="平台演示文档",
+            ),
+            KnowledgeDoc(
+                site_id=site.id, category="regulation", title="雨水情测报设施运行维护规范（演示）",
+                content=(
+                    "雨量计每月检查一次承水器、翻斗和漏斗是否堵塞，每季度做一次人工比测；水位计每月"
+                    "检查零点漂移和供电电压，每半年与人工水尺比测一次。遥测终端应每日检查在线状态、"
+                    "上报间隔和电池电压，发现离线或数据中断应在 24 小时内响应。数据缺测时应及时补传，"
+                    "补传数据需标记来源并避免与实时数据重复。传感器故障、通信中断、供电异常应记录"
+                    "故障时间、原因、处理人和恢复时间，形成运维闭环。"
+                ),
+                tags=["雨水情", "测报", "运维", "比测", "补传", "在线率"],
+                source="平台演示文档",
+            ),
+            KnowledgeDoc(
+                site_id=None, category="regulation", title="水利安全生产风险管控六项机制（演示摘录）",
+                content=(
+                    "六项机制包括风险查找、研判、预警、防范、处置和责任机制。风险查找应覆盖大坝、溢洪道、"
+                    "放水设施、堤防、供电、通信、消防和人员活动等，建立危险源清单并动态更新。研判可采用"
+                    "风险矩阵法，按可能性与后果确定重大、较大、一般、低风险等级。预警应明确阈值、发布"
+                    "对象和叫应方式。防范应落实工程措施、管理措施和监测措施。处置应明确队伍、物资、"
+                    "流程和时限。责任机制应落实到岗到人，并纳入考核。"
+                ),
+                tags=["六项机制", "危险源", "风险分级", "预警", "处置", "责任"],
+                source="平台演示文档（非正式规范文本）",
+            ),
+        ]
+    )
+
+    db.add(
+        ManagementRecord(
+            site_id=site.id, category="review", title="2026 年汛前风险研判会商",
+            status="registered", occurred_on=(now - timedelta(days=30)).date(),
+            note="识别重大危险源 1 项、较大 3 项；明确管控责任人和监测措施。",
+        )
+    )
+    db.flush()

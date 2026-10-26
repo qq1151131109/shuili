@@ -1,0 +1,47 @@
+"""指标元数据：同一测站可能上报多个物理量，单位与中文名按指标区分。"""
+
+from __future__ import annotations
+
+METRIC_UNITS = {
+    "water_level": "m",
+    "water_level_up": "m",
+    "water_level_down": "m",
+    "rainfall": "mm",
+    "rainfall_1h": "mm",
+    "rainfall_24h": "mm",
+    "rainfall_5min": "mm",
+    "rainfall_total": "mm",
+    "pore_pressure": "kPa",
+    "displacement": "mm",
+    "flow": "m³/s",
+    "outflow_total": "m³/s",
+    "battery_voltage": "V",
+    "gate": "%",
+    "video": "-",
+}
+
+METRIC_LABELS = {
+    "water_level": "水位",
+    "water_level_up": "坝上水位",
+    "water_level_down": "下游水位",
+    "rainfall": "雨量",
+    "rainfall_1h": "1小时雨量",
+    "rainfall_24h": "24小时雨量",
+    "rainfall_5min": "5分钟雨量",
+    "rainfall_total": "累计雨量",
+    "pore_pressure": "渗压",
+    "displacement": "位移",
+    "flow": "流量",
+    "outflow_total": "总出库流量",
+    "battery_voltage": "电池电压",
+    "gate": "闸门开度",
+    "video": "视频",
+}
+
+
+def unit_for(metric: str, fallback: str = "") -> str:
+    return METRIC_UNITS.get(metric, fallback)
+
+
+def label_for(metric: str) -> str:
+    return METRIC_LABELS.get(metric, metric)

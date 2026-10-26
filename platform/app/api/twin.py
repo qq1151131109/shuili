@@ -1,0 +1,115 @@
+"""数字孪生只读快照：一次返回水库、测站最新值、过程线和未闭环预警。
+
+三维插件（TvT.js）通过该接口取数，避免逐站 N+1 请求。所有数据按水库隔离。
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import platform_now
+from ..db import get_db
+from ..models import Alarm, Measurement, Site, Station, User
+from ..security import ensure_site_access, get_current_user
+from ..services.metrics import label_for, unit_for
+
+router = APIRouter(prefix="/api/twin", tags=["twin"])
+
+DECIMALS = {
+    "m": 2,
+    "mm": 2,
+    "mm/h": 1,
+    "kPa": 1,
+    "L/s": 2,
+    "%": 0,
+    "m³/s": 0,
+}
+
+
+@router.get("/snapshot")
+def snapshot(
+    site_id: int,
+    points: int = Query(default=60, ge=2, le=500),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+
+    stations = db.scalars(select(Station).where(Station.site_id == site_id).order_by(Station.id)).all()
+    alarms = db.scalars(
+        select(Alarm)
+        .where(Alarm.site_id == site_id, Alarm.status.in_(["open", "acked"]))
+        .order_by(Alarm.triggered_at.desc())
+    ).all()
+
+    highest_level: dict[int, int] = {}
+    for alarm in alarms:
+        current = highest_level.get(alarm.station_id)
+        if current is None or alarm.level < current:
+            highest_level[alarm.station_id] = alarm.level
+
+    payload_stations = []
+    for station in stations:
+        rows = db.scalars(
+            select(Measurement)
+            .where(
+                Measurement.station_id == station.id,
+                Measurement.metric == station.metric,
+                Measurement.quality != "bad",
+            )
+            .order_by(Measurement.ts.desc())
+            .limit(points)
+        ).all()
+        rows.reverse()
+        latest = rows[-1] if rows else None
+        level = highest_level.get(station.id)
+        tone = "danger" if level is not None and level <= 2 else "warn" if level is not None else "normal"
+        payload_stations.append(
+            {
+                "id": station.id,
+                "code": station.code,
+                "telemetry_code": station.telemetry_code,
+                "name": station.name,
+                "type": station.type,
+                "metric": station.metric,
+                "metric_label": label_for(station.metric),
+                "unit": unit_for(station.metric, station.unit),
+                "decimals": DECIMALS.get(station.unit, 2),
+                "value": latest.value if latest else None,
+                "ts": latest.ts.isoformat() if latest else None,
+                "quality": latest.quality if latest else None,
+                "tone": tone,
+                "source": "平台实时" if latest else "平台（暂无数据）",
+                "series": [{"ts": row.ts.isoformat(), "value": row.value} for row in rows],
+            }
+        )
+
+    return {
+        "site": {
+            "id": site.id,
+            "code": site.code,
+            "name": site.name,
+            "region": site.region,
+            "flood_limit_level": site.flood_limit_level,
+            "crest_elevation": site.crest_elevation,
+        },
+        "generated_at": platform_now().isoformat(),
+        "stations": payload_stations,
+        "alarms": [
+            {
+                "id": alarm.id,
+                "station_id": alarm.station_id,
+                "level": alarm.level,
+                "value": alarm.value,
+                "message": alarm.message,
+                "status": alarm.status,
+                "triggered_at": alarm.triggered_at.isoformat(),
+            }
+            for alarm in alarms
+        ],
+    }
