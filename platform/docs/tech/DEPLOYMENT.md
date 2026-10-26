@@ -39,7 +39,9 @@ USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.
 1. `e28aebe024e3` 初始 16 表
 2. `9b2fc3db650d` 新增堤防/危险源/应急资源/处置/资产/管护/档案/知识库/上报/流量曲线与新字段
 3. `3255afbdb46c` 新增备件库存与运维/SLA 合同
-4. `82eaee10a565` 新增仪器履历、数据质量标记、平台巡检计划/记录（共 31 表）
+4. `82eaee10a565` 新增仪器履历、数据质量标记、平台巡检计划/记录
+5. `a1b2c3d4e5f6` 高级预警模型与测量唯一索引
+6. `b2c3d4e5f6a7` 后台任务租约、旧用户站点范围回填（共 31 张业务表）
 
 已有 SQLite 库升级：
 
@@ -92,12 +94,16 @@ wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统
 已实现：
 
 - JWT HS256，`iat/exp` 使用 UTC；修改密码后旧令牌立即失效（`pwd` 版本声明）。
-- PBKDF2-SHA256 12 万次迭代；密码最小长度 10 位，需字母+数字，弱密码拒绝。
+- PBKDF2-SHA256 60 万次迭代（旧哈希仍按原迭代次数校验）；密码最小长度 10 位，需字母+数字，弱密码拒绝。
 - 连续登录失败 5 次锁定 15 分钟（可配）；失败/锁定写审计日志。
-- 四角色 RBAC、按水库隔离；设备接入使用独立 `X-API-Key`。
-- 写操作审计；安全响应头（nosniff、SAMEORIGIN、Referrer-Policy、Permissions-Policy）。
-- 图片上传校验、重编码去 EXIF、大小与像素上限。
+- 四角色 RBAC、按水库隔离；非管理员 `site_ids` 为空=无权；升级迁移会把旧空范围回填为全部现有水库，升级后请人工复核。
+- 设备接入使用独立 `X-API-Key`；附件下载需登录（HttpOnly Cookie 或 Bearer）并校验水库范围。
+- 写操作审计；CSP、nosniff、SAMEORIGIN、Referrer-Policy、Permissions-Policy；报表 HTML 自动转义。
+- 图片上传校验、重编码去 EXIF、大小与像素上限；前端对照片/证书 URL 只允许 `/uploads/` 或 http(s)。
 - 短信/企微/上报未配置时记 skipped，不伪造成功。
+- `SEED_DEMO=0` 时检测到默认/过短 JWT、设备密钥或管理员密码会拒绝启动。
+- 多实例部署使用 `service_leases` 租约，升级叫应/省报不会重复执行；健康检查数据库故障返回 HTTP 503。
+- 数字孪生 iframe 只接收 5 分钟有效、仅限 `/api/twin/*` 的 scoped token，不再传递完整登录令牌；CSP 默认只允许 `http://127.0.0.1:8100` 作为 `frame-src`。
 
 上线前必须完成：
 

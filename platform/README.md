@@ -30,7 +30,7 @@ cp .env.example .env
 
 ### 感知与数据
 
-- **SL651 接入**：HTTP + TCP 长连接，CRC-16/MODBUS、转义、粘包/断包切分、重复时间戳去重。
+- **SL651 接入**：HTTP + TCP 长连接，CRC-16/MODBUS、转义、粘包/断包切分、重复时间戳去重；要素值与观测时间按 BCD 编解码，支持 `FF` 负值与全 F 缺测。
 - **批量接入**：批量端点按测站分组、预取去重键、一次 flush；单批上限 5000 点；`(station_id, metric, ts)` 唯一索引兜底，重复批次不重复入库。
 - **断网续传**：设备按 `batch_id` 补传，批次幂等；按测站采样间隔检查完整性、缺口与超采样。
 - **多要素测站**：同一测站可上报水位/雨量/渗压/位移/闸门开度等，单位随指标切换。
@@ -137,7 +137,7 @@ WITH_WHEELS=1 scripts/build_offline_package.sh
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-已实现安全基线：JWT UTC、PBKDF2 12 万次、密码策略、登录失败锁定、四角色 RBAC、按水库隔离、管理员用户管理（建号/分配水库/重置密码）、写审计、安全响应头、上传校验去 EXIF、未配置叫应留痕。
+已实现安全基线：JWT UTC、PBKDF2 60 万次、密码策略、登录失败锁定、四角色 RBAC、按水库隔离（空站点范围=无权，升级迁移自动回填旧用户）、管理员用户管理、写审计、CSP/安全响应头、附件下载鉴权（HttpOnly Cookie 或 Bearer）、上传校验去 EXIF、未配置叫应留痕。`SEED_DEMO=0` 生产模式检测到默认 JWT/设备密钥/管理员密码会拒绝启动。
 
 上线前仍需：HTTPS、CORS 白名单、默认密码替换、关闭演示数据、备份演练、日志轮转、等保测评、信创适配。详见 [`docs/tech/DEPLOYMENT.md`](docs/tech/DEPLOYMENT.md)。
 
@@ -147,7 +147,8 @@ docker compose -f deploy/docker-compose.yml up -d --build
 - 运管能力：`migrations/versions/9b2fc3db650d_operations_capabilities.py`（堤防/风险/资源/处置/资产/管护/档案/知识库/上报/流量曲线 + 新字段）
 - 备件/SLA：`migrations/versions/3255afbdb46c_spare_parts_and_service_contracts.py`（备件库存、运维/SLA 合同）
 - 测点台账/质量/平台巡检：`migrations/versions/82eaee10a565_station_instruments_quality_and_.py`
-- 高级预警模型/唯一索引：`migrations/versions/a1b2c3d4e5f6_alarm_models_and_ingest_scale.py`，当前共 31 表
+- 高级预警模型/唯一索引：`migrations/versions/a1b2c3d4e5f6_alarm_models_and_ingest_scale.py`
+- 后台任务租约/用户站点范围回填：`migrations/versions/b2c3d4e5f6a7_service_leases_and_user_scope.py`，当前共 31 张业务表
 
 ```bash
 DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alembic upgrade head
@@ -160,7 +161,7 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 ```bash
 cd platform
 ../.venv/bin/python -m pytest -q
-# 57 passed
+# 72 passed
 
 # 浏览器冒烟（自行启动临时库服务）
 ../.venv/bin/python scripts/e2e_smoke.py
@@ -203,6 +204,8 @@ OpenAPI：<http://127.0.0.1:8796/docs>
 - **等保/国密/信创/检测报告/软著**：未取得第三方测评或证书，需项目阶段投入。
 - **大模型**：可选配置；未配置时只用平台数据与知识库。
 - **SQLite 单机**：开发机短时基准约 1.9 万点/秒（100k 点、批量 500），但这不是生产容量承诺；多库/市级部署请切 PostgreSQL，并补 72 小时浸泡、混合负载与故障注入后再谈 SLA。
+- **数字孪生**：平台只向 iframe 传递 5 分钟有效、仅限 `/api/twin/*` 的 scoped token；CSP 默认只允许 `http://127.0.0.1:8100` 作为三维 iframe 来源，换部署地址需同步调整 `frame-src`。
+- **附件**：巡检照片/检定证书不再匿名可访问；浏览器登录后通过 HttpOnly Cookie 读取，API 客户端可用 Bearer。
 
 ## 目录
 
@@ -217,5 +220,5 @@ platform/
   migrations/     Alembic 基线与增量
   scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
   deploy/         Dockerfile、compose、nginx、离线安装说明
-  tests/          57 项 pytest
+  tests/          72 项 pytest
 ```
