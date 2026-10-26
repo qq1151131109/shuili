@@ -42,7 +42,10 @@ elif [[ "$TYPE" == "postgresql" ]]; then
     echo "PostgreSQL 恢复需设置 DATABASE_URL" >&2
     exit 1
   fi
-  psql "$DATABASE_URL" < "$WORK/platform.sql"
+  # 显式恢复：先重建 public schema，避免灌入非空库时冲突
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+    -c "DROP SCHEMA public CASCADE; CREATE SCHEMA public;" >/dev/null
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 < "$WORK/platform.sql"
   echo "PostgreSQL 已恢复"
 else
   echo "未知备份类型：$TYPE" >&2

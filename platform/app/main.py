@@ -23,9 +23,9 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 logger = logging.getLogger(__name__)
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -56,17 +56,23 @@ from .api import (
 )
 from .config import platform_now, settings
 from .db import SessionLocal, init_db
+from .security import decode_token, ensure_site_access, user_from_token
 from .seed import seed_if_empty
+from .services.ingest import mark_stale_stations
 from .services.audit import AuditMiddleware
-from .services import alarm_engine, observability
+from .services import alarm_engine, leases, observability
 from .services import reporting as reporting_service
+
+
+WORKER_ID = uuid.uuid4().hex
 
 
 async def _province_report_loop() -> None:
     while True:
         try:
             with SessionLocal() as db:
-                reporting_service.auto_report(db)
+                if leases.acquire(db, "province_report", WORKER_ID, ttl_seconds=600):
+                    reporting_service.auto_report(db)
         except Exception:
             logger.exception("省市平台定时上报失败")
         await asyncio.sleep(max(60, settings.province_report_interval_minutes * 60))
@@ -76,8 +82,10 @@ async def _alarm_escalation_loop() -> None:
     while True:
         try:
             with SessionLocal() as db:
-                alarm_engine.escalate_unacked(db)
-                db.commit()
+                if leases.acquire(db, "alarm_escalation", WORKER_ID, ttl_seconds=300):
+                    alarm_engine.escalate_unacked(db)
+                    mark_stale_stations(db)
+                    db.commit()
         except Exception:
             logger.exception("预警升级叫应失败")
         await asyncio.sleep(max(15, settings.alarm_escalate_interval_seconds))
@@ -107,7 +115,29 @@ async def lifespan(app: FastAPI):
                 await task
 
 
+def _check_production_secrets() -> None:
+    """生产模式拒绝明显默认凭据，避免“带着演示密码上线”。"""
+    if settings.seed_demo:
+        return
+    weak: list[str] = []
+    if settings.jwt_secret.startswith("dev-only") or len(settings.jwt_secret) < 32:
+        weak.append("JWT_SECRET")
+    if settings.ingest_api_key in {"", "dev-ingest-key", "please-change-device-ingest-key"}:
+        weak.append("INGEST_API_KEY")
+    if settings.admin_password in {"admin123", "please-change-admin-password"}:
+        weak.append("ADMIN_PASSWORD")
+    if settings.cors_origins.strip() == "*":
+        weak.append("CORS_ORIGINS")
+    if weak:
+        raise RuntimeError(
+            "生产模式（SEED_DEMO=0）检测到默认或过短密钥："
+            + "、".join(weak)
+            + "。请在 .env 中更换后重启。"
+        )
+
+
 def create_app() -> FastAPI:
+    _check_production_secrets()
     observability.configure_access_log(settings.access_log_json)
     app = FastAPI(
         title=settings.app_name,
@@ -131,12 +161,30 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(self), microphone=()")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self'; "
+            "connect-src 'self'; frame-src 'self' http://127.0.0.1:8100; "
+            "object-src 'none'; base-uri 'self'; form-action 'self'",
+        )
         if request.url.path.startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     @app.middleware("http")
     async def metrics_and_access_log(request, call_next):
+        authorization = request.headers.get("Authorization", "")
+        if authorization.lower().startswith("bearer "):
+            try:
+                claims = decode_token(authorization[7:].strip())
+            except Exception:
+                claims = {}
+            if claims.get("scope") == "twin" and not request.url.path.startswith("/api/twin/"):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "孪生令牌仅限快照接口"},
+                )
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
         started = time.perf_counter()
         try:
@@ -193,19 +241,22 @@ def create_app() -> FastAPI:
         app.include_router(router)
 
     @app.get("/api/health", tags=["meta"])
-    def health(db: Session = Depends(get_db)) -> dict:
+    def health(db: Session = Depends(get_db)) -> JSONResponse:
         database_ok = True
         try:
             db.execute(text("SELECT 1"))
         except Exception:
             database_ok = False
         observability.set_gauge("ros_database_up", 1 if database_ok else 0)
-        return {
-            "status": "ok" if database_ok else "degraded",
-            "database": "ok" if database_ok else "unavailable",
-            "app": settings.app_name,
-            "version": settings.app_version,
-        }
+        return JSONResponse(
+            status_code=200 if database_ok else 503,
+            content={
+                "status": "ok" if database_ok else "degraded",
+                "database": "ok" if database_ok else "unavailable",
+                "app": settings.app_name,
+                "version": settings.app_version,
+            },
+        )
 
     def _metrics_allowed(token: str | None, authorization: str | None) -> bool:
         if not settings.metrics_token:
@@ -264,6 +315,10 @@ def create_app() -> FastAPI:
                 "alarm_escalation",
                 "observability_metrics",
                 "load_test_toolkit",
+                "secure_uploads",
+                "tenant_scope",
+                "service_leases",
+                "twin_scoped_token",
                 "sms_notification",
                 "inspection",
                 "inspection_offline_idempotency",
@@ -297,9 +352,37 @@ def create_app() -> FastAPI:
             ],
         }
 
-    upload_dir = Path(settings.upload_dir)
+    upload_dir = Path(settings.upload_dir).resolve()
     upload_dir.mkdir(parents=True, exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
+
+    @app.get("/uploads/{path:path}", include_in_schema=False)
+    def serve_upload(path: str, request: Request, db: Session = Depends(get_db)):
+        token = request.cookies.get("ros_upload")
+        if not token:
+            authorization = request.headers.get("Authorization", "")
+            if authorization.lower().startswith("bearer "):
+                token = authorization[7:].strip()
+        if not token:
+            raise HTTPException(status_code=401, detail="未登录")
+        user = user_from_token(token, db)
+        candidate = (upload_dir / path).resolve()
+        if not candidate.is_relative_to(upload_dir):
+            raise HTTPException(status_code=404, detail="附件不存在")
+        parts = Path(path).parts
+        if len(parts) >= 2 and parts[0] in {"inspections", "certificates"}:
+            try:
+                site_id = int(parts[1])
+            except ValueError as exc:
+                raise HTTPException(status_code=404, detail="附件不存在") from exc
+            ensure_site_access(user, site_id)
+        elif user.role != "admin":
+            raise HTTPException(status_code=403, detail="无权访问该附件")
+        if not candidate.is_file():
+            raise HTTPException(status_code=404, detail="附件不存在")
+        return FileResponse(
+            candidate,
+            headers={"Cache-Control": "private, max-age=60"},
+        )
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():

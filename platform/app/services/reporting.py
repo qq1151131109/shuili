@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
 from ..models import Alarm, Measurement, ProvincePushLog, Site, Station
+from .metrics import unit_for
 
 USER_AGENT = "reservoir-os-reporting/1.0"
 
@@ -31,7 +32,7 @@ def build_payload(db: Session, site: Site) -> dict:
             continue
         latest = db.scalars(
             select(Measurement)
-            .where(Measurement.station_id == station.id)
+            .where(Measurement.station_id == station.id, Measurement.quality == "ok")
             .order_by(Measurement.ts.desc())
             .limit(1)
         ).first()
@@ -44,7 +45,7 @@ def build_payload(db: Session, site: Site) -> dict:
                 "station_name": station.name,
                 "metric": latest.metric,
                 "value": latest.value,
-                "unit": station.unit,
+                "unit": unit_for(latest.metric, station.unit),
                 "ts": latest.ts.isoformat(),
                 "quality": latest.quality,
                 "source": latest.source,
@@ -200,7 +201,7 @@ def status(db: Session, site: Site) -> dict:
     ).all()
     latest_measurement = db.scalars(
         select(Measurement)
-        .where(Measurement.site_id == site.id)
+        .where(Measurement.site_id == site.id, Measurement.quality == "ok")
         .order_by(Measurement.ts.desc())
         .limit(1)
     ).first()

@@ -366,6 +366,7 @@ class InspectionRecordIn(BaseModel):
     lat: float | None = None
     recorded_at: datetime | None = None
     client_uuid: str | None = None
+    create_hazard: bool = False
 
 
 class InspectionRecordOut(ORMModel):

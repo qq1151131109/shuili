@@ -18,7 +18,7 @@ def test_frame_roundtrip_with_escape():
         obs_time=obs,
         elements=[
             (0x39, 185.62, 3, 2),
-            (0x20, 126, 1, 0),  # 0x7E 触发转义
+            (0x20, 126, 2, 0),  # BCD 单字节最大 99，126 需 2 字节
         ],
     )
     assert b"\x7d\x5e" in frame
@@ -37,13 +37,43 @@ def test_crc_mismatch_is_flagged_not_dropped():
     frame = bytearray(
         sl651.encode_frame("3120010001", elements=[(0x39, 185.2, 3, 2)])
     )
-    needle = (18520).to_bytes(3, "big")
+    needle = bytes.fromhex("018520")  # 185.20 的 3 字节 BCD
     idx = bytes(frame).find(needle)
     assert idx > 0
     frame[idx + 2] ^= 0x01  # 篡改数据字节，CRC 必然不匹配
     decoded = sl651.parse_frame(bytes(frame))
     assert decoded.crc_ok is False
     assert decoded.station_code == "3120010001"
+
+
+def test_standard_bcd_frame_decodes_values_and_time():
+    station = sl651._str_to_bcd("3120010001", 5)
+    header = b"\x00\x00" + station + b"\x00\x00" + bytes([sl651.FUNC_TIMED, 0x00])
+    body = bytes([sl651.STX]) + (1).to_bytes(2, "big")
+    body += bytes.fromhex("261027011000")  # 2026-10-27 01:10:00 BCD
+    body += b"\xf1\xf1" + station + b"\x4b" + b"\xf0\xf0"
+    body += bytes.fromhex("2610270110")  # 2026-10-27 01:10 BCD
+    body += bytes([0x39, 0x23]) + bytes.fromhex("00000550")  # 0.550m
+    payload = header + body
+    frame = sl651.START_BYTES + sl651.escape(
+        payload + sl651.crc16(payload).to_bytes(2, "little")
+    ) + bytes([sl651.START])
+
+    decoded = sl651.parse_frame(frame)
+    assert decoded.crc_ok is True
+    assert decoded.obs_time == datetime(2026, 10, 27, 1, 10)
+    assert decoded.elements[0].value == pytest.approx(0.550)
+
+
+def test_bcd_negative_value_roundtrip():
+    obs = datetime(2026, 10, 27, 1, 10)
+    frame = sl651.encode_frame(
+        "3120010001",
+        obs_time=obs,
+        elements=[(0x39, -1.25, 3, 2)],
+    )
+    decoded = sl651.parse_frame(frame)
+    assert decoded.elements[0].value == pytest.approx(-1.25)
 
 
 def test_invalid_frame_rejected():

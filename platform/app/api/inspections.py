@@ -25,7 +25,7 @@ from ..schemas import (
     InspectionTaskCreate,
     InspectionTaskOut,
 )
-from ..security import ensure_site_access, get_current_user, require_roles
+from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 
 router = APIRouter(prefix="/api/inspection", tags=["inspection"])
 
@@ -44,8 +44,10 @@ def list_points(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(InspectionPoint.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(InspectionPoint.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(InspectionPoint.site_id.in_(visible))
     return [InspectionPointOut.model_validate(p) for p in db.scalars(stmt).all()]
 
 
@@ -91,8 +93,10 @@ def list_routes(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(InspectionRoute.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(InspectionRoute.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(InspectionRoute.site_id.in_(visible))
     return [InspectionRouteOut.model_validate(r) for r in db.scalars(stmt).all()]
 
 
@@ -131,8 +135,10 @@ def list_tasks(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(InspectionTask.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(InspectionTask.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(InspectionTask.site_id.in_(visible))
     if status:
         stmt = stmt.where(InspectionTask.status == status)
     tasks = db.scalars(stmt).all()
@@ -254,6 +260,14 @@ def add_record(
         raise HTTPException(status_code=422, detail="点位不在该任务路线上")
     if task.status in {"done"}:
         raise HTTPException(status_code=409, detail="任务已完成")
+    if payload.status not in {"normal", "abnormal"}:
+        raise HTTPException(status_code=422, detail="巡检结果状态不合法")
+    if payload.photo_url and not (
+        payload.photo_url.startswith("/uploads/")
+        or payload.photo_url.startswith("http://")
+        or payload.photo_url.startswith("https://")
+    ):
+        raise HTTPException(status_code=422, detail="照片地址不合法")
     record = InspectionRecord(
         task_id=task.id,
         point_id=payload.point_id,
@@ -267,6 +281,19 @@ def add_record(
         client_uuid=payload.client_uuid,
     )
     db.add(record)
+    if payload.status == "abnormal" and payload.create_hazard:
+        point = db.get(InspectionPoint, payload.point_id)
+        db.add(
+            Hazard(
+                site_id=task.site_id,
+                task_id=task.id,
+                point_id=payload.point_id,
+                title=f"{point.name if point else '巡检点'}异常",
+                severity="medium",
+                description=payload.note or "巡检发现异常",
+                status="open",
+            )
+        )
     task.status = "in_progress"
     if task.assignee == "":
         task.assignee = user.username
@@ -311,8 +338,10 @@ def list_hazards(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(Hazard.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(Hazard.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(Hazard.site_id.in_(visible))
     if status:
         stmt = stmt.where(Hazard.status == status)
     return [HazardOut.model_validate(h) for h in db.scalars(stmt).all()]
@@ -325,6 +354,16 @@ def create_hazard(
     db: Session = Depends(get_db),
 ) -> HazardOut:
     ensure_site_access(user, payload.site_id)
+    if payload.task_id is not None:
+        task = db.get(InspectionTask, payload.task_id)
+        if task is None or task.site_id != payload.site_id:
+            raise HTTPException(status_code=422, detail="巡检任务不存在或不属于该水库")
+    if payload.point_id is not None:
+        point = db.get(InspectionPoint, payload.point_id)
+        if point is None or point.site_id != payload.site_id:
+            raise HTTPException(status_code=422, detail="巡查点不存在或不属于该水库")
+    if payload.severity not in {"low", "medium", "high", "critical"}:
+        raise HTTPException(status_code=422, detail="隐患等级不合法")
     hazard = Hazard(**payload.model_dump())
     db.add(hazard)
     db.commit()

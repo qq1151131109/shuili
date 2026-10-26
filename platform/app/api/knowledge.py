@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import KnowledgeDoc, Site, User
 from ..schemas import KnowledgeDocCreate, KnowledgeDocOut
-from ..security import ensure_site_access, get_current_user, require_roles
+from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services import rag
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
@@ -28,10 +28,12 @@ def list_docs(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(or_(KnowledgeDoc.site_id == site_id, KnowledgeDoc.site_id.is_(None)))
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(
-            or_(KnowledgeDoc.site_id.in_(user.site_ids), KnowledgeDoc.site_id.is_(None))
-        )
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(
+                or_(KnowledgeDoc.site_id.in_(visible), KnowledgeDoc.site_id.is_(None))
+            )
     if category:
         stmt = stmt.where(KnowledgeDoc.category == category)
     rows = db.scalars(stmt.order_by(KnowledgeDoc.updated_at.desc())).all()
@@ -113,5 +115,11 @@ def search_docs(
 ) -> dict:
     if site_id is not None:
         ensure_site_access(user, site_id)
-    results = rag.search(db, q, site_id=site_id, limit=limit)
+    results = rag.search(
+        db,
+        q,
+        site_id=site_id,
+        site_ids=visible_site_ids(user),
+        limit=limit,
+    )
     return {"query": q, "count": len(results), "results": results, "engine": "lexical-bigram-idf"}

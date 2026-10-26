@@ -8,6 +8,7 @@ from ..db import get_db
 from ..models import ManagementRecord, Site, User
 from ..schemas import ManagementRecordCreate, ManagementRecordOut
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api/management-records", tags=["management"])
 
@@ -68,9 +69,14 @@ def update_record(
         raise HTTPException(status_code=422, detail="台账类别不合法")
     if payload.get("status") and payload["status"] not in STATUSES:
         raise HTTPException(status_code=422, detail="台账状态不合法")
-    for key in ("category", "title", "status", "occurred_on", "note", "file_url"):
-        if key in payload:
-            setattr(record, key, payload[key])
+    try:
+        apply_patch(
+            record,
+            payload,
+            {"category", "title", "status", "occurred_on", "note", "file_url"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.commit()
     db.refresh(record)
     return ManagementRecordOut.model_validate(record)

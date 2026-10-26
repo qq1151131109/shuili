@@ -81,6 +81,16 @@ def notify_alarm(
             response_code = response.status_code
             if 200 <= response.status_code < 300:
                 status = "sent"
+                if kind in {"wecom", "dingtalk"}:
+                    try:
+                        body = response.json()
+                        errcode = body.get("errcode")
+                        if errcode not in (None, 0):
+                            status = "failed"
+                            error = f"errcode={errcode} {body.get('errmsg', '')}"[:255]
+                    except ValueError:
+                        status = "failed"
+                        error = "响应不是 JSON"
             else:
                 status = "failed"
                 error = response.text[:255]

@@ -247,6 +247,16 @@ def _rule_hit(
     return None
 
 
+def _history_ready(rule: AlarmRule, value: float, ts: datetime, series: list[tuple[datetime, float]]) -> bool:
+    """区分“未命中”和“历史不足无法评估”，后者不能触发自动恢复。"""
+    kind = (rule.rule_type or "threshold").lower()
+    if kind in {"rate", "forecast", "compound"}:
+        return _rate_info(series, rule, value, ts) is not None
+    if kind == "trend":
+        return _trend_slope(series, rule, value, ts) is not None
+    return True
+
+
 def evaluate_readings(
     db: Session,
     station: Station,
@@ -319,13 +329,16 @@ def evaluate_readings(
             hit = _rule_hit(rule, value, ts, series_by_metric.get(metric, []))
 
             if hit is None:
-                if auto_recover and open_alarm is not None and open_alarm.status == "open":
+                if not _history_ready(rule, value, ts, series_by_metric.get(metric, [])):
+                    continue
+                if auto_recover and open_alarm is not None and open_alarm.status in {"open", "acked"}:
                     # 外推预警已兑现（当前值本身已越限）时保留，等待人工确认/关闭
                     if (rule.rule_type or "threshold") == "forecast" and condition_match(rule, value):
                         continue
+                    previous = "已确认" if open_alarm.status == "acked" else "未确认"
                     open_alarm.status = "closed"
                     open_alarm.closed_at = ts
-                    open_alarm.close_note = "监测值恢复正常，系统自动关闭"
+                    open_alarm.close_note = f"监测值恢复正常，系统自动关闭（原状态：{previous}）"
                     open_by_rule.pop(rule.id, None)
                     db.flush()
                 continue
@@ -455,11 +468,11 @@ def escalate_unacked(db: Session, now: datetime | None = None, limit: int = 200)
         station = db.get(Station, alarm.station_id)
         if station is None:
             continue
-        alarm.escalation_count += 1
         alarm.escalated_at = now
         db.flush()
+        logs = []
         try:
-            notify_channels(
+            logs = notify_channels(
                 db,
                 alarm,
                 station,
@@ -467,15 +480,25 @@ def escalate_unacked(db: Session, now: datetime | None = None, limit: int = 200)
                 prefix="【升级叫应】",
             )
         except Exception:
-            pass
-        escalated.append(alarm)
+            logs = []
+        # 只有真正发送成功才消耗升级次数；失败保留重试机会
+        if any(getattr(log, "status", "") == "sent" for log in logs):
+            alarm.escalation_count += 1
+            escalated.append(alarm)
+        db.flush()
     return escalated
 
 
-def alarm_stats(db: Session, site_id: int | None = None) -> dict:
+def alarm_stats(
+    db: Session,
+    site_id: int | None = None,
+    site_ids: list[int] | None = None,
+) -> dict:
     stmt = select(Alarm).where(Alarm.status.in_(["open", "acked"]))
     if site_id is not None:
         stmt = stmt.where(Alarm.site_id == site_id)
+    elif site_ids is not None:
+        stmt = stmt.where(Alarm.site_id.in_(site_ids))
     alarms = db.scalars(stmt).all()
     by_level = {str(level): 0 for level in (1, 2, 3, 4)}
     by_kind: dict[str, int] = {}

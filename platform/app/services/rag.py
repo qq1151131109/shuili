@@ -50,13 +50,23 @@ def _snippet(content: str, query_tokens: list[str], size: int = 180) -> str:
     return ("…" if start > 0 else "") + snippet + ("…" if start + size < len(text) else "")
 
 
-def search(db: Session, query: str, site_id: int | None = None, limit: int = 5) -> list[dict]:
+def search(
+    db: Session,
+    query: str,
+    site_id: int | None = None,
+    site_ids: list[int] | None = None,
+    limit: int = 5,
+) -> list[dict]:
     query_tokens = tokens(query)
     if not query_tokens:
         return []
     stmt = select(KnowledgeDoc)
     if site_id is not None:
         stmt = stmt.where((KnowledgeDoc.site_id == site_id) | (KnowledgeDoc.site_id.is_(None)))
+    elif site_ids is not None:
+        stmt = stmt.where(
+            (KnowledgeDoc.site_id.in_(site_ids)) | (KnowledgeDoc.site_id.is_(None))
+        )
     docs = db.scalars(stmt).all()
     if not docs:
         return []

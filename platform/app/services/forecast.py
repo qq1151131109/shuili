@@ -33,33 +33,47 @@ def _linear_slope(points: list[tuple]) -> float:
     if denominator == 0:
         return 0.0
     slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / denominator
-    return max(-0.5, min(0.5, slope))
+    return slope
 
 
 def _recent_water(db: Session, site_id: int, hours: int = 6) -> list[tuple]:
     cutoff = platform_now() - timedelta(hours=hours)
-    rows = db.execute(
-        select(Measurement.ts, Measurement.value)
-        .where(
-            Measurement.site_id == site_id,
-            Measurement.metric == "water_level",
-            Measurement.ts >= cutoff,
-        )
-        .order_by(Measurement.ts)
-    ).all()
+    station = db.scalars(
+        select(Station)
+        .where(Station.site_id == site_id, Station.metric == "water_level")
+        .order_by(Station.id)
+    ).first()
+    stmt = select(Measurement.ts, Measurement.value).where(
+        Measurement.site_id == site_id,
+        Measurement.metric == "water_level",
+        Measurement.ts >= cutoff,
+        Measurement.quality == "ok",
+    )
+    if station is not None:
+        stmt = stmt.where(Measurement.station_id == station.id)
+    rows = db.execute(stmt.order_by(Measurement.ts)).all()
     return [(row[0], row[1]) for row in rows]
 
 
 def _recent_rain(db: Session, site_id: int, hours: int = 3) -> float:
+    """多雨量站时取各站累计的算术平均，避免直接把多站雨量相加。"""
     cutoff = platform_now() - timedelta(hours=hours)
-    rows = db.execute(
-        select(Measurement.value).where(
-            Measurement.site_id == site_id,
-            Measurement.metric == "rainfall",
-            Measurement.ts >= cutoff,
-        )
+    station_ids = db.scalars(
+        select(Station.id).where(Station.site_id == site_id, Station.metric == "rainfall")
     ).all()
-    return round(sum(row[0] for row in rows), 2)
+    totals: list[float] = []
+    for station_id in station_ids:
+        rows = db.execute(
+            select(Measurement.value).where(
+                Measurement.station_id == station_id,
+                Measurement.metric == "rainfall",
+                Measurement.ts >= cutoff,
+                Measurement.quality == "ok",
+            )
+        ).all()
+        if rows:
+            totals.append(sum(row[0] for row in rows))
+    return round(sum(totals) / len(totals), 2) if totals else 0.0
 
 
 def _surface_area(site: Site) -> float:
@@ -91,18 +105,13 @@ def _curve_flow(curve: DischargeCurve | None, level: float) -> float:
 
 
 def _rain_profile(hours: int, total_mm: float | None, observed_3h: float) -> list[float]:
-    """前 6 小时按总量均分，其后按 0.55 衰减；total_mm=None 时用近 3 小时实测延续。"""
-    if total_mm is None:
-        base = max(0.0, observed_3h) / 3.0
-    else:
-        base = max(0.0, total_mm) / min(6, max(1, hours))
-    profile = []
-    for hour in range(hours):
-        if hour < 6:
-            profile.append(base)
-        else:
-            profile.append(base * (0.55 ** ((hour - 5) // 3)))
-    return profile
+    """用户给定总量时按衰减曲线归一化，保证整个预见期总雨量等于输入值。"""
+    weights = [1.0 if hour < 6 else 0.55 ** ((hour - 5) // 3) for hour in range(hours)]
+    if total_mm is not None:
+        weight_sum = sum(weights) or 1.0
+        return [max(0.0, total_mm) * weight / weight_sum for weight in weights]
+    base = max(0.0, observed_3h) / 3.0
+    return [base * weight for weight in weights]
 
 
 def build_forecast(
@@ -183,6 +192,10 @@ def build_forecast(
         "time_to_crest_h": time_to(site.crest_elevation),
     }
     warnings = [WARNING]
+    if abs(slope) > 0.5:
+        warnings.append(
+            f"近期水位趋势斜率 {slope:.2f} m/h 超过 0.5 m/h，线性外推误差显著增大，必须人工复核。"
+        )
     if site.crest_elevation is not None and summary["max_level"] >= site.crest_elevation:
         warnings.append("预报最高水位达到或超过坝顶高程，属极端情景，必须立即组织人工会商并按预案处置。")
     elif site.flood_limit_level is not None and summary["max_level"] >= site.flood_limit_level:

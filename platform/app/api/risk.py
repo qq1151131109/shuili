@@ -29,6 +29,7 @@ from ..schemas import (
     RiskSourceOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api/risk", tags=["risk"])
 
@@ -125,9 +126,10 @@ def update_source(
         "control_measures", "monitor_measures", "responsible", "phone", "lon", "lat",
         "status", "review_due_at",
     }
-    for key, value in payload.items():
-        if key in allowed:
-            setattr(source, key, value)
+    try:
+        apply_patch(source, payload, allowed)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if any(key in payload for key in ("likelihood", "consequence")):
         source.risk_level = risk_level(source.likelihood, source.consequence)
     source.updated_at = platform_now()

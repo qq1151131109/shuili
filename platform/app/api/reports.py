@@ -53,6 +53,8 @@ def water_level_report(
 ) -> StreamingResponse:
     site = _get_site(db, user, site_id)
     station = _get_station(db, site, station_id)
+    if not station.metric.startswith("water_level"):
+        raise HTTPException(status_code=422, detail="该测站不是水位站")
     buffer = reports.water_level_report(db, site, station, year, month)
     return _xlsx_response(buffer, f"water_level_{year}_{month:02d}.xlsx")
 
@@ -68,6 +70,8 @@ def rainfall_report(
 ) -> StreamingResponse:
     site = _get_site(db, user, site_id)
     station = _get_station(db, site, station_id)
+    if not station.metric.startswith("rainfall"):
+        raise HTTPException(status_code=422, detail="该测站不是雨量站")
     buffer = reports.rainfall_report(db, site, station, year, month)
     return _xlsx_response(buffer, f"rainfall_{year}_{month:02d}.xlsx")
 

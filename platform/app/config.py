@@ -74,9 +74,13 @@ class Settings:
     alarm_escalate_minutes: int = _int("ALARM_ESCALATE_MINUTES", 0)
     alarm_escalate_max: int = _int("ALARM_ESCALATE_MAX", 2)
     alarm_escalate_interval_seconds: int = _int("ALARM_ESCALATE_INTERVAL_SECONDS", 60)
+    # 只对“当前数据”评估预警；补传更早历史数据默认不改变报警状态
+    alarm_eval_max_age_hours: int = _int("ALARM_EVAL_MAX_AGE_HOURS", 48)
     # Prometheus 指标；设置 METRICS_TOKEN 后需 Bearer 或 ?token= 访问
     metrics_token: str = os.getenv("METRICS_TOKEN", "")
     access_log_json: bool = _bool("ACCESS_LOG_JSON", False)
+    # 附件下载 Cookie：HTTPS 部署时设为 1
+    cookie_secure: bool = _bool("COOKIE_SECURE", False)
     llm_base_url: str = os.getenv("LLM_BASE_URL", "")
     llm_api_key: str = os.getenv("LLM_API_KEY", "")
     llm_model: str = os.getenv("LLM_MODEL", "")

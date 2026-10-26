@@ -12,6 +12,9 @@ class FakeResponse:
     status_code = 200
     text = "ok"
 
+    def json(self):
+        return {"errcode": 0, "errmsg": "ok"}
+
 
 def test_notification_skipped_without_channel():
     with SessionLocal() as db:

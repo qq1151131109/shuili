@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now
 from ..db import get_db
-from ..models import DikeSegment, Hazard, InspectionPoint, RiskSource, Site, User
+from ..models import DikeSegment, Hazard, InspectionPoint, InspectionRecord, RiskSource, Site, User
 from ..schemas import DikeSegmentCreate, DikeSegmentOut
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api/dike", tags=["dike"])
 
@@ -98,9 +99,10 @@ def update_segment(
         "phone", "inspection_point_id", "last_inspection_at", "next_inspection_at",
         "lon", "lat", "notes",
     }
-    for key, value in payload.items():
-        if key in allowed:
-            setattr(segment, key, value)
+    try:
+        apply_patch(segment, payload, allowed)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.commit()
     db.refresh(segment)
     return DikeSegmentOut.model_validate(segment)
@@ -141,11 +143,40 @@ def summary(
         )
     ).all()
     now = platform_now()
-    overdue = [
-        segment
-        for segment in segments
-        if segment.next_inspection_at and segment.next_inspection_at < now
-    ]
+    records = (
+        db.scalars(
+            select(InspectionRecord).where(
+                InspectionRecord.point_id.in_(point_ids),
+                InspectionRecord.recorded_at >= now - timedelta(days=30),
+            )
+        ).all()
+        if point_ids
+        else []
+    )
+    latest_by_point: dict[int, object] = {}
+    for record in records:
+        current = latest_by_point.get(record.point_id)
+        if current is None or record.recorded_at > current:
+            latest_by_point[record.point_id] = record.recorded_at
+
+    def last_inspection(segment: DikeSegment):
+        candidates = [
+            value
+            for value in (
+                segment.last_inspection_at,
+                latest_by_point.get(segment.inspection_point_id),
+            )
+            if value is not None
+        ]
+        return max(candidates) if candidates else None
+
+    def is_overdue(segment: DikeSegment) -> bool:
+        if segment.next_inspection_at is not None:
+            return segment.next_inspection_at < now
+        last = last_inspection(segment)
+        return last is None or last < now - timedelta(days=7)
+
+    overdue = [segment for segment in segments if is_overdue(segment)]
     missing_owner = [segment for segment in segments if not segment.responsible or not segment.phone]
     by_risk = {level: 0 for level in ("low", "medium", "high", "major")}
     by_status = {status: 0 for status in ("normal", "watch", "abnormal")}
@@ -158,7 +189,7 @@ def summary(
     recently_inspected = [
         segment
         for segment in segments
-        if segment.last_inspection_at and segment.last_inspection_at >= recent_cutoff
+        if last_inspection(segment) and last_inspection(segment) >= recent_cutoff
     ]
     gaps = []
     if not segments:

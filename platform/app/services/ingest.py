@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from ..config import platform_now, to_platform_naive
+from ..config import platform_now, settings, to_platform_naive
 from ..models import Alarm, Measurement, Station
 from . import observability
 from .alarm_engine import evaluate_readings
@@ -125,17 +125,41 @@ def ingest_many(
             count,
         )
     db.add_all(rows)
-    station.last_seen_at = max(station.last_seen_at or max_ts, max_ts)
-    station.status = "online"
+    now = platform_now()
+    latest_ts = max_ts
+    if latest_ts <= now + timedelta(minutes=5):
+        station.last_seen_at = max(station.last_seen_at or latest_ts, latest_ts)
+        interval = max(60, station.expected_interval_minutes or 60)
+        if (now - latest_ts).total_seconds() <= interval * 120:
+            station.status = "online"
     db.flush()
 
-    # 可疑/剔除数据入库留痕，但不参与预警判断
+    # 可疑/剔除数据入库留痕，但不参与预警判断；补传历史数据不改变当前报警状态
+    max_age = timedelta(hours=max(1, settings.alarm_eval_max_age_hours))
+    fresh = [
+        row
+        for row in rows
+        if row.quality == "ok"
+        and timedelta(0) <= now - row.ts <= max_age
+    ]
     alarms = evaluate_readings(
         db,
         station,
-        [(row.metric, row.value, row.ts) for row in rows if row.quality == "ok"],
+        [(row.metric, row.value, row.ts) for row in fresh],
     )
     return len(rows), duplicates, alarms
+
+
+def mark_stale_stations(db: Session, now: datetime | None = None) -> int:
+    """把超过两个采样周期未上报的测站标为离线。"""
+    now = now or platform_now()
+    changed = 0
+    for station in db.scalars(select(Station).where(Station.status == "online")).all():
+        interval = max(60, station.expected_interval_minutes or 60)
+        if station.last_seen_at is None or (now - station.last_seen_at).total_seconds() > interval * 120:
+            station.status = "offline"
+            changed += 1
+    return changed
 
 
 def ingest_one(

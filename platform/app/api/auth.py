@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,8 @@ from ..models import AuditLog, User
 from ..schemas import LoginRequest, PasswordChange, TokenResponse, UserOut
 from ..security import (
     create_access_token,
+    create_twin_token,
+    ensure_site_access,
     get_current_user,
     hash_password,
     require_roles,
@@ -39,7 +41,12 @@ def _audit(db: Session, username: str, action: str, path: str, code: int, reques
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
     user = db.scalars(select(User).where(User.username == payload.username)).first()
     now = platform_now()
     if user is None or not user.active:
@@ -74,7 +81,34 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         user.failed_attempts = 0
         user.locked_until = None
         db.commit()
-    return TokenResponse(access_token=create_access_token(user), user=UserOut.model_validate(user))
+    token = create_access_token(user)
+    # 浏览器 <img>/证书链接无法带 Bearer，附件路由读取此 HttpOnly Cookie
+    response.set_cookie(
+        "ros_upload",
+        token,
+        max_age=settings.jwt_expire_minutes * 60,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/uploads",
+    )
+    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.post("/logout")
+def logout(response: Response) -> dict:
+    response.delete_cookie("ros_upload", path="/uploads")
+    return {"ok": True}
+
+
+@router.get("/twin-token")
+def twin_token(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    ensure_site_access(user, site_id)
+    return {"token": create_twin_token(user, site_id), "expires_in": 300}
 
 
 @router.post("/change-password")

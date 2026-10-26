@@ -13,7 +13,7 @@ from datetime import date, datetime
 from io import BytesIO
 from typing import Iterable
 
-from jinja2 import Template
+from jinja2 import Environment
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
@@ -22,7 +22,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from PIL import Image, ImageDraw
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
@@ -222,15 +222,19 @@ def safety_report(db: Session, site: Site, start: datetime, end: datetime) -> By
 
     row = 5
     for station in stations:
+        if station.metric == "video":
+            continue
         values = [
             m.value
             for m in db.scalars(
-                select(Measurement).where(
+                select(Measurement)
+                .where(
                     Measurement.station_id == station.id,
                     Measurement.ts >= start,
                     Measurement.ts <= end,
                     Measurement.quality == "ok",
                 )
+                .order_by(Measurement.ts)
             ).all()
         ]
         ws.cell(row=row, column=1, value=station.name)
@@ -250,7 +254,7 @@ def safety_report(db: Session, site: Site, start: datetime, end: datetime) -> By
     return buffer
 
 
-INTEGRITY_TEMPLATE = Template(
+INTEGRITY_TEMPLATE = Environment(autoescape=True).from_string(
     """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>{{ site.name }} 监测资料整编报告（{{ year }}年{{ month }}月）</title>
@@ -370,7 +374,11 @@ INTEGRITY_TEMPLATE = Template(
 <p class="note">本期可疑值 {{ quality_suspect }} 条、剔除值 {{ quality_bad }} 条；统计与过程线仅使用质量标记为 ok 的数据。</p>
 
 <h2>八、结论与建议</h2>
+{% if not has_measurements %}
+<p>本期无有效观测数据，无法判断监测数据是否平稳；请核查测站通信、供电与数据接入后再行整编。</p>
+{% else %}
 <p>本期监测数据总体{{ '平稳' if alarm_count == 0 else '存在异常，建议结合现场巡检复核' }}。{{ '未发现超出预警阈值的观测值。' if alarm_count == 0 else '已触发预警 ' ~ alarm_count ~ ' 条，请按预案处置并跟踪复核。' }}</p>
+{% endif %}
 <p>本期平均数据完整率 {{ (quality_average * 100) | round(1) }}%；未闭环隐患 {{ hazard_count }} 项，重大危险源 {{ risk_major }} 项。建议对完整率偏低测站核查通信与供电，对未闭环隐患和重大危险源落实管控责任人及复核时限。</p>
 <p class="note">本报告由平台自动生成，数据来源于接入测站。整编分析结论需人工复核，不作为调度决策唯一依据。</p>
 
@@ -463,7 +471,11 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
         select(Alarm).where(Alarm.site_id == site.id, Alarm.triggered_at >= start, Alarm.triggered_at <= end)
     ).all()
     tasks = db.scalars(
-        select(InspectionTask).where(InspectionTask.site_id == site.id, InspectionTask.created_at >= start)
+        select(InspectionTask).where(
+            InspectionTask.site_id == site.id,
+            InspectionTask.created_at >= start,
+            InspectionTask.created_at <= end,
+        )
     ).all()
     hazards = db.scalars(
         select(Hazard).where(Hazard.site_id == site.id)
@@ -486,6 +498,22 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
         .order_by(Measurement.ts.desc())
         .limit(200)
     ).all()
+    quality_suspect = db.scalar(
+        select(func.count()).select_from(Measurement).where(
+            Measurement.site_id == site.id,
+            Measurement.ts >= start,
+            Measurement.ts <= end,
+            Measurement.quality == "suspect",
+        )
+    ) or 0
+    quality_bad = db.scalar(
+        select(func.count()).select_from(Measurement).where(
+            Measurement.site_id == site.id,
+            Measurement.ts >= start,
+            Measurement.ts <= end,
+            Measurement.quality == "bad",
+        )
+    ) or 0
     quality_issue_rows = [
         {
             "ts": item.ts.strftime("%Y-%m-%d %H:%M"),
@@ -510,6 +538,7 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
         "start": start,
         "end": end,
         "measurement_count": measurement_count,
+        "has_measurements": measurement_count > 0,
         "alarm_count": len(alarms),
         "hazard_count": sum(1 for hazard in hazards if hazard.status != "closed"),
         "station_stats": station_stats,
@@ -523,8 +552,8 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
         "risks": risks,
         "dikes": dikes,
         "quality_issue_rows": quality_issue_rows,
-        "quality_suspect": sum(1 for item in quality_issues if item.quality == "suspect"),
-        "quality_bad": sum(1 for item in quality_issues if item.quality == "bad"),
+        "quality_suspect": quality_suspect,
+        "quality_bad": quality_bad,
         "risk_level_labels": risk_level_labels,
         "status_labels": status_labels,
         "risk_major": sum(1 for risk in risks if risk.risk_level == "major" and risk.status != "closed"),
@@ -692,7 +721,9 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
     )
 
     document.add_heading("八、结论与建议", level=1)
-    if ctx["alarm_count"] == 0:
+    if not ctx["has_measurements"]:
+        document.add_paragraph("本期无有效观测数据，无法判断监测数据是否平稳；请核查测站通信、供电与数据接入后再行整编。")
+    elif ctx["alarm_count"] == 0:
         document.add_paragraph("本期监测数据总体平稳，未发现超出预警阈值的观测值。")
     else:
         document.add_paragraph(

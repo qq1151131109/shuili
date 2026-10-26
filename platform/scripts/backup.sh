@@ -27,7 +27,8 @@ case "$DB_URL" in
       exit 1
     fi
     pg_dump "$DB_URL" > "$WORK/platform.sql"
-    printf 'type=postgresql\nurl=%s\n' "$DB_URL" > "$WORK/database.txt"
+    # 不把含密码的 DATABASE_URL 写进备份包；恢复时从环境变量读取
+    printf 'type=postgresql\n' > "$WORK/database.txt"
     ;;
   *)
     echo "不支持的 DATABASE_URL：$DB_URL" >&2

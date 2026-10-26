@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -15,6 +17,7 @@ from ..security import decode_token
 
 WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 SKIP_PATHS = {"/api/auth/login"}
+logger = logging.getLogger(__name__)
 
 
 def _subject(request: Request) -> str:
@@ -52,8 +55,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
                     )
                     db.commit()
             except Exception:
-                # 审计失败不影响主流程，由日志系统兜底
-                pass
+                logger.exception("审计写入失败")
         return response
 
 

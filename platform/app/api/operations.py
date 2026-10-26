@@ -47,6 +47,7 @@ from ..schemas import (
     SparePartOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.patch import apply_patch
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/ops", tags=["operations"])
@@ -121,9 +122,10 @@ def update_asset(
         "name", "category", "model", "manufacturer", "install_date", "location", "status",
         "last_check_at", "next_check_at", "responsible", "phone", "stream_url", "notes",
     }
-    for key, value in payload.items():
-        if key in allowed:
-            setattr(asset, key, value)
+    try:
+        apply_patch(asset, payload, allowed)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.commit()
     db.refresh(asset)
     return AssetOut.model_validate(asset)
@@ -225,6 +227,8 @@ def complete_order(
     ensure_site_access(user, order.site_id)
     order.status = "done"
     order.completed_at = platform_now()
+    if order.responded_at is None:
+        order.responded_at = order.completed_at
     order.score = payload.score
     order.cost = payload.cost
     order.acceptance_note = payload.acceptance_note
@@ -380,12 +384,14 @@ def update_contract(
     if contract is None:
         raise HTTPException(status_code=404, detail="运维合同不存在")
     ensure_site_access(user, contract.site_id)
-    for key in ("provider", "scope", "contact", "phone", "start_date", "end_date", "response_hours", "note"):
-        if key in payload:
-            value = payload[key]
-            if key in {"start_date", "end_date"} and isinstance(value, str):
-                value = date.fromisoformat(value) if value else None
-            setattr(contract, key, value)
+    try:
+        apply_patch(
+            contract,
+            payload,
+            {"provider", "scope", "contact", "phone", "start_date", "end_date", "response_hours", "note"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     contract.status = _contract_status(contract.end_date)
     db.commit()
     db.refresh(contract)
@@ -439,9 +445,14 @@ def update_platform_check(
     ensure_site_access(user, plan.site_id)
     if payload.get("frequency") and payload["frequency"] not in {"daily", "weekly", "monthly"}:
         raise HTTPException(status_code=422, detail="巡检频率不合法")
-    for key in ("name", "frequency", "checklist", "assignee", "next_run_at", "status", "note"):
-        if key in payload:
-            setattr(plan, key, payload[key])
+    try:
+        apply_patch(
+            plan,
+            payload,
+            {"name", "frequency", "checklist", "assignee", "next_run_at", "status", "note"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     db.commit()
     db.refresh(plan)
     return PlatformCheckPlanOut.model_validate(plan)

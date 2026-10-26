@@ -142,6 +142,65 @@ def _str_to_bcd(value: str, length: int) -> bytes:
     return bytes(out)
 
 
+def _bcd_byte(value: int) -> int:
+    if not 0 <= value <= 99:
+        raise Sl651Error(f"BCD 数值超出单字节范围: {value}")
+    return ((value // 10) << 4) | (value % 10)
+
+
+def _bcd_int(data: bytes) -> int:
+    """按 BCD 规则读取定长数值；任一 nibble 非十进制数字即报错。"""
+    digits: list[str] = []
+    for index, byte in enumerate(data):
+        high, low = (byte >> 4) & 0x0F, byte & 0x0F
+        if index == 0 and high == 0x0F:
+            # 奇数位前补 F 的写法，只保留低 nibble
+            if low > 9:
+                raise Sl651Error("BCD 高半字节非法")
+            digits.append(str(low))
+            continue
+        if high > 9 or low > 9:
+            raise Sl651Error("要素值不是合法 BCD")
+        digits.append(f"{high}{low}")
+    return int("".join(digits) or "0")
+
+
+def _decode_bcd_value(data: bytes, decimals: int) -> float | None:
+    if not data:
+        return None
+    if all(byte == 0xFF for byte in data):
+        return None  # 标准中全 F 表示该时刻无数据
+    negative = False
+    if data[0] == 0xFF:
+        negative = True
+        data = data[1:]
+        if not data:
+            return None
+    value = _bcd_int(data) / (10**decimals) if decimals else float(_bcd_int(data))
+    return -value if negative else value
+
+
+def _encode_bcd_value(value: float, byte_count: int, decimals: int) -> bytes:
+    if byte_count <= 0:
+        raise Sl651Error("要素字节数必须大于 0")
+    negative = value < 0
+    raw = int(round(abs(value) * (10**decimals)))
+    digits = str(raw)
+    if negative:
+        # 最高字节 FF 表示负号，剩余字节存绝对值
+        if byte_count < 2:
+            raise Sl651Error("负值至少需要 2 字节")
+        body_bytes = byte_count - 1
+        width = body_bytes * 2
+        if len(digits) > width:
+            raise Sl651Error(f"要素绝对值 {abs(value)} 超出 {body_bytes} 字节 BCD 范围")
+        return b"\xff" + _str_to_bcd(digits.rjust(width, "0"), body_bytes)
+    width = byte_count * 2
+    if len(digits) > width:
+        raise Sl651Error(f"要素 {value} 超出 {byte_count} 字节 BCD 范围")
+    return _str_to_bcd(digits.rjust(width, "0"), byte_count)
+
+
 def parse_def_byte(byte: int) -> tuple[int, int]:
     """返回 (数据字节数, 小数位数)。高 5 位字节数，低 3 位小数位。"""
     return (byte >> 3) & 0x1F, byte & 0x07
@@ -223,10 +282,12 @@ def parse_frame(data: bytes | str) -> Sl651Frame:
         nbytes, decimals = parse_def_byte(payload[idx + 1])
         if nbytes == 0 or idx + 2 + nbytes > len(payload) - 2:
             break
-        raw_value = int.from_bytes(payload[idx + 2 : idx + 2 + nbytes], "big", signed=False)
-        value = raw_value / (10**decimals) if decimals else float(raw_value)
         metric = ELEMENT_METRICS.get(element_id)
-        if metric:
+        try:
+            value = _decode_bcd_value(payload[idx + 2 : idx + 2 + nbytes], decimals)
+        except Sl651Error:
+            value = None
+        if metric and value is not None:
             elements.append(
                 Sl651Element(
                     element_id=element_id,
@@ -252,7 +313,16 @@ def parse_frame(data: bytes | str) -> Sl651Frame:
 def _decode_time(data: bytes) -> datetime | None:
     if len(data) < 5:
         return None
-    year, month, day, hour, minute = data[:5]
+    values: list[int] = []
+    try:
+        for byte in data[:5]:
+            high, low = (byte >> 4) & 0x0F, byte & 0x0F
+            if high > 9 or low > 9:
+                return None
+            values.append(high * 10 + low)
+    except (TypeError, ValueError):
+        return None
+    year, month, day, hour, minute = values
     try:
         return datetime(2000 + year, month, day, hour, minute)
     except ValueError:
@@ -287,12 +357,12 @@ def encode_frame(
     body.extend(
         bytes(
             [
-                max(0, obs_time.year - 2000),
-                obs_time.month,
-                obs_time.day,
-                obs_time.hour,
-                obs_time.minute,
-                obs_time.second,
+                _bcd_byte(max(0, obs_time.year - 2000)),
+                _bcd_byte(obs_time.month),
+                _bcd_byte(obs_time.day),
+                _bcd_byte(obs_time.hour),
+                _bcd_byte(obs_time.minute),
+                _bcd_byte(obs_time.second),
             ]
         )
     )
@@ -303,22 +373,18 @@ def encode_frame(
     body.extend(
         bytes(
             [
-                max(0, obs_time.year - 2000),
-                obs_time.month,
-                obs_time.day,
-                obs_time.hour,
-                obs_time.minute,
+                _bcd_byte(max(0, obs_time.year - 2000)),
+                _bcd_byte(obs_time.month),
+                _bcd_byte(obs_time.day),
+                _bcd_byte(obs_time.hour),
+                _bcd_byte(obs_time.minute),
             ]
         )
     )
     for element_id, value, nbytes, decimals in elements or []:
-        raw = int(round(value * (10**decimals)))
-        max_value = (1 << (8 * nbytes)) - 1
-        if raw < 0 or raw > max_value:
-            raise Sl651Error(f"要素 0x{element_id:02X} 数值 {value} 超出 {nbytes} 字节范围")
         body.append(element_id)
         body.append(((nbytes & 0x1F) << 3) | (decimals & 0x07))
-        body.extend(raw.to_bytes(nbytes, "big"))
+        body.extend(_encode_bcd_value(value, nbytes, decimals))
 
     payload = header + bytes(body)
     crc = crc16(payload)

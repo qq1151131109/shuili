@@ -19,7 +19,7 @@ from .config import settings
 from .db import get_db
 from .models import User
 
-PBKDF2_ITERATIONS = 120_000
+PBKDF2_ITERATIONS = 600_000
 WEAK_PASSWORDS = {"12345678", "123456789", "password", "admin123", "qwerty123", "11111111"}
 bearer = HTTPBearer(auto_error=False)
 
@@ -72,6 +72,22 @@ def create_access_token(user: User) -> str:
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
+def create_twin_token(user: User, site_id: int) -> str:
+    """数字孪生 iframe 专用的短时令牌，只能访问 /api/twin/*。"""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user.id),
+        "username": user.username,
+        "role": user.role,
+        "scope": "twin",
+        "site_id": site_id,
+        "pwd": int(user.password_changed_at.timestamp() * 1_000_000) if user.password_changed_at else 0,
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
 def decode_token(token: str) -> dict:
     try:
         return jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
@@ -81,20 +97,28 @@ def decode_token(token: str) -> dict:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证") from exc
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-    db: Session = Depends(get_db),
-) -> User:
-    if credentials is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="未登录")
-    payload = decode_token(credentials.credentials)
-    user = db.get(User, int(payload["sub"]))
+def user_from_token(token: str, db: Session) -> User:
+    payload = decode_token(token)
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证") from exc
+    user = db.get(User, user_id)
     if user is None or not user.active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在或已停用")
     current_pwd = int(user.password_changed_at.timestamp() * 1_000_000) if user.password_changed_at else 0
     if int(payload.get("pwd", 0)) != current_pwd:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="密码已变更，请重新登录")
     return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="未登录")
+    return user_from_token(credentials.credentials, db)
 
 
 def require_roles(*roles: str) -> Callable:
@@ -112,8 +136,15 @@ def require_ingest_key(x_api_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的设备密钥")
 
 
+def visible_site_ids(user: User) -> list[int] | None:
+    """返回可见水库；None 表示管理员全量，空列表表示无任何水库权限。"""
+    if user.role == "admin":
+        return None
+    return [int(site_id) for site_id in (user.site_ids or [])]
+
+
 def ensure_site_access(user: User, site_id: int) -> None:
     if user.role == "admin":
         return
-    if user.site_ids and site_id not in user.site_ids:
+    if not user.site_ids or site_id not in user.site_ids:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权访问该水库")

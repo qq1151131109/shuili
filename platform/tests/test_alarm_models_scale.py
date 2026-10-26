@@ -229,7 +229,14 @@ def test_higher_level_alarm_suppresses_lower(client, admin_headers, ingest_heade
     assert [item["level"] for item in alarms] == [1], alarms
 
 
-def test_unacked_alarm_escalates(client, admin_headers, ingest_headers, lab_site):
+def test_unacked_alarm_escalates(client, admin_headers, ingest_headers, lab_site, monkeypatch):
+    class SentLog:
+        status = "sent"
+
+    monkeypatch.setattr(
+        "app.services.alarm_engine.notify_channels",
+        lambda *args, **kwargs: [SentLog()],
+    )
     station = _station(client, admin_headers, lab_site["id"], "LAB-ESC", "water_level")
     _rule(
         client,

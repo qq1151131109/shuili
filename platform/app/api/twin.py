@@ -5,14 +5,14 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
 from ..db import get_db
 from ..models import Alarm, Measurement, Site, Station, User
-from ..security import ensure_site_access, get_current_user
+from ..security import decode_token, ensure_site_access, get_current_user
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -31,6 +31,7 @@ DECIMALS = {
 @router.get("/snapshot")
 def snapshot(
     site_id: int,
+    request: Request,
     points: int = Query(default=60, ge=2, le=500),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -39,6 +40,11 @@ def snapshot(
     if site is None:
         raise HTTPException(status_code=404, detail="水库不存在")
     ensure_site_access(user, site_id)
+    authorization = request.headers.get("Authorization", "")
+    if authorization.lower().startswith("bearer "):
+        claims = decode_token(authorization[7:].strip())
+        if claims.get("scope") == "twin" and int(claims.get("site_id", 0)) != site_id:
+            raise HTTPException(status_code=403, detail="孪生令牌与水库不匹配")
 
     stations = db.scalars(select(Station).where(Station.site_id == site_id).order_by(Station.id)).all()
     alarms = db.scalars(
@@ -60,7 +66,7 @@ def snapshot(
             .where(
                 Measurement.station_id == station.id,
                 Measurement.metric == station.metric,
-                Measurement.quality != "bad",
+                Measurement.quality == "ok",
             )
             .order_by(Measurement.ts.desc())
             .limit(points)

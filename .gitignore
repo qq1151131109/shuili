@@ -64,6 +64,8 @@ node_modules/
 # 本地平台数据库与运行产物
 platform/*.db
 platform/*.db-journal
+platform/*.db-shm
+platform/*.db-wal
 platform/uploads/
 platform/backups/
 platform/dist/

@@ -137,6 +137,9 @@ def _seed(db: Session) -> None:
     )
     db.add(site)
     db.flush()
+    for user in users:
+        if user.role != "admin":
+            user.site_ids = [site.id]
 
     station_defs = [
         ("QS-WL-UP", "3120010001", "上游水位站", "water_level", "water_level", "m", "雷达水位计", 180.0, 189.0, "±1cm"),

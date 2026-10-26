@@ -10,7 +10,7 @@ from ..config import platform_now, to_platform_naive
 from ..db import get_db
 from ..models import IngestBatch, Measurement, Station, User
 from ..schemas import BackfillIn, IngestBatchOut, MeasurementBatchIn, MeasurementIn, Sl651In
-from ..security import ensure_site_access, get_current_user, require_ingest_key
+from ..security import ensure_site_access, get_current_user, require_ingest_key, visible_site_ids
 from ..services import sl651
 from ..services.ingest import ingest_many, ingest_one, resolve_station, resolve_stations
 from ..services.metrics import unit_for
@@ -171,8 +171,10 @@ def list_batches(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(IngestBatch.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(IngestBatch.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(IngestBatch.site_id.in_(visible))
     return [IngestBatchOut.model_validate(batch) for batch in db.scalars(stmt).all()]
 
 

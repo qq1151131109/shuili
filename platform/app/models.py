@@ -674,3 +674,13 @@ class DischargeCurve(Base):
     calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ServiceLease(Base):
+    """后台任务租约：多实例部署时保证升级叫应/省报只有一个实例执行。"""
+
+    __tablename__ = "service_leases"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

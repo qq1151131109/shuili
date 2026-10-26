@@ -8,7 +8,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import Alarm, AlarmRule, NotificationLog, Site, Station, User
 from ..schemas import AlarmClose, AlarmOut, AlarmRuleCreate, AlarmRuleOut, SmsTest
-from ..security import ensure_site_access, get_current_user, require_roles
+from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services.alarm_engine import OPERATORS, RULE_TYPES, ack_alarm, alarm_stats, close_alarm
 from ..services.notifications import send_sms, sms_configured, sms_provider, sms_recipients
 
@@ -20,6 +20,8 @@ def _validate_rule(rule: AlarmRule) -> None:
         raise HTTPException(status_code=422, detail=f"规则类型必须为 {sorted(RULE_TYPES)}")
     if rule.operator not in OPERATORS or rule.rate_operator not in OPERATORS:
         raise HTTPException(status_code=422, detail="比较符不合法")
+    if rule.operator in {"outside", "inside"} and rule.threshold_b is None:
+        raise HTTPException(status_code=422, detail="区间规则必须填写阈值上限")
     if rule.level not in (1, 2, 3, 4):
         raise HTTPException(status_code=422, detail="预警级别必须为 1-4")
     if not 1 <= rule.window_minutes <= 10080:
@@ -48,8 +50,10 @@ def list_rules(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(AlarmRule.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(AlarmRule.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(AlarmRule.site_id.in_(visible))
     return [AlarmRuleOut.model_validate(r) for r in db.scalars(stmt).all()]
 
 
@@ -123,8 +127,10 @@ def list_alarms(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(Alarm.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(Alarm.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(Alarm.site_id.in_(visible))
     if status:
         stmt = stmt.where(Alarm.status == status)
     if level:
@@ -140,7 +146,8 @@ def stats(
 ) -> dict:
     if site_id is not None:
         ensure_site_access(user, site_id)
-    return alarm_stats(db, site_id)
+        return alarm_stats(db, site_id)
+    return alarm_stats(db, site_ids=visible_site_ids(user))
 
 
 @router.post("/alarms/{alarm_id}/ack", response_model=AlarmOut)
@@ -187,8 +194,10 @@ def list_notifications(
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(NotificationLog.site_id == site_id)
-    elif user.role != "admin" and user.site_ids:
-        stmt = stmt.where(NotificationLog.site_id.in_(user.site_ids))
+    else:
+        visible = visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(NotificationLog.site_id.in_(visible))
     rows = db.scalars(stmt).all()
     return [
         {

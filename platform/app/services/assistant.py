@@ -33,7 +33,11 @@ def _latest(db: Session, site_id: int, metric: str):
     return db.execute(
         select(Measurement, Station)
         .join(Station, Station.id == Measurement.station_id)
-        .where(Measurement.site_id == site_id, Measurement.metric == metric)
+        .where(
+            Measurement.site_id == site_id,
+            Measurement.metric == metric,
+            Measurement.quality == "ok",
+        )
         .order_by(Measurement.ts.desc())
         .limit(1)
     ).first()
