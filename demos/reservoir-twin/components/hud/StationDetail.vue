@@ -1,13 +1,13 @@
 <template>
     <aside class="rt-detail rt-panel" :data-tone="station.tone" data-testid="station-detail" aria-labelledby="rt-detail-title" @keydown.esc.stop="$emit('close')">
         <div class="rt-detail-head">
-            <div><span class="rt-eyebrow">测点详情 / 模拟数据</span><h2 id="rt-detail-title">{{ station.name }}</h2><p>{{ station.code }}</p></div>
+            <div><span class="rt-eyebrow">{{ mode === 'platform' ? '测点详情 / 平台实时' : '测点详情 / 模拟数据' }}</span><h2 id="rt-detail-title">{{ station.name }}</h2><p>{{ station.code }}</p></div>
             <button type="button" class="rt-btn rt-close" data-testid="close-detail" aria-label="关闭测点详情" @click="$emit('close')">×</button>
         </div>
         <div class="rt-detail-value"><b data-testid="detail-value">{{ station.text }}</b><span>{{ station.unit }}</span></div>
         <p class="rt-detail-tone">{{ toneLabel }}</p>
         <div class="rt-detail-chart" data-testid="detail-history" :data-samples="history.length">
-            <div class="rt-chart-head"><span>本次演示过程线</span><small>{{ history.length }} / 120 个状态点</small></div>
+            <div class="rt-chart-head"><span>{{ mode === 'platform' ? '平台近期过程线' : '本次演示过程线' }}</span><small>{{ history.length }} 个样本</small></div>
             <svg viewBox="0 0 260 72" preserveAspectRatio="none" class="rt-spark" role="img" :aria-label="`${station.name}过程线，${history.length}个演示状态点，最小${minText}，最大${maxText}${station.unit}`">
                 <path d="M0 20H260 M0 52H260" stroke="currentColor" stroke-opacity="0.12" stroke-dasharray="3 5" />
                 <path :d="areaPath" :fill="toneColor" fill-opacity="0.08" />
@@ -18,12 +18,14 @@
         </div>
         <dl class="rt-detail-meta">
             <div v-if="station.location"><dt>示意位置</dt><dd data-testid="detail-location">{{ station.location }}</dd></div>
-            <div><dt>情景阈值</dt><dd>{{ limitText }}</dd></div>
+            <div><dt>{{ mode === 'platform' ? '预警阈值' : '情景阈值' }}</dt><dd>{{ mode === 'platform' ? '见平台预警规则' : limitText }}</dd></div>
             <div><dt>读数更新于</dt><dd data-testid="detail-updated-at">{{ updatedAt }}</dd></div>
-            <div><dt>数据来源</dt><dd>本地演示计算</dd></div>
+            <div><dt>数据来源</dt><dd>{{ station.source || (mode === 'platform' ? '平台 API' : '本地演示计算') }}</dd></div>
         </dl>
         <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
-        <p class="rt-detail-note">测点位置、水尺与读数均为示意，不代表真实采集。过程线仅记录本次演示；切换演示阶段继续保留，恢复起点或手动重设水位后重新开始，不用于调度决策。</p>
+        <p class="rt-detail-note">{{ mode === 'platform'
+            ? '读数来自平台 API；三维位置与场景为示意，未接入点位标注“示意”。过程线为平台最近样本，不用于调度决策。'
+            : '测点位置、水尺与读数均为示意，不代表真实采集。过程线仅记录本次演示；切换演示阶段继续保留，恢复起点或手动重设水位后重新开始，不用于调度决策。' }}</p>
         <button type="button" class="rt-btn rt-detail-scene" data-testid="detail-view-scene" @click="$emit('view-scene')">回到场景查看测点</button>
     </aside>
 </template>
@@ -35,10 +37,18 @@ const props = defineProps({
     history: { type: Array, default: () => [] },
     limits: { type: Object, default: () => ({}) },
     updatedAt: { type: String, default: '' },
+    mode: { type: String, default: 'demo' },
 })
 defineEmits(['close', 'view-scene'])
 const toneColor = computed(() => props.station.tone === 'danger' ? '#e9a49a' : props.station.tone === 'warn' ? '#ddbc86' : '#83bfae')
-const toneLabel = computed(() => props.station.tone === 'danger' ? '情景告警 · 超出演示高阈值' : props.station.tone === 'warn' ? '情景告警 · 超出演示关注值' : '演示读数 · 阈值内')
+const toneLabel = computed(() => {
+    if (props.mode === 'platform') {
+        return props.station.tone === 'danger' ? '平台预警 · 严重/特别严重'
+            : props.station.tone === 'warn' ? '平台预警 · 一般/较重' : '平台读数 · 正常'
+    }
+    return props.station.tone === 'danger' ? '情景告警 · 超出演示高阈值'
+        : props.station.tone === 'warn' ? '情景告警 · 超出演示关注值' : '演示读数 · 阈值内'
+})
 const values = computed(() => props.history.length ? props.history : [props.station.value])
 const points = computed(() => {
     const min = Math.min(...values.value)

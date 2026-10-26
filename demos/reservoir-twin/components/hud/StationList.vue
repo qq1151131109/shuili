@@ -1,8 +1,8 @@
 <template>
     <aside class="rt-stations rt-panel" data-testid="station-list" aria-labelledby="rt-stations-title">
         <div class="rt-panel-head">
-            <div><h2 id="rt-stations-title">水情监测</h2><p>{{ stations.length }} 个演示测点</p></div>
-            <span class="rt-small-badge">{{ playing ? '演算中' : '已暂停' }}</span>
+            <div><h2 id="rt-stations-title">水情监测</h2><p>{{ stations.length }} 个{{ mode === 'platform' ? '监测点' : '演示测点' }}</p></div>
+            <span class="rt-small-badge">{{ mode === 'platform' ? '平台实时' : (playing ? '演算中' : '已暂停') }}</span>
         </div>
         <div class="rt-station-groups" role="group" aria-label="测点分组">
             <button id="rt-stations-key" type="button" :aria-pressed="group === 'key'" aria-controls="rt-station-items" @click="group = 'key'">关键 {{ keyStations.length }} 项</button>
@@ -18,7 +18,7 @@
                 :data-tone="station.tone"
                 :data-testid="`station-${station.id}`"
                 :aria-pressed="selectedId === station.id"
-                :aria-label="`${station.name} ${station.text} ${station.unit}，${station.source || '数据来源未提供'}，${station.tone === 'normal' ? '情景正常' : '情景告警'}，查看详情`"
+                :aria-label="`${station.name} ${station.text} ${station.unit}，${station.source || '数据来源未提供'}，${station.tone === 'normal' ? (mode === 'platform' ? '平台正常' : '情景正常') : (mode === 'platform' ? '平台预警' : '情景告警')}，查看详情`"
                 @click="$emit('select', station.id)"
             >
                 <span class="rt-station-meta"><b>{{ station.name }}</b><small :title="station.source">{{ station.source || '数据来源未提供' }}</small></span>
@@ -26,7 +26,7 @@
                 <span class="rt-station-dot" aria-hidden="true" />
             </button>
         </div>
-        <p class="rt-panel-foot">{{ playing ? '演示计算 · 每秒推进 5 分钟' : '模拟快照 · 播放后更新' }}<span v-if="group === 'more'"> · 雨量 / 更多位移 / 出库</span></p>
+        <p class="rt-panel-foot">{{ mode === 'platform' ? `平台 API · ${updatedAt || '等待数据'}` : (playing ? '演示计算 · 每秒推进 5 分钟' : '模拟快照 · 播放后更新') }}<span v-if="group === 'more'"> · 雨量 / 更多位移 / 出库</span></p>
     </aside>
 </template>
 
@@ -36,6 +36,8 @@ const props = defineProps({
     stations: { type: Array, default: () => [] },
     selectedId: { type: String, default: '' },
     playing: { type: Boolean, default: false },
+    mode: { type: String, default: 'demo' },
+    updatedAt: { type: String, default: '' },
 })
 defineEmits(['select'])
 // 仅对列表视图分组，保持 stations 中实体顺序和每一条原始读数不变。

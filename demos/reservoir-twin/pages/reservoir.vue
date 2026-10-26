@@ -1,5 +1,10 @@
 <template>
     <main class="rt-root" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset">
+        <div v-if="platformMode" class="rt-platform-badge" data-testid="platform-badge">
+            <b>平台实时</b>
+            <span>{{ platformSite?.name || '青山水库' }} · {{ platformUpdatedAt || '等待数据' }}</span>
+            <em v-if="platformError" class="rt-platform-error">{{ platformError }}</em>
+        </div>
         <div ref="sceneElement" class="rt-canvas" data-testid="reservoir-scene" :data-quality="quality" :data-dpr="canvasState.dpr" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点" tabindex="-1">
             <TresCanvas v-bind="canvasState">
                 <TresPerspectiveCamera :position="[350, 245, 445]" :fov="46" :near="0.5" :far="4000" />
@@ -48,8 +53,8 @@
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
         />
-        <AlarmBanner :level="liveLevel" :limit="RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" />
-        <StationList :stations="stations" :selected-id="selectedId" :playing="playing" @select="selectStation" />
+        <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? RESERVOIR.floodLimit) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" />
+        <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
         <StationDetail
             v-if="selectedStation"
@@ -57,12 +62,14 @@
             :history="history[selectedStation.id] || []"
             :limits="STATION_LIMITS[selectedStation.id]"
             :updated-at="updatedAt"
+            :mode="platformMode ? 'platform' : 'demo'"
             @view-scene="showScene"
             @close="clearSelection"
         />
         <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" />
         </div>
         <ScenarioPanel
+            v-if="!platformMode"
             :scenario="scenario"
             :readouts="readouts"
             :dirty="dirty"
@@ -85,7 +92,7 @@
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
-        <footer class="rt-footnote">程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策</footer>
+        <footer class="rt-footnote">{{ platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
         <div class="rt-hint">拖动旋转 / 滚轮缩放 / 选择测点定位</div>
     </main>
 </template>
@@ -111,6 +118,7 @@ import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
+import { configurePlatform, isPlatformReady, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinSnapshot, mergeSnapshot } from '../common/platformAdapter'
 
 const initialTarget = [-48, 22, -145]
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
@@ -164,12 +172,25 @@ const resetNonce = ref(0)
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 const clock = ref(timeFormatter.format(new Date()))
 const updatedAt = ref(clock.value)
+const platformMode = ref(false)
+const platformSite = ref(null)
+const platformUpdatedAt = ref('')
+const platformError = ref('')
+const platformTone = ref('normal')
+let platformTimer = null
 const statusMap = {
     normal: { label: '情景平稳', tone: 'normal' },
     warn: { label: '情景告警 · 超汛限', tone: 'warn' },
     danger: { label: '情景告警 · 高水位', tone: 'danger' },
 }
-const status = computed(() => statusMap[levelStatus(liveLevel.value)])
+const platformStatusMap = {
+    normal: { label: '平台监测 · 正常', tone: 'normal' },
+    warn: { label: '平台预警 · 关注', tone: 'warn' },
+    danger: { label: '平台预警 · 严重', tone: 'danger' },
+}
+const status = computed(() => platformMode.value
+    ? (platformStatusMap[platformTone.value] || platformStatusMap.normal)
+    : statusMap[levelStatus(liveLevel.value)])
 const dirty = computed(() =>
     liveLevel.value !== SCENARIO_DEFAULTS.levelTarget || scenario.gate !== SCENARIO_DEFAULTS.gate ||
     scenario.inflow !== SCENARIO_DEFAULTS.inflow || rain.value !== BASE_RAIN || elapsed.value > 0,
@@ -199,6 +220,7 @@ const gaugeReadout = computed(() => {
 
 let lastHistoryMinute = -1
 function refreshReadings(resetHistory = false) {
+    if (platformMode.value) return
     stations.value = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const sampleHistory = resetHistory || Math.floor(elapsed.value / 300) !== lastHistoryMinute || !playing.value
     if (sampleHistory) lastHistoryMinute = Math.floor(elapsed.value / 300)
@@ -213,6 +235,68 @@ function refreshReadings(resetHistory = false) {
     updatedAt.value = timeFormatter.format(new Date())
 }
 refreshReadings(true)
+
+function applyPlatformSnapshot(snapshot) {
+    platformSite.value = snapshot.site || null
+    platformUpdatedAt.value = snapshot.generated_at ? timeFormatter.format(new Date(snapshot.generated_at)) : ''
+    platformTone.value = levelToneFromSnapshot(snapshot)
+    const demo = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
+    const merged = mergeSnapshot(snapshot, demo)
+    stations.value = merged.stations
+    for (const [id, values] of Object.entries(merged.series)) {
+        if (values.length) history[id] = values.slice(-120)
+    }
+    const level = latestLevel(snapshot)
+    if (level !== null) {
+        liveLevel.value = level
+        hydro.value = { ...hydro.value, level, peakLevel: Math.max(hydro.value.peakLevel, level) }
+    }
+    const tail = latestTailwater(snapshot)
+    if (tail !== null) hydro.value = { ...hydro.value, tailwater: tail }
+    const rainValue = latestRain(snapshot)
+    if (rainValue !== null) rain.value = rainValue
+    updatedAt.value = platformUpdatedAt.value || timeFormatter.format(new Date())
+    notice.value = `平台实时数据 · ${platformSite.value?.name || ''}`
+    platformError.value = ''
+}
+
+async function refreshPlatform() {
+    if (!isPlatformReady()) return
+    try {
+        const snapshot = await loadTwinSnapshot(60)
+        applyPlatformSnapshot(snapshot)
+    } catch (err) {
+        platformError.value = err.message || '平台取数失败'
+        notice.value = `平台取数失败：${platformError.value}`
+    }
+}
+
+function startPlatformAuth(payload) {
+    if (!configurePlatform(payload)) return
+    platformMode.value = true
+    playing.value = false
+    cruise.value = false
+    clearSelection()
+    refreshPlatform()
+    if (platformTimer) clearInterval(platformTimer)
+    platformTimer = setInterval(refreshPlatform, 10000)
+}
+
+function onPlatformMessage(event) {
+    if (event.source !== window.parent) return
+    if (!event.data || typeof event.data !== 'object') return
+    if (event.data.type !== 'ros:auth') return
+    startPlatformAuth({
+        baseUrl: event.data.platformUrl || event.data.baseUrl,
+        token: event.data.token,
+        siteId: event.data.siteId,
+    })
+}
+
+function notifyPlatformReady() {
+    if (typeof window === 'undefined' || window.parent === window) return
+    window.parent.postMessage({ type: 'ros:twin-ready' }, '*')
+}
 
 function syncHydro(state) {
     hydro.value = state
@@ -238,7 +322,7 @@ function tick(realSeconds) {
     }
 }
 function advanceTick(realSeconds) {
-    if (!playing.value) return
+    if (platformMode.value || !playing.value) return
     if (['rain', 'release', 'full'].includes(hydro.value.mode)) {
         syncHydro(stepHydroDemo(snapshotHydro(), realSeconds))
     } else {
@@ -277,6 +361,7 @@ function clearSelection() {
     focus.id = ''
 }
 function updateScenario(key, value) {
+    if (platformMode.value) { notice.value = '平台实时模式，情景推演已停用'; return }
     const ranges = { levelTarget: [168, 190], gate: [0, 100], inflow: [0, 800] }
     if (!ranges[key] || !Number.isFinite(value)) return
     playing.value = false
@@ -297,6 +382,7 @@ function updateScenario(key, value) {
     }
 }
 function applyPreset(id) {
+    if (platformMode.value) { notice.value = '平台实时模式，情景推演已停用'; return }
     if (!['rain', 'release', 'full'].includes(id)) return
     hydroWeather.value = true
     syncHydro(startHydroDemo(snapshotHydro(), id))
@@ -306,6 +392,7 @@ function applyPreset(id) {
     refreshReadings()
 }
 function resetScenario() {
+    if (platformMode.value) { notice.value = '平台实时模式，情景推演已停用'; return }
     playing.value = false
     hydroWeather.value = false
     Object.assign(scenario, SCENARIO_DEFAULTS)
@@ -318,6 +405,7 @@ function resetScenario() {
     selectStation(selectedId.value === 'tailwater' ? 'tailwater' : 'level')
 }
 function togglePlay() {
+    if (platformMode.value) { notice.value = '平台实时模式，情景推演已停用'; return }
     if (hydro.value.completed) return
     playing.value = !playing.value
     hydro.value = { ...hydro.value, playing: playing.value }
@@ -364,9 +452,13 @@ onMounted(() => {
         clock.value = timeFormatter.format(new Date())
         tick(seconds)
     }, 250)
+    window.addEventListener('message', onPlatformMessage)
+    notifyPlatformReady()
 })
 onBeforeUnmount(() => {
     if (timer) clearInterval(timer)
+    if (platformTimer) clearInterval(platformTimer)
+    window.removeEventListener('message', onPlatformMessage)
     clearTimeout(qualityTimer)
     sceneResizeObserver?.disconnect()
     window.removeEventListener('resize', scheduleQualityRefresh)
