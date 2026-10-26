@@ -1,5 +1,5 @@
 /* 水库运行安全平台 PWA：离线壳缓存；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v3";
+const CACHE = "ros-shell-v4";
 const SHELL = [
   "/",
   "/index.html",
@@ -19,7 +19,9 @@ const SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()),
+    caches.open(CACHE)
+      .then((cache) => Promise.all(SHELL.map((url) => cache.add(url).catch(() => null))))
+      .then(() => self.skipWaiting()),
   );
 });
 

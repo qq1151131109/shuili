@@ -5,8 +5,8 @@
                 <svg viewBox="0 0 32 32" fill="none"><path d="M5 19 13 7l6 9 4-5 5 8M4 24c4-3 8 3 12 0s8 3 12 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
             </div>
             <div>
-                <h1 class="rt-title">青山水库 <span>数字孪生</span></h1>
-                <p class="rt-subtitle">QINGSHAN RESERVOIR / 三维环境演示 · 模拟数据</p>
+                <h1 class="rt-title">{{ siteName }} <span>数字孪生</span></h1>
+                <p class="rt-subtitle">{{ mode === 'platform' ? 'PLATFORM LIVE / 平台实时数据 · 场景为示意' : 'QINGSHAN RESERVOIR / 三维环境演示 · 模拟数据' }}</p>
             </div>
         </div>
         <div class="rt-header-state" :data-tone="status.tone" data-testid="scenario-status">
@@ -33,6 +33,8 @@ defineProps({
     cruise: { type: Boolean, default: false },
     quality: { type: String, default: 'auto' },
     dpr: { type: Number, default: 1 },
+    mode: { type: String, default: 'demo' },
+    siteName: { type: String, default: '青山水库' },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
 defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater'])

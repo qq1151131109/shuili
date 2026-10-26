@@ -48,12 +48,14 @@
             :cruise="cruise"
             :quality="quality"
             :dpr="canvasState.dpr"
+            :mode="platformMode ? 'platform' : 'demo'"
+            :site-name="platformSite?.name || '青山水库'"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
         />
-        <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? RESERVOIR.floodLimit) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" />
+        <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? RESERVOIR.floodLimit) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
         <StationDetail

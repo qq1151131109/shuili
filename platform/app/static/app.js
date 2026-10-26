@@ -24,6 +24,10 @@ const viewEl = $("#view");
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+function safeMediaUrl(value) {
+  const text = String(value || "");
+  return /^(\/uploads\/|https?:\/\/)/.test(text) ? text : "";
+}
 function fmtTime(iso) {
   if (!iso) return "-";
   const d = new Date(iso);
@@ -444,6 +448,7 @@ $("#change-password").addEventListener("click", () => {
   );
 });
 function logout() {
+  void fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   state.token = "";
   state.user = null;
   state.sites = [];
@@ -457,8 +462,14 @@ async function restore() {
   try {
     state.user = await apiJson("/api/auth/me");
     await boot();
-  } catch (_) {
-    logout();
+  } catch (err) {
+    // 只有认证失败才清会话；断网时保留 token，恢复网络后可继续/同步
+    if (/401|登录已过期|无效凭证|密码已变更/.test(String(err?.message || ""))) {
+      logout();
+      return;
+    }
+    const errorEl = $("#login-error");
+    if (errorEl) errorEl.textContent = "网络不可用，登录状态已保留；恢复网络后刷新页面";
   }
 }
 
@@ -576,6 +587,13 @@ const TITLES = {
 
 async function renderView(view) {
   document.body.classList.toggle("twin-mode", view === "twin");
+  if (view !== "twin") {
+    if (twinAuthTimer) {
+      clearInterval(twinAuthTimer);
+      twinAuthTimer = null;
+    }
+    twinIframe = null;
+  }
   if (view !== "gis" && gisMap) {
     gisMap.remove();
     gisMap = null;
@@ -1244,7 +1262,7 @@ async function renderOps() {
         <td>${item.last_calibrated_on || "-"}</td>
         <td>${item.calibration_valid_until || "-"}</td>
         <td>${simpleBadge(item.status, { active: ["ok", "有效"], expired: ["bad", "过期"], retired: ["muted", "停用"] })}</td>
-        <td>${item.certificate_url ? `<a href="${esc(item.certificate_url)}" target="_blank" rel="noopener">证书</a>` : `<input type="file" id="cert-${item.id}" accept=".pdf,image/*" style="width:130px;font-size:10px"><button class="ghost small-btn" data-cert="${item.id}">上传</button>`}</td>
+        <td>${safeMediaUrl(item.certificate_url) ? `<a href="${esc(safeMediaUrl(item.certificate_url))}" target="_blank" rel="noopener">证书</a>` : `<input type="file" id="cert-${item.id}" accept=".pdf,image/*" style="width:130px;font-size:10px"><button class="ghost small-btn" data-cert="${item.id}">上传</button>`}</td>
       </tr>`).join("")
     : `<tr><td colspan="6"><div class="empty">暂无仪器履历</div></td></tr>`;
   const planRows = (summary.platform_checks.items || []).length
@@ -2138,20 +2156,54 @@ async function renderGis() {
 // ---------------- twin ----------------
 const TWIN_URL = localStorage.getItem("ros_twin_url") || "http://127.0.0.1:8100/#/plugins/reservoir/reservoir";
 let twinIframe = null;
+let twinAuthTimer = null;
+const twinTokenCache = { token: "", expiresAt: 0, siteId: null };
 
 function twinOrigin() {
-  try { return new URL(TWIN_URL).origin; } catch (_) { return "*"; }
+  try {
+    const url = new URL(TWIN_URL);
+    return ["http:", "https:"].includes(url.protocol) ? url.origin : null;
+  } catch (_) {
+    return null;
+  }
 }
 
-function sendTwinAuth() {
-  if (!twinIframe || !twinIframe.isConnected || !twinIframe.contentWindow) return;
+async function twinAccessToken() {
+  if (
+    twinTokenCache.token
+    && twinTokenCache.siteId === state.siteId
+    && twinTokenCache.expiresAt > Date.now() + 30_000
+  ) {
+    return twinTokenCache.token;
+  }
+  const issued = await apiJson(`/api/auth/twin-token?site_id=${state.siteId}`);
+  twinTokenCache.token = issued.token;
+  twinTokenCache.siteId = state.siteId;
+  twinTokenCache.expiresAt = Date.now() + Math.max(30, Number(issued.expires_in || 300) - 30) * 1000;
+  return issued.token;
+}
+
+async function sendTwinAuth() {
+  const origin = twinOrigin();
+  if (!origin || !twinIframe || !twinIframe.isConnected || !twinIframe.contentWindow) return;
+  if (!state.token || !state.siteId) return;
+  let token = "";
+  try {
+    token = await twinAccessToken();
+  } catch (_) {
+    return;
+  }
   twinIframe.contentWindow.postMessage(
-    { type: "ros:auth", platformUrl: location.origin, token: state.token, siteId: state.siteId },
-    twinOrigin(),
+    { type: "ros:auth", platformUrl: location.origin, token, siteId: state.siteId },
+    origin,
   );
 }
 
 function renderTwin() {
+  if (!twinOrigin()) {
+    viewEl.innerHTML = `<div class="panel"><div class="empty">数字孪生地址不合法，请在 localStorage 的 ros_twin_url 中配置 http(s) 地址。</div></div>`;
+    return;
+  }
   viewEl.innerHTML = `
     <div class="twin-shell">
       <div class="twin-bar">
@@ -2162,7 +2214,7 @@ function renderTwin() {
           <button class="ghost small-btn" id="twin-open">新窗口打开</button>
         </div>
       </div>
-      <iframe id="twin-frame" class="twin-frame" src="${esc(TWIN_URL)}" title="水库数字孪生三维场景"></iframe>
+      <iframe id="twin-frame" class="twin-frame" src="${esc(TWIN_URL)}" title="水库数字孪生三维场景" referrerpolicy="no-referrer"></iframe>
       <p class="muted small twin-note" title="若页面空白，请先在 TvT.js 基座启动三维服务：npx cross-env FES_ENV=predev fes dev --port 8100">三维场景为程序化示意 · 读数来自平台 API · 未接入点位标注“示意”</p>
     </div>`;
   twinIframe = $("#twin-frame");
@@ -2172,13 +2224,16 @@ function renderTwin() {
     setTimeout(sendTwinAuth, 2200);
     setTimeout(sendTwinAuth, 4000);
   });
+  if (twinAuthTimer) clearInterval(twinAuthTimer);
+  twinAuthTimer = setInterval(sendTwinAuth, 4 * 60 * 1000);
   $("#twin-reload").onclick = () => { twinIframe.src = TWIN_URL; };
   $("#twin-open").onclick = () => window.open(TWIN_URL, "_blank", "noopener");
 }
 
 window.addEventListener("message", (event) => {
   if (!event.data || event.data.type !== "ros:twin-ready") return;
-  if (event.origin !== twinOrigin()) return;
+  const origin = twinOrigin();
+  if (!origin || event.origin !== origin || event.source !== twinIframe?.contentWindow) return;
   sendTwinAuth();
 });
 
@@ -2615,17 +2670,51 @@ function readInspectionQueue() {
   }
 }
 function writeInspectionQueue(items) {
-  localStorage.setItem(INSPECTION_QUEUE_KEY, JSON.stringify(items));
+  try {
+    localStorage.setItem(INSPECTION_QUEUE_KEY, JSON.stringify(items));
+    return true;
+  } catch (err) {
+    console.warn("离线队列写入失败（可能超出 localStorage 配额）", err);
+    return false;
+  }
 }
 function isNetworkError(err) {
   return !navigator.onLine || /Failed to fetch|NetworkError|Load failed|fetch failed|网络/i.test(String(err?.message || ""));
 }
 function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
+  const readRaw = () => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
     reader.onerror = reject;
     reader.readAsDataURL(file);
+  });
+  if (!file.type.startsWith("image/") || file.size <= 800 * 1024) return readRaw();
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.8));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    image.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      reject(err);
+    };
+    image.src = url;
   });
 }
 function dataUrlToBlob(dataUrl) {
@@ -2639,7 +2728,7 @@ function dataUrlToBlob(dataUrl) {
 function queueInspection(item) {
   const queue = readInspectionQueue();
   queue.push(item);
-  writeInspectionQueue(queue);
+  return writeInspectionQueue(queue);
 }
 
 async function flushInspectionQueue(announce = false) {
@@ -2669,25 +2758,9 @@ async function flushInspectionQueue(announce = false) {
           lat: item.lat ?? null,
           recorded_at: item.recorded_at,
           client_uuid: item.client_uuid,
+          create_hazard: item.create_hazard === true,
         },
       });
-      if (item.create_hazard) {
-        try {
-          await apiJson("/api/inspection/hazards", {
-            method: "POST",
-            body: {
-              site_id: item.site_id,
-              task_id: item.task_id,
-              point_id: item.point_id,
-              title: `${item.point_name || "巡检点"}异常`,
-              severity: "medium",
-              description: item.note || "离线巡检发现异常",
-            },
-          });
-        } catch (_) {
-          // 记录已同步，隐患可由后台补录
-        }
-      }
       synced += 1;
     } catch (err) {
       if (isNetworkError(err)) {
@@ -2696,7 +2769,11 @@ async function flushInspectionQueue(announce = false) {
         break;
       }
       failed += 1;
-      console.warn("离线巡检同步失败（业务错误，已移出队列）", item, err);
+      item.last_error = err.message;
+      item.attempts = (item.attempts || 0) + 1;
+      // 业务错误保留在队列中，避免静默丢失；连续失败仍保留供人工处理
+      remaining.push(item);
+      console.warn("离线巡检同步失败（已保留在队列）", item, err);
     }
   }
   writeInspectionQueue(remaining);
@@ -2858,7 +2935,8 @@ async function renderInspection() {
   const recordRows = records.length
     ? records.map((r) => {
         const p = points.find((x) => x.id === r.point_id);
-        return `<tr><td>${esc(p?.name || r.point_id)}</td><td>${r.status === "normal" ? '<span class="badge ok">正常</span>' : '<span class="badge bad">异常</span>'}</td><td>${esc(r.note)}</td><td>${r.photo_url ? `<a href="${esc(r.photo_url)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(r.photo_url)}" alt="巡检照片"></a>` : "-"}</td><td>${fmtTime(r.recorded_at)}</td><td>${esc(r.recorded_by)}</td></tr>`;
+        const photoUrl = safeMediaUrl(r.photo_url);
+        return `<tr><td>${esc(p?.name || r.point_id)}</td><td>${r.status === "normal" ? '<span class="badge ok">正常</span>' : '<span class="badge bad">异常</span>'}</td><td>${esc(r.note)}</td><td>${photoUrl ? `<a href="${esc(photoUrl)}" target="_blank" rel="noopener"><img class="thumb" src="${esc(photoUrl)}" alt="巡检照片"></a>` : "-"}</td><td>${fmtTime(r.recorded_at)}</td><td>${esc(r.recorded_by)}</td></tr>`;
       }).join("")
     : `<tr><td colspan="6"><div class="empty">尚无巡检记录</div></td></tr>`;
 
@@ -2986,7 +3064,12 @@ async function renderInspection() {
         }
       }
       if (photoData) {
-        queueInspection({ ...baseItem, photo_data: photoData });
+        if (!queueInspection({ ...baseItem, photo_data: photoData })) {
+          toast("本地存储空间不足，照片未能暂存；请先同步队列或清理浏览器存储", true);
+          saveBtn.disabled = false;
+          saveBtn.textContent = "提交记录";
+          return;
+        }
         toast("当前离线，巡检记录与照片已暂存，联网后自动同步");
         renderInspection();
         return;
@@ -3003,13 +3086,10 @@ async function renderInspection() {
           lat: location?.lat ?? null,
           recorded_at: recordedAt,
           client_uuid: clientUuid,
+          create_hazard: status === "abnormal",
         },
       });
       if (status === "abnormal") {
-        await apiJson("/api/inspection/hazards", {
-          method: "POST",
-          body: { site_id: state.siteId, task_id: current.id, point_id: pointId, title: `${point?.name || "巡检点"}异常`, severity: "medium", description: note || "巡检发现异常" },
-        });
         toast("已记录异常并生成隐患");
       } else {
         toast(photoUrl ? "巡检记录与照片已保存" : "巡检记录已保存");
@@ -3018,7 +3098,12 @@ async function renderInspection() {
       renderInspection();
     } catch (err) {
       if (isNetworkError(err)) {
-        queueInspection({ ...baseItem, photo_url: photoUrl, photo_data: photoData });
+        if (!queueInspection({ ...baseItem, photo_url: photoUrl, photo_data: photoData })) {
+          toast("网络中断且本地存储空间不足，记录未能暂存；请保留页面并重试", true);
+          saveBtn.disabled = false;
+          saveBtn.textContent = "提交记录";
+          return;
+        }
         toast("网络中断，巡检记录已暂存，联网后自动同步");
         renderInspection();
         return;
