@@ -1,0 +1,16 @@
+{
+  "name": "水库运行安全平台",
+  "short_name": "水库安全",
+  "description": "雨水情、安全监测、预警、巡检、报表、数字孪生与运行管理矩阵",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0d2a3b",
+  "theme_color": "#0f4c6e",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
