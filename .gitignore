@@ -68,4 +68,9 @@ platform/uploads/
 platform/backups/
 platform/dist/
 *.sqlite3
+
+# 招投标原始附件含第三方/联系人信息，仅保留本地；分析结论与索引入库
+docs/market/attachments/*
+!docs/market/attachments/README.md
+
 .DS_Store
