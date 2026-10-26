@@ -1,0 +1,443 @@
+from __future__ import annotations
+
+import io
+from datetime import datetime, timedelta
+
+from PIL import Image
+
+from app.services import sl651
+
+
+def test_health(client):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.json()["status"] == "ok"
+
+
+def test_login_failure(client):
+    res = client.post("/api/auth/login", json={"username": "admin", "password": "wrong"})
+    assert res.status_code == 401
+
+
+def test_viewer_cannot_write(client, viewer_headers):
+    res = client.post(
+        "/api/sites",
+        json={"code": "X001", "name": "越权水库"},
+        headers=viewer_headers,
+    )
+    assert res.status_code == 403
+
+
+def test_sl651_ingest_triggers_level1_alarm(client, admin_headers, ingest_headers):
+    sample = client.get(
+        "/api/ingest/sl651/sample",
+        params={"station_code": "3120010001", "water_level": 185.62, "rainfall": 5.2},
+        headers=ingest_headers,
+    )
+    assert sample.status_code == 200
+    assert sample.json()["crc_ok"] is True
+
+    res = client.post("/api/ingest/sl651", json={"hex": sample.json()["hex"]}, headers=ingest_headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["station"] == "上游水位站"
+    assert body["crc_ok"] is True
+    assert any(a["level"] == 1 for a in body["alarms"])
+
+    alarms = client.get("/api/alarms?status=open&limit=50", headers=admin_headers).json()
+    assert any(a["level"] == 1 and "接近坝顶" in a["message"] for a in alarms)
+
+
+def test_alarm_ack_and_close(client, admin_headers, manager_headers, ingest_headers):
+    alarms = client.get("/api/alarms?status=open&level=1", headers=admin_headers).json()
+    if not alarms:
+        sample = client.get(
+            "/api/ingest/sl651/sample",
+            params={"station_code": "3120010001", "water_level": 185.62, "rainfall": 0},
+            headers=ingest_headers,
+        ).json()
+        client.post("/api/ingest/sl651", json={"hex": sample["hex"]}, headers=ingest_headers)
+        alarms = client.get("/api/alarms?status=open&level=1", headers=admin_headers).json()
+    assert alarms, "应存在 1 级预警"
+    alarm_id = alarms[0]["id"]
+
+    ack = client.post(f"/api/alarms/{alarm_id}/ack", headers=manager_headers)
+    assert ack.status_code == 200
+    assert ack.json()["status"] == "acked"
+    assert ack.json()["acked_by"] == "manager"
+
+    closed = client.post(
+        f"/api/alarms/{alarm_id}/close",
+        json={"note": "现场复核正常"},
+        headers=manager_headers,
+    )
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+
+
+def test_inspection_task_closes_when_all_points_recorded(client, admin_headers, inspector_headers, site_id):
+    tasks = client.get(f"/api/inspection/tasks?site_id={site_id}", headers=admin_headers).json()
+    task = next(t for t in tasks if t["status"] in {"pending", "in_progress"})
+    routes = client.get(f"/api/inspection/routes?site_id={site_id}", headers=admin_headers).json()
+    route = next(r for r in routes if r["id"] == task["route_id"])
+    points = client.get(f"/api/inspection/points?site_id={site_id}", headers=admin_headers).json()
+    point_names = {p["id"]: p["name"] for p in points}
+
+    start = client.post(f"/api/inspection/tasks/{task['id']}/start", headers=inspector_headers)
+    assert start.status_code == 200
+
+    for point_id in route["point_ids"]:
+        res = client.post(
+            f"/api/inspection/tasks/{task['id']}/records",
+            json={"point_id": point_id, "status": "normal", "note": f"{point_names[point_id]}检查正常"},
+            headers=inspector_headers,
+        )
+        assert res.status_code == 201, res.text
+
+    tasks = client.get(f"/api/inspection/tasks?site_id={site_id}", headers=admin_headers).json()
+    done = next(t for t in tasks if t["id"] == task["id"])
+    assert done["status"] == "done"
+    assert done["completed_at"] is not None
+
+    records = client.get(f"/api/inspection/tasks/{task['id']}/records", headers=admin_headers).json()
+    assert len(records) == len(route["point_ids"])
+
+
+def test_hazard_create_and_close(client, admin_headers, inspector_headers, site_id):
+    created = client.post(
+        "/api/inspection/hazards",
+        json={
+            "site_id": site_id,
+            "title": "下游坝坡渗水",
+            "severity": "high",
+            "description": "坝脚发现湿润带",
+        },
+        headers=inspector_headers,
+    )
+    assert created.status_code == 201
+    hazard = created.json()
+    assert hazard["status"] == "open"
+
+    closed = client.post(
+        f"/api/inspection/hazards/{hazard['id']}/close",
+        json={"note": "完成导渗处理"},
+        headers=admin_headers,
+    )
+    assert closed.status_code == 200
+    assert closed.json()["status"] == "closed"
+
+
+def test_duplicate_measurement_is_deduplicated(client, admin_headers, ingest_headers, site_id):
+    stations = client.get(f"/api/stations?site_id={site_id}", headers=admin_headers).json()
+    station = next(s for s in stations if s["metric"] == "water_level")
+    ts = "2026-10-01T10:00:00"
+    payload = {
+        "station_code": station["telemetry_code"],
+        "ts": ts,
+        "value": 184.11,
+        "metric": "water_level",
+    }
+    first = client.post("/api/ingest/measurements", json=payload, headers=ingest_headers)
+    assert first.status_code == 200
+    assert first.json()["ingested"] == 1
+    assert first.json()["duplicate"] is False
+
+    second = client.post("/api/ingest/measurements", json=payload, headers=ingest_headers)
+    assert second.status_code == 200
+    assert second.json()["ingested"] == 0
+    assert second.json()["duplicate"] is True
+
+    rows = client.get(
+        f"/api/measurements?station_id={station['id']}&metric=water_level&start={ts}&end={ts}",
+        headers=admin_headers,
+    ).json()
+    assert len(rows) == 1
+
+
+def test_twin_snapshot(client, admin_headers, site_id):
+    res = client.get(f"/api/twin/snapshot?site_id={site_id}&points=5", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["site"]["name"] == "青山水库"
+    assert data["generated_at"]
+    water = next(s for s in data["stations"] if s["metric"] == "water_level")
+    assert water["value"] is not None
+    assert water["source"] == "平台实时"
+    assert 1 <= len(water["series"]) <= 5
+    assert water["decimals"] == 2
+
+
+def test_backfill_is_idempotent_and_quality_reports_gaps(client, admin_headers, ingest_headers, site_id):
+    created = client.post(
+        "/api/stations",
+        json={
+            "site_id": site_id,
+            "code": "T-BF-01",
+            "telemetry_code": "9990000001",
+            "name": "补传测试站",
+            "type": "water_level",
+            "metric": "water_level",
+            "unit": "m",
+            "expected_interval_minutes": 10,
+        },
+        headers=admin_headers,
+    )
+    assert created.status_code == 201, created.text
+    station = created.json()
+
+    base = datetime(2026, 10, 2, 0, 0)
+    items = [
+        {"ts": (base + timedelta(minutes=10 * index)).isoformat(), "value": 184.0 + index * 0.01, "metric": "water_level"}
+        for index in range(6)
+    ]
+    payload = {"station_code": "9990000001", "batch_id": "bf-test-001", "items": items}
+    first = client.post("/api/ingest/backfill", json=payload, headers=ingest_headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["accepted"] == 6
+    assert first.json()["idempotent"] is False
+
+    again = client.post("/api/ingest/backfill", json=payload, headers=ingest_headers)
+    assert again.status_code == 200
+    assert again.json()["idempotent"] is True
+    assert again.json()["accepted"] == 6
+
+    quality = client.get(
+        f"/api/ingest/quality?station_id={station['id']}&hours=720",
+        headers=admin_headers,
+    ).json()
+    assert quality["count"] == 6
+    assert quality["expected"] == 6
+    assert quality["missing"] == 0
+    assert quality["gaps"] == []
+
+    # 新批次重放同一批时间戳：全部判重
+    replay = client.post(
+        "/api/ingest/backfill",
+        json={**payload, "batch_id": "bf-test-002"},
+        headers=ingest_headers,
+    )
+    assert replay.status_code == 200
+    assert replay.json()["accepted"] == 0
+    assert replay.json()["duplicates"] == 6
+
+    # 三小时后继续补传：质量检查应报告一个缺口
+    later = [
+        {"ts": (base + timedelta(hours=3, minutes=10 * index)).isoformat(), "value": 184.1, "metric": "water_level"}
+        for index in range(3)
+    ]
+    client.post(
+        "/api/ingest/backfill",
+        json={"station_code": "9990000001", "batch_id": "bf-test-003", "items": later},
+        headers=ingest_headers,
+    )
+    quality = client.get(
+        f"/api/ingest/quality?station_id={station['id']}&hours=720",
+        headers=admin_headers,
+    ).json()
+    assert quality["count"] == 9
+    assert len(quality["gaps"]) == 1
+    assert quality["gaps"][0]["minutes"] >= 120
+
+    batches = client.get(f"/api/ingest/batches?site_id={site_id}", headers=admin_headers).json()
+    assert any(batch["batch_id"] == "bf-test-001" for batch in batches)
+
+
+def test_inspection_photo_upload(client, admin_headers, inspector_headers, viewer_headers, site_id):
+    tasks = client.get(f"/api/inspection/tasks?site_id={site_id}", headers=admin_headers).json()
+    task_id = tasks[0]["id"]
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 48), (30, 120, 180)).save(buffer, "PNG")
+    png = buffer.getvalue()
+
+    uploaded = client.post(
+        f"/api/inspection/tasks/{task_id}/photos",
+        files={"file": ("site.png", png, "image/png")},
+        headers=inspector_headers,
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    body = uploaded.json()
+    assert body["url"].startswith("/uploads/inspections/")
+    assert body["width"] == 64 and body["height"] == 48
+
+    served = client.get(body["url"])
+    assert served.status_code == 200
+    assert served.headers["content-type"].startswith("image/jpeg")
+
+    bad = client.post(
+        f"/api/inspection/tasks/{task_id}/photos",
+        files={"file": ("not-image.txt", b"not an image", "text/plain")},
+        headers=inspector_headers,
+    )
+    assert bad.status_code == 422
+
+    forbidden = client.post(
+        f"/api/inspection/tasks/{task_id}/photos",
+        files={"file": ("site.png", png, "image/png")},
+        headers=viewer_headers,
+    )
+    assert forbidden.status_code == 403
+
+
+def test_multi_metric_station(client, admin_headers, ingest_headers, site_id):
+    stations = client.get(f"/api/stations?site_id={site_id}", headers=admin_headers).json()
+    station = next(s for s in stations if s["metric"] == "water_level")
+    ts = "2026-12-31T10:00:00"
+    ingested = client.post(
+        "/api/ingest/measurements",
+        json={"station_code": station["telemetry_code"], "ts": ts, "value": 12.5, "metric": "rainfall"},
+        headers=ingest_headers,
+    )
+    assert ingested.status_code == 200
+    assert ingested.json()["ingested"] == 1
+
+    metrics = client.get(f"/api/stations/{station['id']}/metrics", headers=admin_headers).json()
+    by_metric = {item["metric"]: item for item in metrics}
+    assert "water_level" in by_metric
+    assert "rainfall" in by_metric
+    assert by_metric["rainfall"]["unit"] == "mm"
+    assert by_metric["rainfall"]["label"] == "雨量"
+    assert by_metric["rainfall"]["latest_value"] == 12.5
+
+    series = client.get(
+        f"/api/dashboard/timeseries?station_id={station['id']}&metric=rainfall&start=2026-12-31T00:00:00&end=2026-12-31T23:59:59",
+        headers=admin_headers,
+    ).json()
+    assert series["metric"] == "rainfall"
+    assert series["unit"] == "mm"
+    assert any(point["value"] == 12.5 for point in series["points"])
+
+
+def test_matrix_overview(client, admin_headers, site_id):
+    res = client.get(f"/api/matrix/overview?site_id={site_id}", headers=admin_headers)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["site"]["name"] == "青山水库"
+    assert data["summary"]["station_total"] >= 7
+    assert set(data["siquan"]) == {"coverage", "elements", "process", "all_weather"}
+    assert set(data["siyu"]) == {"forecast", "warning", "rehearsal", "plan"}
+    assert set(data["siguan"]) == {"project", "resource", "fund", "team"}
+    assert len(data["mechanisms"]) == 7
+    assert any(item["status"] != "ok" for item in data["mechanisms"])
+    assert data["sizhi"]["responsibilities"][0]["name"] != "未登记"
+    assert data["gaps"]
+
+
+def test_assistant_answers_from_platform_data(client, admin_headers, site_id):
+    water = client.post(
+        "/api/assistant/ask",
+        json={"site_id": site_id, "question": "当前水位是多少"},
+        headers=admin_headers,
+    )
+    assert water.status_code == 200
+    body = water.json()
+    assert body["mode"] == "local"
+    assert "水位" in body["answer"]
+    assert "m" in body["answer"]
+
+    alarms = client.post(
+        "/api/assistant/ask",
+        json={"site_id": site_id, "question": "现在有哪些预警"},
+        headers=admin_headers,
+    )
+    assert alarms.status_code == 200
+    assert "预警" in alarms.json()["answer"]
+
+    empty = client.post(
+        "/api/assistant/ask",
+        json={"site_id": site_id, "question": "   "},
+        headers=admin_headers,
+    )
+    assert empty.status_code == 422
+
+
+def test_reports_download(client, admin_headers, site_id):
+    now = datetime.now()
+    stations = client.get(f"/api/stations?site_id={site_id}", headers=admin_headers).json()
+    water = next(s for s in stations if s["metric"] == "water_level")
+    rain = next(s for s in stations if s["metric"] == "rainfall")
+
+    water_report = client.get(
+        f"/api/reports/water-level.xlsx?site_id={site_id}&station_id={water['id']}&year={now.year}&month={now.month}",
+        headers=admin_headers,
+    )
+    assert water_report.status_code == 200
+    assert "spreadsheetml" in water_report.headers["content-type"]
+    assert len(water_report.content) > 1000
+
+    rain_report = client.get(
+        f"/api/reports/rainfall.xlsx?site_id={site_id}&station_id={rain['id']}&year={now.year}&month={now.month}",
+        headers=admin_headers,
+    )
+    assert rain_report.status_code == 200
+    assert len(rain_report.content) > 1000
+
+    safety = client.get(f"/api/reports/safety.xlsx?site_id={site_id}", headers=admin_headers)
+    assert safety.status_code == 200
+    assert len(safety.content) > 1000
+
+    integrity = client.get(
+        f"/api/reports/integrity.html?site_id={site_id}&year={now.year}&month={now.month}",
+        headers=admin_headers,
+    )
+    assert integrity.status_code == 200
+    assert "青山水库" in integrity.text
+    assert "整编报告" in integrity.text
+
+    docx = client.get(
+        f"/api/reports/integrity.docx?site_id={site_id}&year={now.year}&month={now.month}",
+        headers=admin_headers,
+    )
+    assert docx.status_code == 200
+    assert "wordprocessingml" in docx.headers["content-type"]
+    assert len(docx.content) > 5000
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(docx.content)) as archive:
+        document_xml = archive.read("word/document.xml").decode("utf-8")
+    assert "青山水库" in document_xml
+    assert "监测资料整编报告" in document_xml
+    assert "测点考证表" in document_xml
+    assert "签署" in document_xml
+
+
+def test_audit_log_records_writes(client, admin_headers):
+    logs = client.get("/api/audit-logs?limit=200", headers=admin_headers).json()
+    assert len(logs) > 0
+    assert any(log["method"] in {"POST", "PATCH", "PUT", "DELETE"} for log in logs)
+
+
+def test_site_isolation(client, admin_headers, site_id):
+    existing_site = site_id
+    created = client.post(
+        "/api/sites",
+        json={"code": "T002", "name": "隔离测试水库"},
+        headers=admin_headers,
+    )
+    assert created.status_code == 201
+    site2 = created.json()["id"]
+
+    user = client.post(
+        "/api/auth/users",
+        json={
+            "username": "tenant",
+            "password": "tenant12345",
+            "full_name": "租户用户",
+            "role": "manager",
+            "site_ids": [site2],
+        },
+        headers=admin_headers,
+    )
+    assert user.status_code == 201
+
+    login = client.post("/api/auth/login", json={"username": "tenant", "password": "tenant12345"})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    sites = client.get("/api/sites", headers=headers).json()
+    assert [s["id"] for s in sites] == [site2]
+
+    forbidden = client.get(f"/api/sites/{existing_site}", headers=headers)
+    assert forbidden.status_code == 403
+
+    allowed = client.get(f"/api/sites/{site2}", headers=headers)
+    assert allowed.status_code == 200

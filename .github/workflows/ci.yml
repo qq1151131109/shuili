@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JWT_SECRET: ci-secret-please-override-0123456789abcdef
+      INGEST_API_KEY: ci-ingest-key
+      SEED_DEMO: "1"
+      DATABASE_URL: sqlite:///./ci.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: platform/requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r platform/requirements-dev.txt
+      - name: Compile
+        run: python -m compileall -q platform/app platform/scripts
+      - name: Migrate empty database
+        working-directory: platform
+        run: python -m alembic upgrade head
+      - name: Unit and API tests
+        working-directory: platform
+        run: python -m pytest -q --cov=app --cov-report=term-missing:skip-covered
+      - name: Frontend syntax
+        run: node --check platform/app/static/app.js
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: platform/requirements-dev.txt
+      - name: Install dependencies
+        run: pip install -r platform/requirements-dev.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Browser smoke
+        working-directory: platform
+        run: python scripts/e2e_smoke.py

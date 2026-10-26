@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+PLATFORM_DIR = Path(__file__).resolve().parents[1]
+
+
+def test_alembic_upgrade_head_creates_schema(tmp_path):
+    db_path = tmp_path / "migrate.db"
+    env = {**os.environ, "DATABASE_URL": f"sqlite:///{db_path}"}
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=PLATFORM_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    with sqlite3.connect(db_path) as connection:
+        tables = {
+            row[0]
+            for row in connection.execute("select name from sqlite_master where type='table'")
+        }
+    assert "alembic_version" in tables
+    assert {
+        "sites",
+        "stations",
+        "measurements",
+        "alarm_rules",
+        "alarms",
+        "ingest_batches",
+        "inspection_points",
+        "inspection_tasks",
+        "inspection_records",
+        "hazards",
+        "users",
+        "audit_logs",
+        "notification_logs",
+        "management_records",
+        "dike_segments",
+        "risk_sources",
+        "emergency_resources",
+        "disposal_records",
+        "assets",
+        "maintenance_orders",
+        "safety_appraisals",
+        "knowledge_docs",
+        "province_push_logs",
+        "discharge_curves",
+        "spare_parts",
+        "service_contracts",
+        "station_instruments",
+        "platform_check_plans",
+        "platform_check_runs",
+    } <= tables
+    columns = {
+        row[1]
+        for row in connection.execute("pragma table_info(inspection_records)")
+    }
+    assert "client_uuid" in columns
+    site_columns = {
+        row[1]
+        for row in connection.execute("pragma table_info(sites)")
+    }
+    assert {"dead_level", "catchment_area_km2", "surface_area_km2"} <= site_columns
+    user_columns = {row[1] for row in connection.execute("pragma table_info(users)")}
+    assert {"failed_attempts", "locked_until", "password_changed_at"} <= user_columns
+    measurement_columns = {
+        row[1] for row in connection.execute("pragma table_info(measurements)")
+    }
+    assert {"quality_note", "quality_updated_by", "quality_updated_at"} <= measurement_columns
+    order_columns = {
+        row[1] for row in connection.execute("pragma table_info(maintenance_orders)")
+    }
+    assert "responded_at" in order_columns
+    rule_columns = {row[1] for row in connection.execute("pragma table_info(alarm_rules)")}
+    assert {
+        "rule_type",
+        "window_minutes",
+        "trend_points",
+        "lead_minutes",
+        "rate_operator",
+        "rate_threshold",
+        "suppress_lower",
+        "escalate_minutes",
+    } <= rule_columns
+    alarm_columns = {row[1] for row in connection.execute("pragma table_info(alarms)")}
+    assert {
+        "trigger_kind",
+        "baseline_value",
+        "trend_slope",
+        "projected_value",
+        "projected_at",
+        "escalated_at",
+        "escalation_count",
+    } <= alarm_columns
+    measurement_indexes = {
+        row[1] for row in connection.execute("pragma index_list(measurements)")
+    }
+    assert "uq_measurement_station_metric_ts" in measurement_indexes

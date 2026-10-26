@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""浏览器端冒烟：登录、逐页渲染、规则新增、指标接口。
+
+依赖：playwright（python -m playwright install chromium）。
+脚本会自行启动临时 SQLite 服务，不污染开发库。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+
+PLATFORM_DIR = Path(__file__).resolve().parents[1]
+VIEWS = {
+    "overview": "当前水位",
+    "gis": "离线矢量底图",
+    "risk": "危险源清单",
+    "dike": "堤防",
+    "ops": "运维健康分",
+    "forecast": "预报参数",
+    "alarms": "预警列表",
+    "reports": "整编报告",
+}
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def start_server(port: int, database: Path) -> subprocess.Popen:
+    env = {
+        **os.environ,
+        "DATABASE_URL": f"sqlite:///{database}",
+        "SEED_DEMO": "1",
+        "USE_ALEMBIC": "0",
+        "JWT_SECRET": "e2e-secret-please-override-0123456789abcdef",
+        "INGEST_API_KEY": "e2e-ingest-key",
+        "UPLOAD_DIR": str(database.parent / "uploads"),
+    }
+    process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        cwd=PLATFORM_DIR,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        if process.poll() is not None:
+            output = process.stdout.read() if process.stdout else ""
+            raise RuntimeError(f"服务启动失败：{output[-2000:]}")
+        try:
+            response = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=1.0)
+            if response.status_code == 200:
+                return process
+        except Exception:
+            pass
+        time.sleep(0.5)
+    process.terminate()
+    raise RuntimeError("服务启动超时")
+
+
+async def run_browser(base_url: str) -> dict:
+    from playwright.async_api import async_playwright
+
+    result = {"views": [], "console_errors": [], "rule_created": False}
+    async with async_playwright() as playwright:
+        try:
+            browser = await playwright.chromium.launch(headless=True)
+        except Exception:
+            # 本地未下载 Playwright 浏览器时，退回系统 Chrome；CI 仍用自带 Chromium
+            browser = await playwright.chromium.launch(headless=True, channel="chrome")
+        page = await browser.new_page(viewport={"width": 1440, "height": 900})
+        page.on(
+            "console",
+            lambda message: result["console_errors"].append(
+                f"{message.text} @ {message.location.get('url', '')}"
+            )
+            if message.type == "error"
+            else None,
+        )
+        page.on("pageerror", lambda error: result["console_errors"].append(str(error)))
+        await page.goto(base_url, wait_until="domcontentloaded")
+        await page.fill('input[name="username"]', "admin")
+        await page.fill('input[name="password"]', "admin123")
+        await page.click('#login-form button[type="submit"]')
+        await page.wait_for_selector("#app:not(.hidden)", timeout=20000)
+
+        for view, marker in VIEWS.items():
+            await page.click(f'nav button[data-view="{view}"]')
+            await page.wait_for_timeout(700)
+            text = await page.locator("#view").inner_text()
+            if marker not in text:
+                raise AssertionError(f"页面 {view} 未出现预期内容：{marker}")
+            result["views"].append(view)
+
+        await page.click('nav button[data-view="alarms"]')
+        await page.wait_for_selector("#add-rule", timeout=10000)
+        await page.click("#add-rule")
+        await page.wait_for_selector("#rule-form", timeout=5000)
+        await page.fill('#rule-form input[name="name"]', "E2E 验证规则")
+        await page.select_option('#rule-form select[name="rule_type"]', "rate")
+        await page.fill('#rule-form input[name="threshold_a"]', "999")
+        await page.fill('#rule-form input[name="window_minutes"]', "120")
+        await page.click('#rule-form button[type="submit"]')
+        await page.wait_for_selector("#rule-form", state="detached", timeout=10000)
+        await page.wait_for_timeout(800)
+        if "E2E 验证规则" not in await page.locator("#view").inner_text():
+            raise AssertionError("新增规则后列表未刷新")
+        result["rule_created"] = True
+
+        metrics = await page.request.get(f"{base_url}/api/metrics")
+        result["metrics_status"] = metrics.status
+        result["metrics_has_http"] = "ros_http_requests_total" in await metrics.text()
+        await browser.close()
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--keep-server", action="store_true")
+    args = parser.parse_args()
+
+    port = free_port()
+    with tempfile.TemporaryDirectory(prefix="ros-e2e-") as tmp:
+        database = Path(tmp) / "e2e.db"
+        process = start_server(port, database)
+        try:
+            import asyncio
+
+            summary = asyncio.run(run_browser(f"http://127.0.0.1:{port}"))
+            print(json.dumps(summary, ensure_ascii=False, indent=2))
+            if summary["console_errors"]:
+                raise SystemExit(f"浏览器控制台错误：{summary['console_errors']}")
+            if summary["metrics_status"] != 200 or not summary["metrics_has_http"]:
+                raise SystemExit("指标接口校验失败")
+        finally:
+            if not args.keep_server:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+
+
+if __name__ == "__main__":
+    main()
