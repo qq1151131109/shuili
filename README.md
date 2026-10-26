@@ -10,13 +10,14 @@
 |---|---|
 | 根目录 | 水尺全自动识别 Demo（OCR 刻度识别 + 水线检测，FastAPI 服务），见下方[水尺识别](#水尺全自动识别-demo)章节 |
 | `demos/reservoir-twin/` | **水库数字孪生 Lite**：TvT.js（Three.js/Vue3）插件，程序化水库场景 + 监测站点 + 情景推演，见[下方章节](#水库数字孪生-lite浏览器三维) |
+| `platform/` | **水库运行安全平台 P0**：FastAPI + SQLite/PostgreSQL，雨水情、安全监测、预警、巡检、报表，含数字孪生页签、离线 Web 控制台与 SL651 模拟器 |
 | `demo/` | Three.js + Spark 的独立网页演示，包含本地运行所需的库与示例场景 |
 | `reference/README.md` | 开源参考项目清单、来源与许可注意事项；各仓库副本不纳入版本库 |
 | `ue-project/ReservoirDemo/` | UE 5.8 C++ 项目描述、配置和相机交互源码 |
 | `ue-project/scripts/` | 初始 UE 资产导入与关卡调整脚本 |
 | `ue-assets/scripts/` | 旧演示模型生成脚本，作为技术底稿保留 |
 | `visual-pilot/` | 独立视觉样片的资产来源清单、生成/导入/验证脚本及验收记录 |
-| `docs/` | 实施计划 |
+| `docs/` | 实施计划与市场调研（招投标资料、竞品与能力差距分析） |
 
 ## 运行网页原型
 

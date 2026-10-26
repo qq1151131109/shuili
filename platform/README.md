@@ -1,0 +1,221 @@
+# 水库运行安全平台
+
+面向水利局/水库管理单位的水库运行安全平台，覆盖**雨水情、安全监测、预警叫应、智能巡检、堤防运管、六项机制、物业化管护、档案鉴定、预报预演、报表整编、知识库问答、省市上报**。
+
+当前版本 **0.3.0**：功能级已可运行、可演示、可部署、可迁移、可备份，并补了单机接入性能基线与 `/metrics` 运行指标；真实设备/摄像头/短信/省市接口未配置时明确标注“未接入”，不伪造数据。完整能力状态见 [`docs/tech/IMPLEMENTATION-STATUS.md`](../docs/tech/IMPLEMENTATION-STATUS.md)，性能条件与限制见 [`docs/tech/PERFORMANCE.md`](../docs/tech/PERFORMANCE.md)，部署与安全加固见 [`docs/tech/DEPLOYMENT.md`](docs/tech/DEPLOYMENT.md)。
+
+## 快速开始
+
+```bash
+cd platform
+python3 -m venv ../.venv
+../.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+../.venv/bin/python -m alembic upgrade head
+../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8796
+```
+
+打开 <http://127.0.0.1:8796>。
+
+| 账号 | 密码 | 角色 |
+|---|---|---|
+| admin | admin123 | 管理员：全部权限 |
+| manager | manager123 | 水库管理员：业务写操作、验收、上报 |
+| inspector | inspector123 | 巡查员：巡检记录、隐患、处置 |
+| viewer | viewer123 | 只读 |
+
+生产必须修改 `JWT_SECRET`、`INGEST_API_KEY` 与演示密码，并设 `SEED_DEMO=0`；参考 `.env.example`。
+
+## 功能地图
+
+### 感知与数据
+
+- **SL651 接入**：HTTP + TCP 长连接，CRC-16/MODBUS、转义、粘包/断包切分、重复时间戳去重。
+- **批量接入**：批量端点按测站分组、预取去重键、一次 flush；单批上限 5000 点；`(station_id, metric, ts)` 唯一索引兜底，重复批次不重复入库。
+- **断网续传**：设备按 `batch_id` 补传，批次幂等；按测站采样间隔检查完整性、缺口与超采样。
+- **多要素测站**：同一测站可上报水位/雨量/渗压/位移/闸门开度等，单位随指标切换。
+- **工情与流量**：闸门开度测点、工程资产台账；坝前水位-出库流量曲线推算（未率定曲线明确警告）。
+- **测点台账**：CSV 批量导入（校验/新增/更新/错误行号）、仪器履历、检定证书 PDF/图片上传、到期状态。
+- **数据质量**：量程越界、突跳、连续不变扫描；人工标可疑/剔除；图表与报表只使用 ok 数据，整编报告含异常值处理附录。
+- **离线一张图**：Leaflet + Natural Earth 省界/河流/道路/城镇；测点、堤防分段、危险源按坐标落图。
+
+### 预警与处置
+
+- **五类规则**：阈值（gt/ge/lt/le/outside/inside）、变化率、趋势斜率、线性外推、阈值+变化率复合；窗口、趋势点数、预见期可配。
+- 四级预警、冷却、同级/低级别抑制、自动恢复、确认/关闭、审计；未确认预警按规则或全局分钟数升级叫应。
+- **叫应通道**：企业微信/钉钉/通用 Webhook；短信支持通用 HTTP 网关与阿里云短信。未配置时记 `skipped`，不伪造成功。
+- **外推边界**：外推只按当前线性趋势提示，页面与文档均标注不等同专业洪水预报、不得作为调度依据。
+- **六项机制**：危险源清单、L×C 风险分级、研判会商、防范措施、应急队伍/物资、处置闭环、责任到人。
+- **堤防运管**：分段台账、桩号/长度/级别、风险等级、责任人、巡查计划与超期提醒、巡查点联动。
+- **巡检轨迹**：移动端提交记录时采集坐标，页面还原轨迹、里程、时间跨度；无坐标时明确提示。
+
+### 运行管理
+
+- **运行管理矩阵**：四全/四制/四预/四管 + 六项机制，按实时数据生成 ok/partial/gap 与差距清单。
+- **管理台账**：制度/培训/资金/预案/演练/研判会商登记，驱动矩阵状态。
+- **物业化管护**：维修/保洁清淤/割草/值守/白蚁防治工单，开始、验收、评分、费用。
+- **档案与安全鉴定**：注册登记、安全鉴定、安全认定、除险加固、档案。
+- **运维体检**：资产检查超期、管护逾期、鉴定/证书/合同到期、测站离线、备件低库存、巡检逾期、隐患未闭环，输出 0–100 健康分；含备件库存、运维/SLA 合同、平台巡检计划与记录、SLA 响应达标率。
+- **预报预演**：简化水量平衡外推 + 闸门开度情景预演，显著标注“非专业洪水预报、不得作为调度依据”。
+
+### 移动与智能
+
+- **PWA**：manifest + service worker 离线壳；手机拍照 `capture`；HTTPS/localhost 可添加到主屏幕。
+- **离线巡检**：任务/路线/点位本地缓存；断网提交暂存 localStorage，联网自动同步；`client_uuid` 幂等，重试不重复入库。
+- **一张图增强**：测站/堤防/危险源图层开关、名称检索过滤、点击地图查询最近对象与直线距离。
+- **二维码扫描**：支持 BarcodeDetector 自动识别，浏览器不支持时手动输入二维码内容/点位编码。
+- **AI 助手 + RAG**：平台数据确定性回答 + 知识库（中文双字切分 + IDF）检索；配置 OpenAI 兼容 LLM 后把命中原文作为事实上下文，减少编造。
+- **知识库**：规范/制度/预案/演练/手册登记与检索；演示文档来源标注“平台演示文档”，不冒充正式规范。
+
+### 报表与上报
+
+- 水位月报、雨量月报、安全监测汇总 XLSX。
+- **运行指标**：`/metrics` 暴露 HTTP 请求/延迟、接入点数、预警触发、通知发送、在线测站与未闭环预警；响应头带 `X-Request-ID` 与 `X-Process-Time-Ms`，可选 JSON 访问日志。
+- 整编报告 HTML/DOCX：工程概况、监测概况、测站统计、测点考证表、水位/雨量月报、监测过程线、预警巡检、附录 A 数据质量、附录 B 危险源与隐患、附录 C 堤防台账、附录 D 异常值处理记录、签署与盖章页。
+- **省市平台上报**：快照打包、HMAC-SHA256 签名、`X-Batch-Id` 幂等约定、失败重试、最近成功批次与本地最新观测对账；设置 `PROVINCE_REPORT_ENABLED=1` 后按间隔自动上报，也可在报表页手动推送/重试。
+
+## 页面
+
+侧边栏：总览、数字孪生、一张图、运行管理矩阵、风险防控、堤防运管、管护运维、预报预演、知识库、管理台账、AI 助手、雨水情、安全监测、预警、巡检、报表。
+
+## SL651 设备模拟
+
+```bash
+# HTTP 单次（默认上游水位站 3120010001）
+../.venv/bin/python scripts/sl651_simulator.py --once
+
+# HTTP 每 5 秒；水位超过 185.6m 触发 1 级预警
+../.venv/bin/python scripts/sl651_simulator.py --interval 5 --level-base 185.7
+
+# TCP 监听
+../.venv/bin/python -m app.sl651_server --port 9500
+../.venv/bin/python scripts/sl651_tcp_client.py --once --level-base 185.7
+
+# TCP 压测（10 连接 × 20 帧）
+../.venv/bin/python scripts/sl651_tcp_stress.py --connections 10 --frames 20
+```
+
+协议编解码在 `app/services/sl651.py`。真实 RTU 上线前必须做一次字段偏移、时区与 CRC 比对。
+
+## 断网续传
+
+```bash
+../.venv/bin/python scripts/backfill_simulator.py --hours 24 --interval 10 --replay
+```
+
+- `POST /api/ingest/backfill` 同一 `batch_id` 重复提交返回原结果。
+- `GET /api/ingest/quality?station_id=&metric=&hours=24` 返回实际/应有样本、缺失、超采样、缺口段。
+- 移动端巡检离线队列使用 `client_uuid` 幂等，断网重试不会重复写记录。
+
+## 数字孪生
+
+平台「数字孪生」页签内嵌 TvT.js 三维插件，读数来自 `/api/twin/snapshot`：
+
+```bash
+cd reference/04-frontend3d/three-vue-tres
+npx cross-env FES_ENV=predev fes dev --port 8100
+```
+
+- 父窗口通过 `postMessage({type:'ros:auth', token, platformUrl, siteId})` 授权；token 不写 URL、不落 iframe localStorage。
+- 平台点位实时；闸门、坝后渗流量等未接入点位继续标注“本地情景模拟（非实测）”。
+- 三维地形/坝体/水尺为程序化示意，不是真实测绘成果；未接 DEM/倾斜摄影/BIM。
+- 修改 `demos/reservoir-twin/` 后同步到 `reference/04-frontend3d/three-vue-tres/src/plugins/reservoir/`。
+
+## 部署与安全
+
+```bash
+# 备份数据库 + uploads
+scripts/backup.sh
+
+# 恢复（覆盖当前数据，必须显式确认）
+scripts/restore.sh backups/reservoir-os-*.tar.gz --yes
+
+# 离线包（建议 WITH_WHEELS=1）
+WITH_WHEELS=1 scripts/build_offline_package.sh
+
+# Docker / Colima
+docker compose -f deploy/docker-compose.yml up -d --build
+```
+
+已实现安全基线：JWT UTC、PBKDF2 12 万次、密码策略、登录失败锁定、四角色 RBAC、按水库隔离、管理员用户管理（建号/分配水库/重置密码）、写审计、安全响应头、上传校验去 EXIF、未配置叫应留痕。
+
+上线前仍需：HTTPS、CORS 白名单、默认密码替换、关闭演示数据、备份演练、日志轮转、等保测评、信创适配。详见 [`docs/tech/DEPLOYMENT.md`](docs/tech/DEPLOYMENT.md)。
+
+## 数据库迁移
+
+- 初始基线：`migrations/versions/e28aebe024e3_initial_schema.py`（16 表）
+- 运管能力：`migrations/versions/9b2fc3db650d_operations_capabilities.py`（堤防/风险/资源/处置/资产/管护/档案/知识库/上报/流量曲线 + 新字段）
+- 备件/SLA：`migrations/versions/3255afbdb46c_spare_parts_and_service_contracts.py`（备件库存、运维/SLA 合同）
+- 测点台账/质量/平台巡检：`migrations/versions/82eaee10a565_station_instruments_quality_and_.py`
+- 高级预警模型/唯一索引：`migrations/versions/a1b2c3d4e5f6_alarm_models_and_ingest_scale.py`，当前共 31 表
+
+```bash
+DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alembic upgrade head
+```
+
+旧 SQLite 库升级前先备份；结构与基线一致时先 `alembic stamp e28aebe024e3` 再 `upgrade head`。生产可设 `USE_ALEMBIC=1` 启动自动升级。
+
+## 测试
+
+```bash
+cd platform
+../.venv/bin/python -m pytest -q
+# 57 passed
+
+# 浏览器冒烟（自行启动临时库服务）
+../.venv/bin/python scripts/e2e_smoke.py
+
+# 接入基准（临时库，结束自动清理）
+scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
+```
+
+覆盖：SL651 编解码/切帧、HTTP/TCP 入库、批量去重/唯一索引、补传/质量、阈值/变化率/趋势/外推/复合预警、抑制/升级叫应、巡检/照片/离线幂等、地图/孪生、矩阵、管理台账、堤防、六项机制、资产/管护/鉴定、流量、预报预演、知识库/RAG、省市上报签名与重试、登录锁定/改密、报表/迁移、时区、`/metrics`。
+
+## API 速览
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/auth/login`、`/change-password` | 登录、改密 |
+| GET | `/api/sites`、`/stations`、`/dashboard/*` | 水库/测站/总览/时序 |
+| POST | `/api/ingest/*` | 观测、SL651、补传（`X-API-Key`） |
+| GET/POST | `/api/alarm-rules`、`/alarms`、`/notifications/*` | 五类规则、预警、叫应通道/短信测试 |
+| GET | `/metrics`、`/api/metrics` | Prometheus 文本指标（可设 `METRICS_TOKEN`） |
+| GET/POST | `/api/inspection/*` | 点位/路线/任务/记录/照片/隐患/二维码 |
+| GET/POST | `/api/dike/*` | 堤防分段与汇总 |
+| GET/POST | `/api/risk/*` | 危险源、风险分级、资源、处置、六项机制看板 |
+| GET/POST | `/api/ops/*` | 资产、管护工单、档案鉴定、备件、SLA 合同、平台巡检、流量、闸门、运维体检 |
+| GET/POST | `/api/stations/import`、`/api/instruments` | 测点 CSV 导入、仪器履历、检定证书 |
+| POST/PATCH | `/api/quality/scan`、`/api/measurements/{id}/quality` | 异常值扫描、质量标记 |
+| GET | `/api/forecast/*` | 简化预报、闸门预演 |
+| GET/POST | `/api/knowledge/*` | 知识库文档与检索 |
+| GET/POST | `/api/reporting/*` | 省市上报状态/推送/重试/日志 |
+| GET | `/api/reports/*.xlsx`、`/integrity.html`、`/integrity.docx` | 报表 |
+| GET | `/api/matrix/overview`、`/api/assistant/ask` | 矩阵、助手 |
+
+OpenAPI：<http://127.0.0.1:8796/docs>
+
+## 当前边界（必须向客户说明）
+
+- **视频监控/GB28181/水尺识别叠加**：未接入，需摄像头、WVP-GB28181-pro、ZLMediaKit。
+- **真实 RTU**：SL651 已模拟验证，仍需现场联调字段偏移、时区、北斗链路。
+- **洪水预报/联合调度**：当前为简化水量平衡外推，不是专业模型；不得作为调度依据。
+- **短信/企微/省市上报**：代码与留痕已实现，需客户提供网关、密钥、接口字段。
+- **等保/国密/信创/检测报告/软著**：未取得第三方测评或证书，需项目阶段投入。
+- **大模型**：可选配置；未配置时只用平台数据与知识库。
+- **SQLite 单机**：开发机短时基准约 1.9 万点/秒（100k 点、批量 500），但这不是生产容量承诺；多库/市级部署请切 PostgreSQL，并补 72 小时浸泡、混合负载与故障注入后再谈 SLA。
+
+## 目录
+
+```
+platform/
+  app/
+    api/          auth/core/ingest/alarms/inspections/reports/twin/matrix/
+                  dike/risk/operations/forecast/knowledge/reporting/assistant
+    services/     sl651/alarm_engine/notifications/rag/forecast/reporting/reports/observability
+    static/       离线 SPA、Leaflet 底图、PWA
+    models.py     31 张业务表
+  migrations/     Alembic 基线与增量
+  scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
+  deploy/         Dockerfile、compose、nginx、离线安装说明
+  tests/          57 项 pytest
+```
