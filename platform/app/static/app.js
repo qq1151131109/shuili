@@ -557,11 +557,27 @@ async function loadStations() {
 }
 
 // ---------------- navigation ----------------
-$("#nav").addEventListener("click", (e) => {
+const mobileNavToggle = $("#mobile-nav-toggle");
+const nav = $("#nav");
+function setNavOpen(open) {
+  if (!mobileNavToggle || !nav) return;
+  nav.classList.toggle("open", open);
+  mobileNavToggle.setAttribute("aria-expanded", String(open));
+  mobileNavToggle.textContent = open ? "收起功能" : "全部功能";
+}
+if (mobileNavToggle) mobileNavToggle.onclick = () => setNavOpen(!nav.classList.contains("open"));
+nav.addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-view]");
   if (!btn) return;
-  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("active", b === btn));
+  document.querySelectorAll("#nav button[data-view]").forEach((b) => {
+    const active = b === btn;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   state.view = btn.dataset.view;
+  btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+  setNavOpen(false);
   renderView(state.view);
 });
 $("#refresh").addEventListener("click", () => renderView(state.view));
@@ -1838,13 +1854,13 @@ async function renderKnowledge() {
       <section class="panel"><h3>文档库 <span class="muted">${docs.length} 篇</span></h3><div class="doc-list">${docCards}</div></section>
       <section class="panel">
         <h3>登记文档</h3>
-        <form id="knowledge-form">
+        <form id="knowledge-form" class="knowledge-form">
           <label class="small muted">类别<select id="doc-category">${Object.entries(KNOWLEDGE_CATEGORIES).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}</select></label>
           <label class="small muted">标题<input id="doc-title" placeholder="青山水库调度规程" required></label>
           <label class="small muted">正文<textarea id="doc-content" placeholder="粘贴制度/预案/规范原文，检索与助手引用均基于此正文"></textarea></label>
           <label class="small muted">标签（逗号分隔）<input id="doc-tags" placeholder="调度,汛限水位"></label>
           <label class="small muted">来源<input id="doc-source" placeholder="文件号/发布单位"></label>
-          ${isAdmin ? `<label class="small muted" style="display:flex;flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input id="doc-global" type="checkbox" style="width:auto"> 全局文档（所有水库可用）</label>` : ""}
+          ${isAdmin ? `<label class="knowledge-form-global"><input id="doc-global" type="checkbox"> 全局文档（所有水库可用）</label>` : ""}
           <div class="actions" style="display:flex;gap:8px;margin-top:14px"><button class="primary" type="submit" style="flex:1">登记</button></div>
           <p class="muted small" style="margin-top:8px">提示：只登记有权使用的文本；平台不自动抓取外部资料。</p>
         </form>

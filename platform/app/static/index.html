@@ -28,23 +28,36 @@
   <div id="app" class="app hidden">
     <aside class="sidebar">
       <div class="brand"><span class="brand-mark small">水</span><div><b>水库运行安全</b><small>Reservoir OS</small></div></div>
-      <nav id="nav">
-        <button data-view="overview" class="active">总览</button>
-        <button data-view="twin">数字孪生</button>
-        <button data-view="gis">一张图</button>
-        <button data-view="matrix">运行管理矩阵</button>
-        <button data-view="risk">风险防控</button>
-        <button data-view="dike">堤防运管</button>
-        <button data-view="ops">管护运维</button>
-        <button data-view="forecast">预报预演</button>
-        <button data-view="knowledge">知识库</button>
-        <button data-view="management">管理台账</button>
-        <button data-view="assistant">AI 助手</button>
-        <button data-view="rain">雨水情</button>
-        <button data-view="safety">安全监测</button>
-        <button data-view="alarms">预警</button>
-        <button data-view="inspection">巡检</button>
-        <button data-view="reports">报表</button>
+      <button id="mobile-nav-toggle" class="ghost small-btn" type="button" aria-expanded="false" aria-controls="nav">全部功能</button>
+      <nav id="nav" aria-label="功能导航">
+        <div class="nav-section">
+          <div class="nav-section-title">运行监测</div>
+          <button data-view="overview" class="active">总览</button>
+          <button data-view="twin">数字孪生</button>
+          <button data-view="gis">一张图</button>
+          <button data-view="rain">雨水情</button>
+          <button data-view="safety">安全监测</button>
+        </div>
+        <div class="nav-section">
+          <div class="nav-section-title">风险与处置</div>
+          <button data-view="alarms">预警</button>
+          <button data-view="inspection">巡检</button>
+          <button data-view="risk">风险防控</button>
+          <button data-view="forecast">预报预演</button>
+        </div>
+        <div class="nav-section">
+          <div class="nav-section-title">工程与管护</div>
+          <button data-view="matrix">运行管理矩阵</button>
+          <button data-view="dike">堤防运管</button>
+          <button data-view="ops">管护运维</button>
+        </div>
+        <div class="nav-section">
+          <div class="nav-section-title">资料与协同</div>
+          <button data-view="knowledge">知识库</button>
+          <button data-view="management">管理台账</button>
+          <button data-view="assistant">AI 助手</button>
+          <button data-view="reports">报表</button>
+        </div>
       </nav>
       <div class="sidebar-foot">
         <div id="user-box"></div>
