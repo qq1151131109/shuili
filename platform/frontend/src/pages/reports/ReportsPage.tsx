@@ -1,0 +1,23 @@
+import { DownloadOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, DatePicker, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import dayjs from 'dayjs';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { api, download } from '../../api/client';
+import { PageHeader } from '../../components/PageChrome';
+import { useAuth } from '../../auth/AuthProvider';
+import { useSite } from '../../sites/SiteProvider';
+
+export function ReportsPage() {
+  const { siteId, stations } = useSite(); const { user } = useAuth(); const qc = useQueryClient(); const [month, setMonth] = useState(dayjs());
+  const water = stations.find((s) => s.metric === 'water_level'); const rain = stations.find((s) => s.metric === 'rainfall'); const year = month.year(); const monthNo = month.month() + 1;
+  const status = useQuery({ queryKey: ['reporting-status', siteId], queryFn: () => api<any>(`/api/reporting/status?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const logs = useQuery({ queryKey: ['reporting-logs', siteId], queryFn: () => api<any[]>(`/api/reporting/logs?site_id=${siteId}&limit=20`), enabled: Boolean(siteId) });
+  const canPush = user?.role === 'admin' || user?.role === 'manager';
+  const files = useMemo(() => [{ key: 'water', title: '水位月报', path: water ? `/api/reports/water-level.xlsx?site_id=${siteId}&station_id=${water.id}&year=${year}&month=${monthNo}` : '', name: '水位月报.xlsx' }, { key: 'rain', title: '雨量月报', path: rain ? `/api/reports/rainfall.xlsx?site_id=${siteId}&station_id=${rain.id}&year=${year}&month=${monthNo}` : '', name: '雨量月报.xlsx' }, { key: 'safety', title: '安全监测汇总', path: `/api/reports/safety.xlsx?site_id=${siteId}`, name: '安全监测汇总.xlsx' }, { key: 'integrity', title: '整编报告 HTML', path: `/api/reports/integrity.html?site_id=${siteId}&year=${year}&month=${monthNo}`, name: '整编报告.html' }, { key: 'docx', title: '整编报告 Word', path: `/api/reports/integrity.docx?site_id=${siteId}&year=${year}&month=${monthNo}`, name: '整编报告.docx' }], [siteId, water, rain, year, monthNo]);
+  async function push(path: string) { try { await api(path, { method: 'POST' }); message.success('请求已提交'); await qc.invalidateQueries({ queryKey: ['reporting-status', siteId] }); await qc.invalidateQueries({ queryKey: ['reporting-logs', siteId] }); } catch (e) { message.error(e instanceof Error ? e.message : '操作失败'); } }
+  return <div className="page-wrap"><PageHeader title="报表与上报" description="月报、安全汇总、整编交付与省市平台上报" extra={<Space><Typography.Text>统计月份</Typography.Text><DatePicker picker="month" value={month} onChange={(v) => v && setMonth(v)} allowClear={false} /></Space>} />
+    <Row gutter={[16, 16]}>{files.map((file) => <Col xs={24} sm={12} xl={8} key={file.key}><Card title={file.title} extra={<Button disabled={!file.path} icon={<DownloadOutlined />} onClick={() => void download(file.path, file.name)}>下载</Button>}><Typography.Text type="secondary">{file.path ? '数据来自平台接入测站，正式归档前需人工复核。' : '未找到对应指标测站，暂不能生成。'}</Typography.Text></Card></Col>)}</Row>
+    <Card className="section-row" title="省市平台上报" extra={canPush && <Space><Button icon={<SendOutlined />} onClick={() => void push(`/api/reporting/push?site_id=${siteId}`)}>立即上报</Button><Button icon={<ReloadOutlined />} onClick={() => void push(`/api/reporting/retry?site_id=${siteId}`)}>重试失败批次</Button></Space>}>{status.isError ? <Alert type="error" message="上报状态加载失败" showIcon /> : <Row gutter={[16, 16]}>{[['enabled', '已启用'], ['url_configured', '已配置地址'], ['signed', '签名配置'], ['pending', '待上报'], ['failed', '失败'], ['sent', '已发送']].map(([key, title]) => <Col xs={12} md={8} xl={4} key={key}><Statistic title={title} value={status.data?.[key] === true ? '是' : status.data?.[key] === false ? '否' : status.data?.[key] ?? 0} /></Col>)}<Col span={24}><Alert type={status.data?.note?.includes('未') || !status.data?.enabled ? 'warning' : 'info'} showIcon message={status.data?.note || '上报状态已读取'} /></Col></Row>}</Card>
+    <Card className="section-row" title="上报日志" loading={logs.isLoading}><Table rowKey="id" dataSource={logs.data || []} columns={[{ title: '批次', dataIndex: 'batch_id' }, { title: '目标', dataIndex: 'target' }, { title: '条数', dataIndex: 'item_count' }, { title: '状态', dataIndex: 'status', render: (v) => <Tag color={v === 'sent' ? 'success' : v === 'failed' ? 'error' : 'default'}>{v}</Tag> }, { title: '错误', dataIndex: 'error', render: (v) => v || '—' }, { title: '时间', dataIndex: 'created_at' }]} /></Card><Alert className="section-row" type="info" showIcon message="整编结论需人工复核" description="平台生成报表不代表完成法定审核、检定证书核验或单位盖章流程。" /></div>;
+}

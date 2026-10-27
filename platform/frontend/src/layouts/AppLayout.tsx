@@ -9,7 +9,7 @@ const { Content } = Layout;
 
 const groups = [
   { name: '运行监测', key: 'monitoring', icon: <DashboardOutlined />, children: [
-    { path: '/overview', name: '总览' }, { path: '/monitoring/rain', name: '雨水情' }, { path: '/monitoring/safety', name: '安全监测' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> },
+    { path: '/overview', name: '总览' }, { path: '/monitoring/rain', name: '雨水情' }, { path: '/monitoring/safety', name: '安全监测' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> },
   ]},
   { name: '风险与处置', key: 'risk', icon: <BellOutlined />, children: [
     { path: '/alarms', name: '预警' }, { path: '/inspection', name: '巡检' }, { path: '/risk', name: '风险防控' }, { path: '/forecast', name: '预报预演' },
