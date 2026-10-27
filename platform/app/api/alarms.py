@@ -12,7 +12,7 @@ from ..models import Alarm, AlarmRule, InspectionRoute, InspectionTask, Notifica
 from ..schemas import AlarmClose, AlarmOut, AlarmRuleCreate, AlarmRuleOut, SmsTest
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services.alarm_engine import OPERATORS, RULE_TYPES, ack_alarm, alarm_stats, close_alarm
-from ..services.notifications import send_sms, sms_configured, sms_provider, sms_recipients
+from ..services.notifications import notify_alarm, send_sms, sms_configured, sms_provider, sms_recipients
 
 router = APIRouter(prefix="/api", tags=["alarms"])
 
@@ -260,6 +260,29 @@ def list_notifications(
     ]
 
 
+@router.post("/notifications/{log_id}/retry")
+def retry_notification(
+    log_id: int,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    log = db.get(NotificationLog, log_id)
+    if log is None:
+        raise HTTPException(status_code=404, detail="通知记录不存在")
+    ensure_site_access(user, log.site_id)
+    if log.status != "failed":
+        raise HTTPException(status_code=409, detail="仅失败的通知记录可以重试")
+    alarm = db.get(Alarm, log.alarm_id) if log.alarm_id else None
+    station = db.get(Station, log.station_id) if log.station_id else None
+    if alarm is None or station is None:
+        raise HTTPException(status_code=422, detail="关联预警或测站不存在，无法重试")
+    site = db.get(Site, log.site_id)
+    retried = notify_alarm(db, alarm, station, site)
+    db.commit()
+    db.refresh(retried)
+    return {"id": retried.id, "status": retried.status, "error": retried.error}
+
+
 @router.get("/notifications/channels")
 def notification_channels(
     site_id: int | None = None,
@@ -283,6 +306,10 @@ def notification_channels(
             "receivers": len(sms_recipients(site)),
             "sign_name": settings.sms_sign_name,
             "template_code": settings.sms_template_code,
+        },
+        "voice": {
+            "configured": False,
+            "reason": "未接入语音电话网关；需要运营商 SIP/语音 API 后再启用",
         },
         "note": "未配置的通道不会伪造发送成功；短信通道支持通用 HTTP 网关与阿里云短信。",
     }

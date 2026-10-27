@@ -24,6 +24,11 @@ const ReportsPage = lazy(() => import('./pages/reports/ReportsPage').then((m) =>
 const RiskPage = lazy(() => import('./pages/risk/RiskPage').then((m) => ({ default: m.RiskPage })));
 const DikePage = lazy(() => import('./pages/dike/DikePage').then((m) => ({ default: m.DikePage })));
 const InspectionPage = lazy(() => import('./pages/inspection/InspectionPage').then((m) => ({ default: m.InspectionPage })));
+const InspectionSetupPage = lazy(() => import('./pages/inspection/InspectionSetupPage').then((m) => ({ default: m.InspectionSetupPage })));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const UsersPage = lazy(() => import('./pages/admin/UsersPage').then((m) => ({ default: m.UsersPage })));
+const AuditPage = lazy(() => import('./pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })));
+const SystemPage = lazy(() => import('./pages/system/SystemPage').then((m) => ({ default: m.SystemPage })));
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth();
@@ -56,6 +61,11 @@ function ProtectedRoutes() {
             <Route path="/gis" element={<GisPage />} />
             <Route path="/twin" element={<TwinPage />} />
             <Route path="/inspection" element={<InspectionPage />} />
+            <Route path="/inspection/setup" element={<InspectionSetupPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/users" element={<UsersPage />} />
+            <Route path="/audit" element={<AuditPage />} />
+            <Route path="/system" element={<SystemPage />} />
             <Route path="*" element={<Result status="404" title="页面不存在" subTitle="请从左侧导航选择已接入的业务模块。" />} />
           </Routes>
         </Suspense>

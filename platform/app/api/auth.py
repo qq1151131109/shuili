@@ -12,16 +12,61 @@ from ..models import AuditLog, User
 from ..schemas import LoginRequest, PasswordChange, TokenResponse, UserOut
 from ..security import (
     create_access_token,
+    create_refresh_token,
     create_twin_token,
+    create_upload_token,
+    decode_token,
     ensure_site_access,
     get_current_user,
     hash_password,
     require_roles,
+    user_from_scoped_token,
     validate_password,
     verify_password,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+ROLES = {"admin", "manager", "inspector", "viewer"}
+
+
+def _set_session_cookies(response: Response, user: User) -> None:
+    common = {
+        "httponly": True,
+        "samesite": "lax",
+        "secure": settings.cookie_secure,
+    }
+    response.set_cookie(
+        "ros_refresh",
+        create_refresh_token(user),
+        max_age=settings.refresh_token_days * 24 * 3600,
+        path="/api/auth",
+        **common,
+    )
+    # 浏览器 <img>/证书链接无法带 Bearer，附件路由读取此 HttpOnly Cookie
+    response.set_cookie(
+        "ros_upload",
+        create_upload_token(user),
+        max_age=12 * 3600,
+        path="/uploads",
+        **common,
+    )
+    # 非敏感标记：让前端在从未登录时不必发起一次注定 401 的刷新请求。
+    response.set_cookie(
+        "ros_session",
+        "1",
+        max_age=settings.refresh_token_days * 24 * 3600,
+        path="/",
+        httponly=False,
+        samesite="lax",
+        secure=settings.cookie_secure,
+    )
+
+
+def _clear_session_cookies(response: Response) -> None:
+    response.delete_cookie("ros_refresh", path="/api/auth")
+    response.delete_cookie("ros_upload", path="/uploads")
+    response.delete_cookie("ros_session", path="/")
 
 
 def _audit(db: Session, username: str, action: str, path: str, code: int, request: Request, detail: str = "") -> None:
@@ -82,22 +127,30 @@ def login(
         user.locked_until = None
         db.commit()
     token = create_access_token(user)
-    # 浏览器 <img>/证书链接无法带 Bearer，附件路由读取此 HttpOnly Cookie
-    response.set_cookie(
-        "ros_upload",
-        token,
-        max_age=settings.jwt_expire_minutes * 60,
-        httponly=True,
-        samesite="lax",
-        secure=settings.cookie_secure,
-        path="/uploads",
-    )
+    _set_session_cookies(response, user)
     return TokenResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.post("/refresh")
+def refresh_session(request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    token = request.cookies.get("ros_refresh")
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="会话已失效，请重新登录")
+    payload = decode_token(token)
+    if payload.get("scope") != "refresh":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证")
+    user = user_from_scoped_token(token, db, "refresh")
+    _set_session_cookies(response, user)
+    return {
+        "access_token": create_access_token(user),
+        "token_type": "bearer",
+        "user": UserOut.model_validate(user).model_dump(),
+    }
 
 
 @router.post("/logout")
 def logout(response: Response) -> dict:
-    response.delete_cookie("ros_upload", path="/uploads")
+    _clear_session_cookies(response)
     return {"ok": True}
 
 
@@ -193,6 +246,36 @@ def create_user(
         active=True,
     )
     db.add(user)
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_user(
+    user_id: int,
+    payload: dict,
+    current: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if user.id == current.id and payload.get("active") is False:
+        raise HTTPException(status_code=422, detail="不能停用当前登录账号")
+    if "full_name" in payload:
+        user.full_name = str(payload["full_name"])[:128]
+    if "role" in payload:
+        role = str(payload["role"])
+        if role not in ROLES:
+            raise HTTPException(status_code=422, detail="角色不合法")
+        if user.id == current.id and role != "admin":
+            raise HTTPException(status_code=422, detail="不能取消当前账号的管理员角色")
+        user.role = role
+    if "site_ids" in payload:
+        user.site_ids = [int(x) for x in payload["site_ids"]]
+    if "active" in payload:
+        user.active = bool(payload["active"])
     db.commit()
     db.refresh(user)
     return UserOut.model_validate(user)

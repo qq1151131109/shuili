@@ -23,6 +23,7 @@ import {
   Row,
   Select,
   Space,
+  Steps,
   Table,
   Tag,
   Typography,
@@ -83,6 +84,7 @@ export function InspectionPage() {
   const queryClient = useQueryClient();
   const [taskId, setTaskId] = useState<number>();
   const [recordOpen, setRecordOpen] = useState(false);
+  const [recordStep, setRecordStep] = useState(0);
   const [scanOpen, setScanOpen] = useState(false);
   const [photo, setPhoto] = useState<UploadFile>();
   const [location, setLocation] = useState<GeoPoint | null>(null);
@@ -99,6 +101,7 @@ export function InspectionPage() {
     create_hazard?: boolean;
   }>();
   const recordStatus = Form.useWatch('status', form);
+  const recordPointId = Form.useWatch('point_id', form);
   const autoSyncRef = useRef(false);
 
   const tasksQuery = useQuery({
@@ -162,10 +165,10 @@ export function InspectionPage() {
     },
   });
 
-  const tasks = tasksQuery.data || [];
-  const routes = routesQuery.data || [];
-  const points = pointsQuery.data || [];
-  const hazards = hazardsQuery.data || [];
+  const tasks = useMemo(() => tasksQuery.data || [], [tasksQuery.data]);
+  const routes = useMemo(() => routesQuery.data || [], [routesQuery.data]);
+  const points = useMemo(() => pointsQuery.data || [], [pointsQuery.data]);
+  const hazards = useMemo(() => hazardsQuery.data || [], [hazardsQuery.data]);
   const selectedTask = tasks.find((task) => task.id === taskId) || tasks[0];
   const selectedRoute = routes.find((route) => route.id === selectedTask?.route_id);
 
@@ -192,7 +195,7 @@ export function InspectionPage() {
       }
     },
   });
-  const records = recordsQuery.data || [];
+  const records = useMemo(() => recordsQuery.data || [], [recordsQuery.data]);
 
   const routePoints = useMemo(
     () => (selectedRoute?.point_ids || []).map((id) => points.find((point) => point.id === id)).filter((point): point is InspectionPoint => Boolean(point)),
@@ -338,7 +341,20 @@ export function InspectionPage() {
     setPhoto(undefined);
     setLocation(null);
     setLocationError('');
+    setRecordStep(0);
     setRecordOpen(true);
+  }
+
+  async function nextRecordStep() {
+    if (recordStep === 0) {
+      await form.validateFields(['point_id']);
+      setRecordStep(1);
+      return;
+    }
+    if (recordStep === 1) {
+      await form.validateFields(['status']);
+      setRecordStep(2);
+    }
   }
 
   async function locate() {
@@ -627,52 +643,78 @@ export function InspectionPage() {
         title="填写巡检记录"
         open={recordOpen}
         onCancel={() => setRecordOpen(false)}
-        onOk={() => void form.submit()}
-        okText="提交记录"
-        confirmLoading={submitting}
+        footer={<Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          {recordStep > 0 && <Button onClick={() => setRecordStep((step) => step - 1)}>上一步</Button>}
+          {recordStep < 2
+            ? <Button type="primary" onClick={() => { void nextRecordStep().catch(() => undefined); }}>下一步</Button>
+            : <Button type="primary" loading={submitting} onClick={() => void form.submit()}>提交记录</Button>}
+        </Space>}
         destroyOnClose
       >
+        <Steps
+          size="small"
+          current={recordStep}
+          items={[{ title: '点位与定位' }, { title: '巡检结果' }, { title: '照片与提交' }]}
+          style={{ marginBottom: 18 }}
+        />
         <Form form={form} layout="vertical" onFinish={(values) => void submitRecord(values)}>
-          <Form.Item name="point_id" label="巡查点" rules={[{ required: true, message: '请选择巡查点' }]}>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              options={routePoints.map((point) => ({
-                value: point.id,
-                label: `${point.code} · ${point.name}${recordedPointIds.has(point.id) ? ' · 已记录' : ''}`,
-              }))}
-            />
-          </Form.Item>
-          <Form.Item name="status" label="巡检结果" initialValue="normal">
-            <Select options={[{ value: 'normal', label: '正常' }, { value: 'abnormal', label: '异常' }]} />
-          </Form.Item>
-          <Form.Item name="note" label="现场说明">
-            <Input.TextArea rows={3} placeholder="发现的问题、处置情况或需跟进事项" />
-          </Form.Item>
-          <Form.Item label="现场照片">
-            <Upload
-              accept="image/*"
-              beforeUpload={() => false}
-              maxCount={1}
-              fileList={photo ? [photo] : []}
-              onChange={({ fileList }) => setPhoto(fileList[0])}
-            >
-              <Button icon={<CloudUploadOutlined />}>选择照片</Button>
-            </Upload>
-            <Typography.Text type="secondary">离线时照片会压缩后随记录暂存，联网后自动上传。</Typography.Text>
-          </Form.Item>
-          <Form.Item name="create_hazard" valuePropName="checked">
-            <Checkbox disabled={recordStatus !== 'abnormal'}>同时登记隐患（异常时自动勾选）</Checkbox>
-          </Form.Item>
-          <Space direction="vertical" size={6} style={{ width: '100%' }}>
-            <Space wrap>
-              <Button size="small" icon={<EnvironmentOutlined />} loading={locating} onClick={() => void locate()}>获取定位</Button>
-              <Typography.Text type="secondary">
-                {location ? `经度 ${location.lon.toFixed(6)}，纬度 ${location.lat.toFixed(6)}${location.accuracy ? `，精度约 ${Math.round(location.accuracy)} 米` : ''}` : '提交时自动尝试定位；未授权则记录不带坐标'}
-              </Typography.Text>
+          <div style={{ display: recordStep === 0 ? 'block' : 'none' }}>
+            <Form.Item name="point_id" label="巡查点" rules={[{ required: true, message: '请选择巡查点' }]}>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                options={routePoints.map((point) => ({
+                  value: point.id,
+                  label: `${point.code} · ${point.name}${recordedPointIds.has(point.id) ? ' · 已记录' : ''}`,
+                }))}
+              />
+            </Form.Item>
+            <Button className="section-row" icon={<QrcodeOutlined />} onClick={() => setScanOpen(true)}>扫码定位点位</Button>
+            <Space direction="vertical" size={6} style={{ width: '100%', marginTop: 12 }}>
+              <Space wrap>
+                <Button size="small" icon={<EnvironmentOutlined />} loading={locating} onClick={() => void locate()}>获取定位</Button>
+                <Typography.Text type="secondary">
+                  {location ? `经度 ${location.lon.toFixed(6)}，纬度 ${location.lat.toFixed(6)}${location.accuracy ? `，精度约 ${Math.round(location.accuracy)} 米` : ''}` : '提交时自动尝试定位；未授权则记录不带坐标'}
+                </Typography.Text>
+              </Space>
+              {locationError && <Alert type="warning" showIcon message={locationError} />}
             </Space>
-            {locationError && <Alert type="warning" showIcon message={locationError} />}
-          </Space>
+          </div>
+          <div style={{ display: recordStep === 1 ? 'block' : 'none' }}>
+            <Form.Item name="status" label="巡检结果" initialValue="normal">
+              <Select options={[{ value: 'normal', label: '正常' }, { value: 'abnormal', label: '异常' }]} />
+            </Form.Item>
+            <Form.Item name="note" label="现场说明">
+              <Input.TextArea rows={3} placeholder="发现的问题、处置情况或需跟进事项" />
+            </Form.Item>
+            <Form.Item name="create_hazard" valuePropName="checked">
+              <Checkbox disabled={recordStatus !== 'abnormal'}>同时登记隐患（异常时自动勾选）</Checkbox>
+            </Form.Item>
+          </div>
+          <div style={{ display: recordStep === 2 ? 'block' : 'none' }}>
+            <Alert
+              type={recordStatus === 'abnormal' ? 'warning' : 'success'}
+              showIcon
+              message={`${routePoints.find((point) => point.id === recordPointId)?.name || '未选择点位'} · ${recordStatus === 'abnormal' ? '异常' : '正常'}`}
+              description={recordStatus === 'abnormal' ? '提交后会生成巡检异常记录；勾选登记隐患时同步进入隐患台账。' : '提交后计入任务完成进度。'}
+            />
+            <Form.Item label="现场照片" style={{ marginTop: 16 }}>
+              <Upload
+                accept="image/*"
+                capture="environment"
+                beforeUpload={() => false}
+                maxCount={1}
+                fileList={photo ? [photo] : []}
+                onChange={({ fileList }) => setPhoto(fileList[0])}
+              >
+                <Button icon={<CloudUploadOutlined />}>拍照或选择照片</Button>
+              </Upload>
+              <Typography.Text type="secondary">离线时照片会压缩后随记录暂存，联网后自动上传。</Typography.Text>
+            </Form.Item>
+            <Typography.Text type="secondary">
+              {location ? `定位：${location.lon.toFixed(6)}, ${location.lat.toFixed(6)}` : '未取得定位，提交时仍会再尝试一次。'}
+            </Typography.Text>
+          </div>
         </Form>
       </Modal>
 

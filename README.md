@@ -10,12 +10,13 @@
 
 | 域 | 能力 |
 |---|---|
-| 监测 | 雨水情、安全监测、测站在线状态、数据质量（缺测/突跳/剔除） |
-| 预警 | 阈值/变化率/趋势/外推/复合五类规则、短信/Webhook 叫应、升级、通知记录 |
-| 巡检 | 任务/路线/点位、扫码、定位、照片、离线队列、隐患登记与销号 |
-| 工程管理 | 风险防控六项机制、堤防分段、资产台账、管护工单、档案与安全鉴定 |
-| 决策支持 | 一张图、数字孪生、简化预报预演、运行管理矩阵 |
+| 监测 | 雨水情、安全监测、面雨量估算、测站在线状态、数据质量（缺测/突跳/人工剔除） |
+| 预警 | 阈值/变化率/趋势/外推/复合五类规则、短信/Webhook 叫应、升级、通知重试、声音提醒 |
+| 巡检 | 任务/路线/点位配置、扫码、定位、照片、离线队列、三步填报、隐患登记与销号 |
+| 工程管理 | 风险防控六项机制、堤防分段、资产台账与二维码、管护工单、备件合同、档案与安全鉴定 |
+| 决策支持 | 一张图、数字孪生、简化预报预演、运行管理矩阵、多库横向概览 |
 | 协同 | 报表整编（DOCX/HTML）、省市上报适配、知识库与 AI 助手 |
+| 系统管理 | 用户与水库范围、修改密码、测站与仪器履历、放水曲线、审计日志、系统状态 |
 
 ## 快速开始
 
@@ -39,11 +40,15 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | `make dev` | 启动平台（8796） |
 | `make build` | 构建 React 控制台到 `platform/app/static/console/` |
 | `make typecheck` | 前端 TypeScript 检查 |
-| `make test` | 运行后端 pytest |
+| `make lint` | 前端 ESLint |
+| `make test` | 运行后端 pytest（90 项，覆盖率 84%） |
+| `make test-frontend` | 运行前端 Vitest |
 | `make demo-data` | 刷新演示库的水位、雨量、在线状态（仅演示库） |
 | `make demo` | 启动网页三维演示（8795） |
 | `make gauge` | 启动水尺识别 Demo（8765） |
-| `make backup` | 备份平台数据库与上传附件 |
+| `make backup` | 备份数据库与附件，默认清理 14 天前旧包 |
+| `make prune` | 按保留策略演练清理日志（默认不删观测数据） |
+| `make lock-deps` | 生成 `platform/requirements.lock` |
 
 ## 技术架构
 
@@ -51,7 +56,8 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 - **控制台**：React 18 + TypeScript + Vite + Ant Design ProComponents + TanStack Query + ECharts + React Leaflet。
 - **三维**：TvT.js（Three.js/Vue3）iframe 插件，使用 5 分钟 scoped token 与 `ros:twin-ready`/`ros:auth` 消息协议，不把登录 token 放进 iframe。
 - **交付**：Dockerfile / docker-compose / nginx、离线安装包、数据库与附件备份恢复脚本；不依赖 CDN、远程字体或在线地图。
-- **安全**：JWT Bearer、RBAC、水库可见范围、审计日志、登录失败锁定与密码策略。
+- **安全**：访问令牌只存内存、刷新令牌走 HttpOnly Cookie、RBAC、水库可见范围、审计日志、登录失败锁定与密码策略；生产默认关闭 API 文档，指标端点需令牌。
+- **部署**：Compose 四服务（Web、PostgreSQL、SL651 TCP、每日备份）、离线包、数据保留脚本。
 
 ## 仓库结构
 
@@ -72,6 +78,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | [`platform/README.md`](platform/README.md) | 主产品功能、配置、部署与运维 |
 | [`docs/tech/IMPLEMENTATION-STATUS.md`](docs/tech/IMPLEMENTATION-STATUS.md) | 35 项能力逐项状态与已验证证据 |
 | [`docs/tech/PERFORMANCE.md`](docs/tech/PERFORMANCE.md) | 单机接入性能基线与限制 |
+| [`docs/tech/2026-10-28-剩余工作清单.md`](docs/tech/2026-10-28-剩余工作清单.md) | 已完成/未完成/外部依赖的收口清单 |
 | [`platform/docs/tech/DEPLOYMENT.md`](platform/docs/tech/DEPLOYMENT.md) | 生产部署与安全加固 |
 | [`docs/tech/2026-10-27-演示版功能补齐清单.md`](docs/tech/2026-10-27-演示版功能补齐清单.md) | 演示版功能与两周排期 |
 | [`docs/market/2026-10-27-产品价值主张与销售话术.md`](docs/market/2026-10-27-产品价值主张与销售话术.md) | 销售口径、六问框架与演示脚本 |
@@ -82,7 +89,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 - 真实水位计、雨量计、渗压计、GB28181 视频、短信/企微通道、省级平台字段规范属于外部依赖；未接入时只显示“未接入”，不返回 0 或假数据。
 - 预报预演为水量平衡 + 水位流量曲线的简化模型，**不是专业洪水预报**，不得作为调度依据。
 - 性能数据来自单机 SQLite 短时基线，不构成生产容量承诺；生产建议 PostgreSQL 并单独压测。
-- 平台面向单库/少库的深度管理，保留多库账号与可见范围能力，但不做省级多库汇总大屏。
+- 平台面向单库/少库的深度管理；总览支持县/市多库横向比较，但不做省级监管大屏。
 
 ## 其他技术资产
 

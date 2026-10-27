@@ -121,6 +121,42 @@ def create_station(
     return StationOut.model_validate(station)
 
 
+@router.patch("/stations/{station_id}", response_model=StationOut)
+def update_station(
+    station_id: int,
+    payload: dict,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> StationOut:
+    station = db.get(Station, station_id)
+    if station is None:
+        raise HTTPException(status_code=404, detail="测站不存在")
+    ensure_site_access(user, station.site_id)
+    allowed = {
+        "name",
+        "telemetry_code",
+        "type",
+        "metric",
+        "unit",
+        "lon",
+        "lat",
+        "elevation",
+        "manufacturer",
+        "model",
+        "range_min",
+        "range_max",
+        "accuracy",
+        "expected_interval_minutes",
+        "status",
+    }
+    for key, value in payload.items():
+        if key in allowed:
+            setattr(station, key, value)
+    db.commit()
+    db.refresh(station)
+    return StationOut.model_validate(station)
+
+
 @router.get("/stations/{station_id}/metrics")
 def station_metrics(
     station_id: int,
@@ -198,6 +234,84 @@ def list_measurements(
     rows = db.scalars(stmt.order_by(Measurement.ts.desc()).limit(limit)).all()
     return [MeasurementOut.model_validate(r) for r in rows]
 
+
+@router.get("/dashboard/multi-site")
+def multi_site_overview(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """县/市级多库横向概览；管理员看全部，其他账号只看授权水库。"""
+    visible = _visible_site_ids(user)
+    if visible is None:
+        sites = db.scalars(select(Site).order_by(Site.id)).all()
+    elif visible:
+        sites = db.scalars(select(Site).where(Site.id.in_(visible)).order_by(Site.id)).all()
+    else:
+        sites = []
+    cutoff = platform_now() - timedelta(hours=24)
+    rows = []
+    for site in sites:
+        stations = db.scalars(select(Station).where(Station.site_id == site.id)).all()
+        online = sum(1 for station in stations if station.status == "online")
+        open_alarms = db.scalar(
+            select(func.count()).select_from(Alarm).where(
+                Alarm.site_id == site.id, Alarm.status.in_(["open", "acked"])
+            )
+        ) or 0
+        highest_level = db.scalar(
+            select(func.min(Alarm.level)).where(
+                Alarm.site_id == site.id, Alarm.status.in_(["open", "acked"])
+            )
+        )
+        latest = db.scalars(
+            select(Measurement)
+            .join(Station, Station.id == Measurement.station_id)
+            .where(
+                Measurement.site_id == site.id,
+                Station.metric == "water_level",
+                Measurement.quality == "ok",
+            )
+            .order_by(Measurement.ts.desc())
+            .limit(1)
+        ).first()
+        rainfall = db.scalar(
+            select(func.sum(Measurement.value)).where(
+                Measurement.site_id == site.id,
+                Measurement.metric == "rainfall",
+                Measurement.quality == "ok",
+                Measurement.ts >= cutoff,
+            )
+        ) or 0.0
+        open_hazards = db.scalar(
+            select(func.count()).select_from(Hazard).where(
+                Hazard.site_id == site.id, Hazard.status != "closed"
+            )
+        ) or 0
+        open_tasks = db.scalar(
+            select(func.count()).select_from(InspectionTask).where(
+                InspectionTask.site_id == site.id,
+                InspectionTask.status.in_(["pending", "in_progress", "overdue"]),
+            )
+        ) or 0
+        rows.append(
+            {
+                "site_id": site.id,
+                "site_name": site.name,
+                "region": site.region,
+                "flood_limit_level": site.flood_limit_level,
+                "station_total": len(stations),
+                "station_online": online,
+                "online_rate": round(online / len(stations), 3) if stations else None,
+                "latest_water_level": round(latest.value, 3) if latest else None,
+                "latest_water_level_ts": latest.ts.isoformat() if latest else None,
+                "rainfall_24h": round(float(rainfall), 1),
+                "open_alarms": open_alarms,
+                "highest_alarm_level": highest_level,
+                "open_hazards": open_hazards,
+                "inspection_open": open_tasks,
+            }
+        )
+    return {"sites": rows, "generated_at": platform_now().isoformat()}
 
 @router.get("/dashboard/overview", response_model=OverviewOut)
 def overview(
@@ -345,6 +459,53 @@ def raw_measurements(
         }
         for measurement, station in rows
     ]
+
+
+@router.get("/dashboard/areal-rainfall")
+def areal_rainfall(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=24 * 30),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """面雨量估算：各雨量站累计值取算术平均，明确方法边界。"""
+    ensure_site_access(user, site_id)
+    cutoff = platform_now() - timedelta(hours=hours)
+    rows = db.execute(
+        select(Station.id, Station.name, func.sum(Measurement.value), func.count(Measurement.id))
+        .join(Measurement, Measurement.station_id == Station.id)
+        .where(
+            Measurement.site_id == site_id,
+            Station.metric == "rainfall",
+            Measurement.quality == "ok",
+            Measurement.ts >= cutoff,
+        )
+        .group_by(Station.id, Station.name)
+        .order_by(Station.id)
+    ).all()
+    stations = [
+        {"station_id": station_id, "station_name": name, "total_mm": round(float(total or 0), 1), "samples": count}
+        for station_id, name, total, count in rows
+    ]
+    if not stations:
+        return {
+            "available": False,
+            "hours": hours,
+            "stations": [],
+            "mean_mm": None,
+            "method": "算术平均",
+            "reason": "当前水库没有雨量站或所选时段无有效雨量观测",
+            "note": "面雨量为估算值，不是专业洪水预报结果。",
+        }
+    mean = round(sum(item["total_mm"] for item in stations) / len(stations), 1)
+    return {
+        "available": True,
+        "hours": hours,
+        "stations": stations,
+        "mean_mm": mean,
+        "method": "算术平均",
+        "note": "按各雨量站累计雨量算术平均估算；站点稀疏时仅作趋势参考，不是专业洪水预报结果。",
+    }
 
 
 @router.get("/dashboard/timeseries", response_model=TimeseriesOut)

@@ -149,3 +149,17 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .meeting-stations{display:flex;flex-wrap:wrap;gap:8px}.meeting-stations>div{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;border:1px solid rgba(99,211,232,.18);border-radius:999px;color:#c9e4ed;font-size:12px}.meeting-stations i{width:8px;height:8px;border-radius:50%;background:#ff8787}.meeting-stations .online i{background:#4dd4ac}.meeting-stations small{color:#7fa9ba}
 .meeting-footnote{margin-top:12px;color:#6f95a5;font-size:12px}
 @media (max-width:900px){.meeting-shell{padding:16px}.meeting-top{flex-direction:column;align-items:flex-start}.meeting-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.meeting-main{grid-template-columns:1fr}.meeting-kpi strong{font-size:30px}.meeting-clock{font-size:18px}}
+
+/* 系统状态：Prometheus 文本 */
+.metrics-output{margin:0;padding:14px 16px;max-height:360px;overflow:auto;background:#0f2430;color:#c9e4ed;border-radius:10px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all}
+
+/* 打印：工程档案、报表、巡检记录可直接归档 */
+@media print {
+  @page { margin: 14mm; }
+  .ant-layout-sider, .console-header, .no-print, .ant-btn, .ant-pagination, .ant-tabs-nav { display: none !important; }
+  .ant-layout, .ant-layout-content, .console-content, .page-wrap { background: #fff !important; padding: 0 !important; margin: 0 !important; }
+  .ant-card { break-inside: avoid; box-shadow: none !important; border: 1px solid #d9d9d9 !important; }
+  .ant-card-head { border-bottom: 1px solid #d9d9d9 !important; }
+  .ant-table { font-size: 12px; }
+  a { color: inherit; text-decoration: none; }
+}

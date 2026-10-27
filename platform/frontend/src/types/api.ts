@@ -6,6 +6,7 @@ export interface User {
   full_name: string;
   role: Role;
   site_ids: number[] | null;
+  active?: boolean;
 }
 
 export interface Site {
@@ -49,6 +50,14 @@ export interface Station {
   online?: boolean;
   last_seen_at?: string | null;
   expected_interval_minutes?: number;
+  range_min?: number | null;
+  range_max?: number | null;
+  elevation?: number | null;
+  telemetry_code?: string;
+  manufacturer?: string;
+  model?: string;
+  accuracy?: string;
+  type?: string;
 }
 
 export interface MeasurementValue {
@@ -97,6 +106,8 @@ export interface Alarm {
 
 export interface AlarmRule {
   id: number;
+  site_id?: number;
+  station_id?: number | null;
   name: string;
   rule_type: string;
   metric: string;
@@ -112,6 +123,8 @@ export interface AlarmRule {
   lead_minutes?: number;
   rate_operator?: string;
   rate_threshold?: number | null;
+  message_template?: string;
+  suppress_lower?: boolean;
 }
 
 export interface NotificationChannel {
@@ -125,6 +138,7 @@ export interface NotificationChannel {
 export interface NotificationChannels {
   webhook: NotificationChannel;
   sms: NotificationChannel;
+  voice?: NotificationChannel & { reason?: string };
 }
 
 export interface NotificationLog {

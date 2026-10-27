@@ -46,4 +46,9 @@ fi
 ARCHIVE="$BACKUP_DIR/reservoir-os-$STAMP.tar.gz"
 tar -czf "$ARCHIVE" -C "$WORK" .
 echo "备份完成：$ARCHIVE"
+KEEP_DAYS=${BACKUP_KEEP_DAYS:-14}
+if [[ "$KEEP_DAYS" -gt 0 ]]; then
+  find "$BACKUP_DIR" -name 'reservoir-os-*.tar.gz' -mtime "+$KEEP_DAYS" -print -delete
+  echo "已清理 $KEEP_DAYS 天前的旧备份"
+fi
 echo "恢复：scripts/restore.sh $ARCHIVE --yes"

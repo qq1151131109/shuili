@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api, ApiError, jsonBody } from '../api/client';
+import { api, ensureSession, jsonBody, setAccessToken } from '../api/client';
 import type { User } from '../types/api';
 
 interface AuthContextValue {
@@ -7,6 +7,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -16,12 +17,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('ros_token');
-    if (!token) { setLoading(false); return; }
-    api<User>('/api/auth/me').then(setUser).catch((error) => {
-      if (error instanceof ApiError && error.status === 401) localStorage.removeItem('ros_token');
-      setUser(null);
-    }).finally(() => setLoading(false));
+    localStorage.removeItem('ros_token');
+    if (!document.cookie.includes('ros_session=1')) {
+      setLoading(false);
+      return;
+    }
+    ensureSession()
+      .then((token) => token ? api<User>('/api/auth/me') : null)
+      .then((current) => setUser(current))
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -37,14 +42,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = await api<{ access_token: string; user: User }>('/api/auth/login', {
         method: 'POST', body: jsonBody({ username, password }),
       });
-      localStorage.setItem('ros_token', result.access_token);
+      setAccessToken(result.access_token);
       setUser(result.user);
     },
     async logout() {
       try { await api('/api/auth/logout', { method: 'POST' }); } finally {
-        localStorage.removeItem('ros_token');
+        setAccessToken(null);
         setUser(null);
       }
+    },
+    async refreshUser() {
+      const current = await api<User>('/api/auth/me');
+      setUser(current);
     },
   }), [loading, user]);
 

@@ -50,8 +50,14 @@ class Settings:
     app_version: str = os.getenv("APP_VERSION", "0.3.0")
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./platform.db")
     jwt_secret: str = os.getenv("JWT_SECRET", "dev-only-change-me-please-override-32chars")
-    jwt_expire_minutes: int = _int("JWT_EXPIRE_MINUTES", 480)
+    # 访问令牌只放内存；刷新令牌走 HttpOnly Cookie。默认 60 分钟 / 7 天。
+    jwt_expire_minutes: int = _int("JWT_EXPIRE_MINUTES", 60)
+    refresh_token_days: int = _int("REFRESH_TOKEN_DAYS", 7)
     seed_demo: bool = _bool("SEED_DEMO", True)
+    # 生产默认关闭 /docs、/redoc、/openapi.json；本地演示默认开启
+    enable_api_docs: bool = _bool("ENABLE_API_DOCS", _bool("SEED_DEMO", True))
+    # 数字孪生 iframe 允许来源，逗号分隔；部署时按实际三维地址配置
+    twin_frame_origins: str = os.getenv("TWIN_FRAME_ORIGINS", "http://127.0.0.1:8100")
     use_alembic: bool = _bool("USE_ALEMBIC", False)
     timezone: str = os.getenv("TIMEZONE", "Asia/Shanghai")
     admin_password: str = os.getenv("ADMIN_PASSWORD", "admin123")

@@ -144,7 +144,7 @@ WITH_WHEELS=1 scripts/build_offline_package.sh
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-已实现安全基线：JWT UTC、PBKDF2 60 万次、密码策略、登录失败锁定、四角色 RBAC、按水库隔离（空站点范围=无权，升级迁移自动回填旧用户）、管理员用户管理、写审计、CSP/安全响应头、附件下载鉴权（HttpOnly Cookie 或 Bearer）、上传校验去 EXIF、未配置叫应留痕。`SEED_DEMO=0` 生产模式检测到默认 JWT/设备密钥/管理员密码会拒绝启动。
+已实现安全基线：访问令牌只存内存、刷新令牌 HttpOnly Cookie、JWT UTC、PBKDF2 60 万次、密码策略、登录失败锁定、四角色 RBAC、按水库隔离（空站点范围=无权，升级迁移自动回填旧用户）、管理员用户管理、写审计、CSP/安全响应头、附件下载鉴权（作用域 Cookie 或 Bearer）、上传校验去 EXIF、未配置叫应留痕。`SEED_DEMO=0` 生产模式检测到默认 JWT/设备密钥/管理员密码会拒绝启动；生产默认关闭 `/docs`，`/metrics` 未配置令牌时拒绝访问。
 
 上线前仍需：HTTPS、CORS 白名单、默认密码替换、关闭演示数据、备份演练、日志轮转、等保测评、信创适配。详见 [`docs/tech/DEPLOYMENT.md`](docs/tech/DEPLOYMENT.md)。
 
@@ -167,8 +167,11 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 
 ```bash
 cd platform
-../.venv/bin/python -m pytest -q
-# 72 passed
+../.venv/bin/python -m pytest -q --cov=app
+# 90 passed，覆盖率 84%
+
+# 前端检查
+cd frontend && npm run typecheck && npm run lint && npm run test
 
 # 浏览器冒烟（自行启动临时库服务）
 ../.venv/bin/python scripts/e2e_smoke.py
@@ -183,10 +186,13 @@ scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/auth/login`、`/change-password` | 登录、改密 |
-| GET | `/api/sites`、`/stations`、`/dashboard/*` | 水库/测站/总览/时序 |
+| POST | `/api/auth/login`、`/refresh`、`/change-password` | 登录、刷新会话、改密 |
+| GET/POST/PATCH | `/api/auth/users` | 管理员账号、角色、水库范围、停用 |
+| GET | `/api/sites`、`/stations`、`/dashboard/*` | 水库/测站/总览/时序/面雨量/多库概览 |
+| PATCH | `/api/sites/{id}`、`/api/stations/{id}` | 特征水位/责任体系/测站参数 |
+| GET | `/api/audit-logs`、`/api/health`、`/api/meta` | 审计、健康、版本与能力清单 |
 | POST | `/api/ingest/*` | 观测、SL651、补传（`X-API-Key`） |
-| GET/POST | `/api/alarm-rules`、`/alarms`、`/notifications/*` | 五类规则、预警、叫应通道/短信测试 |
+| GET/POST/PATCH | `/api/alarm-rules`、`/alarms`、`/notifications/*` | 五类规则、预警、叫应通道/短信测试/失败重试 |
 | GET | `/metrics`、`/api/metrics` | Prometheus 文本指标（可设 `METRICS_TOKEN`） |
 | GET/POST | `/api/inspection/*` | 点位/路线/任务/记录/照片/隐患/二维码 |
 | GET/POST | `/api/dike/*` | 堤防分段与汇总 |
@@ -227,5 +233,5 @@ platform/
   migrations/     Alembic 基线与增量
   scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
   deploy/         Dockerfile、compose、nginx、离线安装说明
-  tests/          72 项 pytest
+  tests/          90 项 pytest
 ```

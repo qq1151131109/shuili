@@ -37,8 +37,9 @@
 
 ## 已知技术债（2026-10 复核，改相关模块前先确认是否已修）
 
-- JWT 仍存 `localStorage`（`platform/frontend/src/auth/AuthProvider.tsx`），等保改造未做。
+- 访问令牌已改为内存 + HttpOnly 刷新 Cookie；`ros_upload` 为作用域附件 Cookie，不要再改回 localStorage。
 - 真实 RTU/视频/短信/企微/省市字段映射仍需现场或伙伴联调；未接入前不得对外承诺。
+- 设备全生命周期审批流、孪生回放/告警定位、视频水尺接入、游标分页、首屏 <500KB 仍未做，详见 `docs/tech/2026-10-28-剩余工作清单.md`。
 - 演示库数据会过期：演示前执行 `make demo-data` 刷新最近 24 小时观测与在线状态；该命令只用于演示库。
 
 ## 文档与验收

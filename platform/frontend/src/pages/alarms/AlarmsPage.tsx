@@ -1,4 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PlusOutlined, SoundOutlined } from '@ant-design/icons';
 import {
   Button,
   Card,
@@ -10,16 +10,16 @@ import {
   Modal,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Timeline,
   Typography,
   message,
 } from 'antd';
-import { ProForm } from '@ant-design/pro-components';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { api, jsonBody } from '../../api/client';
+import { useEffect, useMemo, useRef, useState, type Key } from 'react';
+import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
@@ -44,6 +44,12 @@ export function AlarmsPage() {
   const { user } = useAuth();
   const client = useQueryClient();
   const [selected, setSelected] = useState<Alarm | null>(null);
+  const [selectedKeys, setSelectedKeys] = useState<Key[]>([]);
+  const [ruleOpen, setRuleOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<AlarmRule | null>(null);
+  const [ruleForm] = Form.useForm();
+  const [soundOn, setSoundOn] = useState(() => localStorage.getItem('ros_alarm_sound') === '1');
+  const lastAlertRef = useRef('');
   const alarms = useQuery({ queryKey: ['alarms', siteId], queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
   const stats = useQuery({ queryKey: ['alarm-stats', siteId], queryFn: () => api<AlarmStats>(`/api/alarms/stats?site_id=${siteId}`), enabled: Boolean(siteId) });
   const rules = useQuery({ queryKey: ['alarm-rules', siteId], queryFn: () => api<AlarmRule[]>(`/api/alarm-rules?site_id=${siteId}`), enabled: Boolean(siteId) });
@@ -51,6 +57,30 @@ export function AlarmsPage() {
   const channels = useQuery({ queryKey: ['notification-channels', siteId], queryFn: () => api<NotificationChannels>(`/api/notifications/channels?site_id=${siteId}`), enabled: Boolean(siteId) });
   const manageable = can(user?.role, ['admin', 'manager']);
   const canAck = can(user?.role, ['admin', 'manager', 'inspector']);
+  const rows = useMemo(() => alarms.data || [], [alarms.data]);
+
+  useEffect(() => {
+    if (!soundOn) return;
+    const critical = rows.filter((row) => row.status === 'open' && row.level <= 2);
+    const key = critical.map((row) => row.id).join(',');
+    if (!key || key === lastAlertRef.current) return;
+    lastAlertRef.current = key;
+    try {
+      const context = new AudioContext();
+      [0, 0.35].forEach((delay) => {
+        const oscillator = context.createOscillator();
+        const gain = context.createGain();
+        oscillator.frequency.value = 880;
+        gain.gain.value = 0.08;
+        oscillator.connect(gain).connect(context.destination);
+        oscillator.start(context.currentTime + delay);
+        oscillator.stop(context.currentTime + delay + 0.18);
+      });
+      window.setTimeout(() => void context.close(), 1200);
+    } catch {
+      // 浏览器禁止自动播放时保持静默，界面仍有红色标识。
+    }
+  }, [rows, soundOn]);
 
   async function refresh() {
     await Promise.all([
@@ -58,6 +88,7 @@ export function AlarmsPage() {
       client.invalidateQueries({ queryKey: ['overview', siteId] }),
       client.invalidateQueries({ queryKey: ['overview-alarms', siteId] }),
       client.invalidateQueries({ queryKey: ['alarm-stats', siteId] }),
+      client.invalidateQueries({ queryKey: ['notifications', siteId] }),
     ]);
   }
 
@@ -82,30 +113,48 @@ export function AlarmsPage() {
     }
   }
 
-  const handleRule = () => {
-    Modal.confirm({
-      title: '新增阈值规则',
-      width: 520,
-      content: (
-        <ProForm
-          layout="vertical"
-          onFinish={async (values) => {
-            await api('/api/alarm-rules', { method: 'POST', body: jsonBody({ ...values, site_id: siteId, enabled: true }) });
-            message.success('规则已创建');
-            await client.invalidateQueries({ queryKey: ['alarm-rules', siteId] });
-          }}
-        >
-          <ProForm.Item name="name" label="规则名称" rules={[{ required: true }]}><Input /></ProForm.Item>
-          <ProForm.Item name="station_id" label="测站" rules={[{ required: true }]}><Select options={stations.map((item: Station) => ({ value: item.id, label: item.name }))} /></ProForm.Item>
-          <ProForm.Item name="metric" label="指标" initialValue="water_level"><Input /></ProForm.Item>
-          <ProForm.Item name="threshold_a" label="阈值" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} /></ProForm.Item>
-          <ProForm.Item name="level" label="级别" initialValue={3}><Select options={[1, 2, 3, 4].map((value) => ({ value, label: levelMeta[value].label }))} /></ProForm.Item>
-        </ProForm>
-      ),
-    });
-  };
+  async function batch(action: 'ack' | 'close') {
+    const targets = rows.filter((row) => selectedKeys.includes(row.id) && (action === 'ack' ? row.status === 'open' : row.status !== 'closed'));
+    if (!targets.length) {
+      message.info(action === 'ack' ? '所选预警中没有未处置记录' : '所选预警中没有可关闭记录');
+      return;
+    }
+    for (const row of targets) {
+      try {
+        await api(`/api/alarms/${row.id}/${action}`, { method: 'POST', body: action === 'close' ? jsonBody({ note: '批量关闭' }) : undefined });
+      } catch (error) {
+        message.error(`预警 #${row.id} 处理失败：${error instanceof Error ? error.message : '未知错误'}`);
+      }
+    }
+    message.success(`已处理 ${targets.length} 条预警`);
+    setSelectedKeys([]);
+    await refresh();
+  }
 
-  const rows = alarms.data || [];
+  function openRule(rule?: AlarmRule) {
+    setEditingRule(rule || null);
+    ruleForm.resetFields();
+    ruleForm.setFieldsValue(rule || { metric: 'water_level', operator: 'ge', level: 3, rule_type: 'threshold', cooldown_minutes: 30, enabled: true });
+    setRuleOpen(true);
+  }
+
+  async function saveRule(values: Record<string, unknown>) {
+    try {
+      if (editingRule) {
+        await api(`/api/alarm-rules/${editingRule.id}`, { method: 'PATCH', body: jsonBody(values) });
+        message.success('规则已更新');
+      } else {
+        await api('/api/alarm-rules', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) });
+        message.success('规则已创建');
+      }
+      setRuleOpen(false);
+      setEditingRule(null);
+      await client.invalidateQueries({ queryKey: ['alarm-rules', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存失败');
+    }
+  }
+
   const summary = [
     { label: '未处置', value: stats.data?.open_only ?? rows.filter((row) => row.status === 'open').length, color: '#bd3d39' },
     { label: '已确认', value: stats.data?.acked_alarms ?? rows.filter((row) => row.status === 'acked').length, color: '#d98b1f' },
@@ -125,7 +174,11 @@ export function AlarmsPage() {
       <PageHeader
         title="预警"
         description="触发、叫应、确认、关闭全过程留痕"
-        extra={manageable && <Button type="primary" icon={<PlusOutlined />} onClick={handleRule}>新增规则</Button>}
+        extra={<Space wrap>
+          <Button icon={<SoundOutlined />} type={soundOn ? 'primary' : 'default'} onClick={() => { const next = !soundOn; setSoundOn(next); localStorage.setItem('ros_alarm_sound', next ? '1' : '0'); }}>{soundOn ? '声音提醒已开' : '开启声音提醒'}</Button>
+          <Button icon={<DownloadOutlined />} onClick={() => exportCsv('预警列表.csv', ['级别', '内容', '触发值', '触发时间', '状态', '升级次数'], rows.map((row) => [levelMeta[row.level]?.label || row.level, row.message, row.value, formatBusinessTime(row.triggered_at), statusMeta[row.status]?.label || row.status, row.escalation_count || 0]))}>导出 CSV</Button>
+          {manageable && <Button type="primary" icon={<PlusOutlined />} onClick={() => openRule()}>新增规则</Button>}
+        </Space>}
       />
       <div className="alarm-summary">
         {summary.map((item) => (
@@ -135,13 +188,17 @@ export function AlarmsPage() {
           </div>
         ))}
       </div>
-      <Card title={<Space>预警列表 <Tag color="red">{rows.filter((item) => item.status !== 'closed').length} 未闭环</Tag></Space>}>
+      <Card
+        title={<Space>预警列表 <Tag color="red">{rows.filter((item) => item.status !== 'closed').length} 未闭环</Tag></Space>}
+        extra={manageable && <Space><Button size="small" disabled={!selectedKeys.length} onClick={() => void batch('ack')}>批量确认</Button><Button size="small" danger disabled={!selectedKeys.length} onClick={() => void batch('close')}>批量关闭</Button></Space>}
+      >
         <Table
           rowKey="id"
           loading={alarms.isLoading}
           dataSource={rows}
           onRow={(record) => ({ onClick: () => setSelected(record) })}
           rowClassName="clickable-row"
+          rowSelection={{ selectedRowKeys: selectedKeys, onChange: (keys) => setSelectedKeys(keys) }}
           columns={[
             { title: '级别', dataIndex: 'level', width: 90, render: (value: number) => <Tag color={levelMeta[value]?.color}>{levelMeta[value]?.label || `${value}级`}</Tag> },
             { title: '内容', dataIndex: 'message' },
@@ -165,7 +222,7 @@ export function AlarmsPage() {
       </Card>
 
       <div className="section-row">
-        <Card title={`预警规则 ${rules.data?.length || 0} 条`}>
+        <Card title={`预警规则 ${rules.data?.length || 0} 条`} extra={manageable && <Button size="small" icon={<PlusOutlined />} onClick={() => openRule()}>新增规则</Button>}>
           <Table
             rowKey="id"
             loading={rules.isLoading}
@@ -177,13 +234,14 @@ export function AlarmsPage() {
               { title: '指标', dataIndex: 'metric', render: (value: string) => enumLabel(value) },
               { title: '阈值', dataIndex: 'threshold_a' },
               { title: '级别', dataIndex: 'level', render: (value: number) => <Tag color={levelMeta[value]?.color}>{levelMeta[value]?.label}</Tag> },
-              { title: '状态', dataIndex: 'enabled', render: (value: boolean) => <Tag color={value ? 'success' : 'default'}>{value ? '启用' : '停用'}</Tag> },
+              { title: '启用', dataIndex: 'enabled', width: 90, render: (value: boolean, row) => <Switch size="small" checked={value} disabled={!manageable} onChange={(checked) => void api(`/api/alarm-rules/${row.id}`, { method: 'PATCH', body: jsonBody({ enabled: checked }) }).then(() => client.invalidateQueries({ queryKey: ['alarm-rules', siteId] })).catch((error) => message.error(error instanceof Error ? error.message : '更新失败'))} /> },
+              ...(manageable ? [{ title: '操作', width: 90, render: (_value: unknown, row: AlarmRule) => <Button type="link" onClick={() => openRule(row)}>编辑</Button> }] : []),
             ]}
           />
         </Card>
       </div>
 
-      <RowChannels channels={channels.data} notifications={notifications.data} />
+      <RowChannels channels={channels.data} notifications={notifications.data} onRetry={async (id) => { try { await api(`/api/notifications/${id}/retry`, { method: 'POST' }); message.success('已重新发送'); await refresh(); } catch (error) { message.error(error instanceof Error ? error.message : '重试失败'); } }} />
 
       <Drawer
         title={selected ? `预警详情 · ${selected.message}` : '预警详情'}
@@ -215,21 +273,40 @@ export function AlarmsPage() {
           </>
         )}
       </Drawer>
+
+      <Modal title={editingRule ? '编辑预警规则' : '新增预警规则'} open={ruleOpen} onCancel={() => { setRuleOpen(false); setEditingRule(null); }} onOk={() => void ruleForm.submit()} okText="保存" width={560}>
+        <Form form={ruleForm} layout="vertical" onFinish={saveRule}>
+          <Form.Item name="name" label="规则名称" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="station_id" label="测站" rules={[{ required: true }]}><Select disabled={Boolean(editingRule)} options={stations.map((item: Station) => ({ value: item.id, label: item.name }))} /></Form.Item>
+          <Form.Item name="metric" label="指标" rules={[{ required: true }]}><Input /></Form.Item>
+          <Space size={12} style={{ display: 'flex' }}>
+            <Form.Item name="operator" label="比较符"><Select style={{ width: 120 }} options={[{ value: 'ge', label: '≥' }, { value: 'gt', label: '>' }, { value: 'le', label: '≤' }, { value: 'lt', label: '<' }, { value: 'outside', label: '区间外' }, { value: 'inside', label: '区间内' }]} /></Form.Item>
+            <Form.Item name="threshold_a" label="阈值" rules={[{ required: true }]}><InputNumber style={{ width: 140 }} /></Form.Item>
+            <Form.Item name="threshold_b" label="上限（区间）"><InputNumber style={{ width: 140 }} /></Form.Item>
+          </Space>
+          <Space size={12} style={{ display: 'flex' }}>
+            <Form.Item name="level" label="级别"><Select style={{ width: 120 }} options={[1, 2, 3, 4].map((value) => ({ value, label: levelMeta[value].label }))} /></Form.Item>
+            <Form.Item name="rule_type" label="规则类型"><Select style={{ width: 140 }} options={[{ value: 'threshold', label: '阈值' }, { value: 'rate', label: '变化率' }, { value: 'trend', label: '趋势' }, { value: 'forecast', label: '外推' }, { value: 'compound', label: '复合' }]} /></Form.Item>
+            <Form.Item name="cooldown_minutes" label="冷却（分钟）"><InputNumber min={0} style={{ width: 140 }} /></Form.Item>
+          </Space>
+          <Form.Item name="message_template" label="消息模板"><Input placeholder="{station} {metric} 触发预警：{value}" /></Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
 
-function RowChannels({ channels, notifications }: { channels?: NotificationChannels; notifications?: NotificationLog[] }) {
+function RowChannels({ channels, notifications, onRetry }: { channels?: NotificationChannels; notifications?: NotificationLog[]; onRetry: (id: number) => Promise<void> }) {
   return (
     <div className="section-row">
       <Card title="叫应通道">
         <Space wrap>
-          {['Webhook', '短信'].map((name, index) => {
-            const channel = index === 0 ? channels?.webhook : channels?.sms;
+          {['Webhook', '短信', '语音电话'].map((name, index) => {
+            const channel = index === 0 ? channels?.webhook : index === 1 ? channels?.sms : channels?.voice;
             const tag = <Tag color={channel?.configured ? 'success' : 'default'}>{channel?.configured ? '已配置' : '未配置'}</Tag>;
             return (
               <Card size="small" key={name} title={name} extra={tag}>
-                <Typography.Text type="secondary">{channel?.configured ? '可用于通知' : '未启用，暂不能发送'}</Typography.Text>
+                <Typography.Text type="secondary">{channel?.configured ? '可用于通知' : (channel as { reason?: string } | undefined)?.reason || '未启用，暂不能发送'}</Typography.Text>
               </Card>
             );
           })}
@@ -243,8 +320,9 @@ function RowChannels({ channels, notifications }: { channels?: NotificationChann
           columns={[
             { title: '时间', dataIndex: 'created_at', render: (value: string) => formatBusinessTime(value) },
             { title: '通道', dataIndex: 'channel', render: (value: string) => enumLabel(value) },
-            { title: '状态', dataIndex: 'status', render: (value: string) => enumLabel(value) },
-            { title: '说明', dataIndex: 'error' },
+            { title: '状态', dataIndex: 'status', render: (value: string) => <Tag color={value === 'sent' ? 'success' : value === 'failed' ? 'error' : 'default'}>{enumLabel(value)}</Tag> },
+            { title: '说明', dataIndex: 'error', render: (value: string) => value || '—' },
+            { title: '操作', width: 80, render: (_value: unknown, row: NotificationLog) => row.status === 'failed' ? <Button size="small" type="link" onClick={() => void onRetry(row.id)}>重试</Button> : null },
           ]}
         />
       </Card>

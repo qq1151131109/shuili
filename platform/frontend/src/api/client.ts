@@ -10,20 +10,69 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+// 访问令牌只放内存，页面刷新后用 HttpOnly 刷新 Cookie 换新令牌。
+let accessToken: string | null = null;
+let refreshPromise: Promise<string | null> | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+async function requestToken(): Promise<string | null> {
+  try {
+    const response = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
+    if (response.status === 401 || response.status === 403) {
+      document.cookie = 'ros_session=; Max-Age=0; path=/';
+      return null;
+    }
+    if (!response.ok) return null;
+    const data = (await response.json()) as { access_token?: string };
+    if (!data.access_token) return null;
+    accessToken = data.access_token;
+    return accessToken;
+  } catch {
+    return null;
+  }
+}
+
+export async function ensureSession(): Promise<string | null> {
+  if (accessToken) return accessToken;
+  if (!refreshPromise) {
+    refreshPromise = requestToken().finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+}
+
+async function send(path: string, options: RequestInit, token: string | null): Promise<Response> {
   const headers = new Headers(options.headers);
-  const token = localStorage.getItem('ros_token');
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const response = await fetch(path, { ...options, headers, credentials: 'same-origin' });
+  return fetch(path, { ...options, headers, credentials: 'same-origin' });
+}
+
+export async function api<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
+  let response = await send(path, options, accessToken);
+  if (response.status === 401 && allowRetry && !path.startsWith('/api/auth/')) {
+    const fresh = await ensureSession();
+    if (fresh) {
+      response = await send(path, options, fresh);
+    } else {
+      accessToken = null;
+      window.dispatchEvent(new Event('ros:unauthorized'));
+    }
+  }
   if (!response.ok) {
     let detail: unknown;
     try { detail = await response.json(); } catch { detail = await response.text(); }
     const message = typeof detail === 'object' && detail && 'detail' in detail
       ? String((detail as { detail?: unknown }).detail)
       : `请求失败（${response.status}）`;
-    if (response.status === 401 && token) {
-      localStorage.removeItem('ros_token');
+    if (response.status === 401) {
+      accessToken = null;
       window.dispatchEvent(new Event('ros:unauthorized'));
     }
     throw new ApiError(response.status, message, detail);
@@ -37,13 +86,28 @@ export function jsonBody(value: unknown): BodyInit {
 }
 
 export async function download(path: string, filename: string): Promise<void> {
-  const token = localStorage.getItem('ros_token');
-  const response = await fetch(path, {
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    credentials: 'same-origin',
-  });
+  let response = await send(path, {}, accessToken);
+  if (response.status === 401) {
+    const fresh = await ensureSession();
+    if (fresh) response = await send(path, {}, fresh);
+  }
   if (!response.ok) throw new ApiError(response.status, '下载失败');
   const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+export function exportCsv(filename: string, headers: string[], rows: Array<Array<string | number | null | undefined>>): void {
+  const escape = (value: string | number | null | undefined) => {
+    const text = value === null || value === undefined ? '' : String(value);
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const content = [headers, ...rows].map((row) => row.map(escape).join(',')).join('\r\n');
+  const blob = new Blob([`\ufeff${content}`], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

@@ -7,16 +7,21 @@ import dayjs from 'dayjs';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
+import { useAuth } from '../../auth/AuthProvider';
 import type { RawMeasurement, Station, TimeSeries } from '../../types/api';
 import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display';
 
 const RANGES = [{ value: 24, label: '最近 24 小时' }, { value: 72, label: '最近 3 天' }, { value: 168, label: '最近 7 天' }];
 
-type QualityIssue = { reasons: string[] };
+type QualityIssue = { measurement_id: number; station_id: number; ts: string; value: number; quality: string; note: string; reasons?: string[] };
+type QualityScanResult = { issues: QualityIssue[]; scanned: number; applied?: number };
 type QualityTaskResult = { task_id: number; created: boolean; counts: Record<string, number> };
+type ArealRain = { available: boolean; hours: number; mean_mm: number | null; method: string; reason?: string; note: string; stations: Array<{ station_id: number; station_name: string; total_mm: number; samples: number }> };
 
 export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const { stations, siteId } = useSite();
+  const { user } = useAuth();
+  const canReview = user?.role === 'admin' || user?.role === 'manager';
   const candidates = stations.filter((station) => kind === 'rain' ? ['water_level', 'water_level_down', 'rainfall'].includes(station.metric) : ['pore_pressure', 'displacement'].includes(station.metric));
   const [stationId, setStationId] = React.useState<number>();
   const [hours, setHours] = React.useState(24);
@@ -24,10 +29,11 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const [qualityTaskLoading, setQualityTaskLoading] = React.useState(false);
   const queryClient = useQueryClient();
   const selected = candidates.find((item) => item.id === stationId) || candidates[0];
+  const selectedId = selected?.id;
   React.useEffect(() => {
-    if (!selected) { setStationId(undefined); return; }
-    if (stationId !== selected.id) setStationId(selected.id);
-  }, [selected?.id, stationId]);
+    if (!selectedId) { setStationId(undefined); return; }
+    if (stationId !== selectedId) setStationId(selectedId);
+  }, [selectedId, stationId]);
   const series = useQuery({
     queryKey: ['series', siteId, selected?.id, selected?.metric, hours],
     enabled: Boolean(siteId && selected),
@@ -39,16 +45,21 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     },
   });
   const points = series.data?.station_id === selected?.id ? series.data.points.filter((point) => Number.isFinite(point.value)) : [];
-  const quality = useQuery({ queryKey: ['monitoring-quality', siteId], enabled: Boolean(siteId), queryFn: ({ signal }) => api<{ station_id: number; ts: string; quality: string; note: string }[]>(`/api/quality/issues?site_id=${siteId}&limit=1000`, { signal }) });
+  const quality = useQuery({ queryKey: ['monitoring-quality', siteId], enabled: Boolean(siteId), queryFn: ({ signal }) => api<QualityIssue[]>(`/api/quality/issues?site_id=${siteId}&limit=1000`, { signal }) });
   const qualityScan = useQuery({
     queryKey: ['monitoring-quality-scan', siteId],
     enabled: Boolean(siteId),
-    queryFn: () => api<{ issues: QualityIssue[]; scanned: number }>(`/api/quality/scan?site_id=${siteId}&hours=24`, { method: 'POST' }),
+    queryFn: () => api<QualityScanResult>(`/api/quality/scan?site_id=${siteId}&hours=24`, { method: 'POST' }),
   });
   const raw = useQuery({
     queryKey: ['monitoring-raw', siteId, selected?.id, rawOpen],
     enabled: Boolean(rawOpen && siteId && selected),
     queryFn: () => api<RawMeasurement[]>(`/api/measurements/raw?site_id=${siteId}&station_id=${selected!.id}&limit=200`),
+  });
+  const areal = useQuery({
+    queryKey: ['areal-rainfall', siteId, hours],
+    enabled: Boolean(kind === 'rain' && siteId),
+    queryFn: () => api<ArealRain>(`/api/dashboard/areal-rainfall?site_id=${siteId}&hours=${hours}`),
   });
   const abnormal = (quality.data || []).filter((item) => item.station_id === selected?.id && dayjs(item.ts).valueOf() >= dayjs().subtract(hours, 'hour').valueOf());
   const chartRef = React.useRef<ReactECharts>(null);
@@ -87,9 +98,9 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const description = kind === 'rain' ? '水位与雨量过程，支持按时间范围查看有效观测' : '渗流与变形过程，支持按时间范围查看有效观测';
   const qualityIssues = qualityScan.data?.issues || [];
   const qualityCounts = {
-    threshold: qualityIssues.filter((issue) => issue.reasons.some((reason) => reason.includes('量程'))).length,
-    jump: qualityIssues.filter((issue) => issue.reasons.some((reason) => reason.includes('突跳'))).length,
-    flat: qualityIssues.filter((issue) => issue.reasons.some((reason) => reason.includes('不变'))).length,
+    threshold: qualityIssues.filter((issue) => (issue.reasons || []).some((reason) => reason.includes('量程'))).length,
+    jump: qualityIssues.filter((issue) => (issue.reasons || []).some((reason) => reason.includes('突跳'))).length,
+    flat: qualityIssues.filter((issue) => (issue.reasons || []).some((reason) => reason.includes('不变'))).length,
     offline: stations.filter((station) => station.status !== 'online').length,
   };
   async function createQualityTask() {
@@ -105,12 +116,41 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
       setQualityTaskLoading(false);
     }
   }
+
+  async function markQuality(measurementId: number, nextQuality: string) {
+    try {
+      await api(`/api/measurements/${measurementId}/quality`, { method: 'PATCH', body: JSON.stringify({ quality: nextQuality, note: nextQuality === 'bad' ? '人工复核后剔除' : nextQuality === 'suspect' ? '人工复核标记可疑' : '人工复核恢复正常' }) });
+      message.success('质量标记已更新');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['monitoring-quality', siteId] }),
+        queryClient.invalidateQueries({ queryKey: ['series', siteId] }),
+        queryClient.invalidateQueries({ queryKey: ['monitoring-quality-scan', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '标记失败');
+    }
+  }
+
+  async function applyScan() {
+    if (!siteId) return;
+    try {
+      const result = await api<QualityScanResult>(`/api/quality/scan?site_id=${siteId}&hours=168&apply=true`, { method: 'POST' });
+      message.success(`已扫描近 7 天，标记 ${result.applied ?? 0} 条可疑数据`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['monitoring-quality', siteId] }),
+        queryClient.invalidateQueries({ queryKey: ['series', siteId] }),
+        queryClient.invalidateQueries({ queryKey: ['monitoring-quality-scan', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '扫描标记失败');
+    }
+  }
   return <div className="page-wrap"><PageHeader title={kind === 'rain' ? '雨水情' : '安全监测'} description={description} extra={<Space wrap><Select aria-label="选择监测测站" value={selected?.id} onChange={setStationId} options={candidates.map((item: Station) => ({ value: item.id, label: item.name }))} placeholder="选择测站" style={{ minWidth: 180 }} /><Select aria-label="监测时间范围" value={hours} onChange={setHours} options={RANGES} style={{ minWidth: 140 }} /><Button onClick={() => setRawOpen(true)} disabled={!selected}>原始报文</Button></Space>} />
     {!selected ? <Card><Empty description="暂无对应测站" /></Card> : <><Card title={`${selected.name} · ${enumLabel(selected.metric_label || selected.metric)}`} extra={<Space><Tag color="blue">单位 {unit || '—'}</Tag><Typography.Text type="secondary">{hours === 24 ? '最近 24 小时' : `最近 ${hours / 24} 天`}</Typography.Text></Space>} loading={series.isLoading}><div className="chart-shell" ref={containerRef}>{series.isError ? <Alert type="error" showIcon message="监测数据加载失败" description="请检查测站权限或稍后重试。" /> : points.length === 0 ? <Empty description="当前时间范围暂无有效观测" /> : <ReactECharts ref={chartRef} option={option} style={{ height: 'clamp(280px, 44vh, 390px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />}</div></Card><Space wrap className="boundary-note"><Tag color={gaps ? 'warning' : 'default'}>长采样间隔 {gaps} 处</Tag><Tag color={abnormal.length ? 'warning' : 'default'}>近期质量异常 {quality.isError ? '读取失败' : `${abnormal.length} 条`}</Tag>{abnormal.length > 0 && <Typography.Text type="secondary">异常观测未进入统计与过程线</Typography.Text>}</Space><Row gutter={[16, 16]} className="section-row">{[['最新值', values.at(-1)], ['最小值', values.length ? min : undefined], ['最大值', values.length ? max : undefined], ['样本数', values.length]].map(([title, value]) => <Col xs={12} xl={6} key={String(title)}><Card><Statistic title={title as string} value={title === '样本数' ? (value ?? 0) : formatValue(value, decimals)} suffix={title === '样本数' ? '条' : typeof value === 'number' ? unit : undefined} /></Card></Col>)}</Row><Typography.Paragraph className="boundary-note" type="secondary">数据时间：{points.length ? `${formatBusinessTime(points[0].ts)} 至 ${formatBusinessTime(points.at(-1)?.ts)}` : '暂无数据'}</Typography.Paragraph></>}
       <Card
         className="section-row"
         title="数据质量巡检"
-        extra={<Button loading={qualityTaskLoading} onClick={() => void createQualityTask()}>生成数据巡检任务</Button>}
+        extra={<Space wrap><Button loading={qualityTaskLoading} onClick={() => void createQualityTask()}>生成数据巡检任务</Button>{user?.role !== 'viewer' && <Button onClick={() => void applyScan()}>扫描近 7 天并标记可疑</Button>}</Space>}
       >
         <Space wrap>
           <Tag color={qualityCounts.threshold ? 'error' : 'default'}>超阈值/量程 {qualityCounts.threshold}</Tag>
@@ -120,9 +160,50 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
           <Tag>已扫描 {qualityScan.data?.scanned ?? 0} 条</Tag>
         </Space>
         <Typography.Paragraph type="secondary" className="boundary-note">
-          扫描最近 24 小时；生成任务时会计入数据缺报与设备离线，任务类型为“数据质量巡检”。扫描只读，不自动修改观测质量。
+          扫描最近 24 小时；生成任务时会计入数据缺报与设备离线。自动扫描只把异常值标为“可疑”，剔除必须人工确认；统计、过程线和报表只使用质量正常的观测。
         </Typography.Paragraph>
       </Card>
+      <Card className="section-row" title={`质量复核 · ${selected?.name || ''}（最近 ${abnormal.length} 条异常）`}>
+        <Table<QualityIssue>
+          rowKey="measurement_id"
+          size="small"
+          dataSource={abnormal}
+          pagination={{ pageSize: 8, hideOnSinglePage: true }}
+          locale={{ emptyText: <Empty description="当前时间范围没有异常观测" /> }}
+          columns={[
+            { title: '时间', dataIndex: 'ts', width: 150, render: (value: string) => formatBusinessTime(value) },
+            { title: '数值', dataIndex: 'value', width: 110, render: (value: number) => formatValue(value, decimals, unit) },
+            { title: '当前标记', dataIndex: 'quality', width: 100, render: (value: string) => <Tag color={value === 'bad' ? 'error' : 'warning'}>{value === 'bad' ? '已剔除' : '可疑'}</Tag> },
+            { title: '原因', dataIndex: 'note', render: (value: string) => value || '—' },
+            ...(canReview ? [{ title: '复核', width: 210, render: (_value: unknown, row: QualityIssue) => <Space><Button size="small" onClick={() => void markQuality(row.measurement_id, 'suspect')} disabled={row.quality === 'suspect'}>标可疑</Button><Button size="small" danger onClick={() => void markQuality(row.measurement_id, 'bad')} disabled={row.quality === 'bad'}>剔除</Button><Button size="small" type="link" onClick={() => void markQuality(row.measurement_id, 'ok')}>恢复</Button></Space> }] : []),
+          ]}
+        />
+      </Card>
+      {kind === 'rain' && (
+        <Card className="section-row" title={`面雨量 · 近 ${hours} 小时`} extra={<Tag>方法：{areal.data?.method || '算术平均'}</Tag>}>
+          {areal.isError ? <Alert type="error" showIcon message="面雨量估算失败" /> : !areal.data?.available ? (
+            <Empty description={areal.data?.reason || '暂无可用于估算的雨量站'} />
+          ) : (
+            <Row gutter={[16, 16]} align="middle">
+              <Col xs={24} md={7}><Statistic title="面雨量估算" value={areal.data.mean_mm ?? '—'} suffix="mm" /></Col>
+              <Col xs={24} md={17}>
+                <Table
+                  rowKey="station_id"
+                  size="small"
+                  pagination={false}
+                  dataSource={areal.data.stations}
+                  columns={[
+                    { title: '雨量站', dataIndex: 'station_name' },
+                    { title: '累计雨量', dataIndex: 'total_mm', render: (value: number) => `${value.toFixed(1)} mm` },
+                    { title: '有效样本', dataIndex: 'samples', render: (value: number) => `${value} 条` },
+                  ]}
+                />
+              </Col>
+            </Row>
+          )}
+          <Typography.Paragraph type="secondary" className="boundary-note">{areal.data?.note || '面雨量为估算值，不是专业洪水预报结果。'}</Typography.Paragraph>
+        </Card>
+      )}
       <Drawer
         title={`原始报文 · ${selected?.name || '全部测站'}`}
         width={760}

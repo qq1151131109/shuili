@@ -56,7 +56,7 @@ from .api import (
 )
 from .config import platform_now, settings
 from .db import SessionLocal, init_db
-from .security import decode_token, ensure_site_access, user_from_token
+from .security import decode_token, ensure_site_access, user_from_scoped_token, user_from_token
 from .seed import seed_if_empty
 from .services.ingest import mark_stale_stations
 from .services.audit import AuditMiddleware
@@ -143,7 +143,13 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         description="水库管理平台：雨水情、安全监测、预警、巡检、报表。",
+        docs_url="/docs" if settings.enable_api_docs else None,
+        redoc_url="/redoc" if settings.enable_api_docs else None,
+        openapi_url="/openapi.json" if settings.enable_api_docs else None,
         lifespan=lifespan,
+    )
+    twin_origins = " ".join(
+        origin.strip() for origin in settings.twin_frame_origins.split(",") if origin.strip()
     )
     app.add_middleware(
         CORSMiddleware,
@@ -165,7 +171,7 @@ def create_app() -> FastAPI:
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: blob:; "
             "style-src 'self' 'unsafe-inline'; script-src 'self'; "
-            "connect-src 'self'; frame-src 'self' http://127.0.0.1:8100; "
+            f"connect-src 'self'; frame-src 'self' {twin_origins}; "
             "object-src 'none'; base-uri 'self'; form-action 'self'",
         )
         if request.url.path.startswith("/api/"):
@@ -260,7 +266,8 @@ def create_app() -> FastAPI:
 
     def _metrics_allowed(token: str | None, authorization: str | None) -> bool:
         if not settings.metrics_token:
-            return True
+            # 演示环境方便运维直接抓取；生产环境未配置令牌时默认拒绝。
+            return settings.seed_demo
         provided = token or ""
         if not provided and authorization and authorization.lower().startswith("bearer "):
             provided = authorization[7:].strip()
@@ -302,6 +309,7 @@ def create_app() -> FastAPI:
         return {
             "app": settings.app_name,
             "version": settings.app_version,
+            "demo_data": settings.seed_demo,
             "implemented": [
                 "auth_rbac",
                 "audit_log",
@@ -357,14 +365,14 @@ def create_app() -> FastAPI:
 
     @app.get("/uploads/{path:path}", include_in_schema=False)
     def serve_upload(path: str, request: Request, db: Session = Depends(get_db)):
-        token = request.cookies.get("ros_upload")
-        if not token:
+        cookie_token = request.cookies.get("ros_upload")
+        if cookie_token:
+            user = user_from_scoped_token(cookie_token, db, "upload")
+        else:
             authorization = request.headers.get("Authorization", "")
-            if authorization.lower().startswith("bearer "):
-                token = authorization[7:].strip()
-        if not token:
-            raise HTTPException(status_code=401, detail="未登录")
-        user = user_from_token(token, db)
+            if not authorization.lower().startswith("bearer "):
+                raise HTTPException(status_code=401, detail="未登录")
+            user = user_from_token(authorization[7:].strip(), db)
         candidate = (upload_dir / path).resolve()
         if not candidate.is_relative_to(upload_dir):
             raise HTTPException(status_code=404, detail="附件不存在")

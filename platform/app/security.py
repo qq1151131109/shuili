@@ -58,7 +58,7 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def create_access_token(user: User) -> str:
+def _base_payload(user: User, *, scope: str | None, expires: timedelta) -> dict:
     # JWT 的 iat/exp 必须用 UTC，不能用业务本地时区，否则会被判为“签发时间在未来”
     now = datetime.now(timezone.utc)
     payload = {
@@ -67,9 +67,36 @@ def create_access_token(user: User) -> str:
         "role": user.role,
         "pwd": int(user.password_changed_at.timestamp() * 1_000_000) if user.password_changed_at else 0,
         "iat": now,
-        "exp": now + timedelta(minutes=settings.jwt_expire_minutes),
+        "exp": now + expires,
     }
-    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+    if scope:
+        payload["scope"] = scope
+    return payload
+
+
+def create_access_token(user: User) -> str:
+    return jwt.encode(
+        _base_payload(user, scope=None, expires=timedelta(minutes=settings.jwt_expire_minutes)),
+        settings.jwt_secret,
+        algorithm="HS256",
+    )
+
+
+def create_refresh_token(user: User) -> str:
+    return jwt.encode(
+        _base_payload(user, scope="refresh", expires=timedelta(days=settings.refresh_token_days)),
+        settings.jwt_secret,
+        algorithm="HS256",
+    )
+
+
+def create_upload_token(user: User) -> str:
+    """附件 Cookie 专用令牌：只允许读取附件，不能调用业务 API。"""
+    return jwt.encode(
+        _base_payload(user, scope="upload", expires=timedelta(hours=12)),
+        settings.jwt_secret,
+        algorithm="HS256",
+    )
 
 
 def create_twin_token(user: User, site_id: int) -> str:
@@ -97,8 +124,7 @@ def decode_token(token: str) -> dict:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证") from exc
 
 
-def user_from_token(token: str, db: Session) -> User:
-    payload = decode_token(token)
+def _user_from_payload(payload: dict, db: Session) -> User:
     try:
         user_id = int(payload["sub"])
     except (KeyError, TypeError, ValueError) as exc:
@@ -110,6 +136,21 @@ def user_from_token(token: str, db: Session) -> User:
     if int(payload.get("pwd", 0)) != current_pwd:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="密码已变更，请重新登录")
     return user
+
+
+def user_from_token(token: str, db: Session) -> User:
+    payload = decode_token(token)
+    # 刷新令牌和附件令牌不能当作业务访问令牌使用；孪生令牌仍允许读取 /api/twin。
+    if payload.get("scope") in {"refresh", "upload"}:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证")
+    return _user_from_payload(payload, db)
+
+
+def user_from_scoped_token(token: str, db: Session, scope: str) -> User:
+    payload = decode_token(token)
+    if payload.get("scope") != scope:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证")
+    return _user_from_payload(payload, db)
 
 
 def get_current_user(

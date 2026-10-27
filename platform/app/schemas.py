@@ -24,6 +24,7 @@ class UserOut(ORMModel):
     full_name: str
     role: str
     site_ids: list[int] = Field(default_factory=list)
+    active: bool = True
 
 
 class TokenResponse(BaseModel):

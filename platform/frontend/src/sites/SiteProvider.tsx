@@ -11,6 +11,7 @@ interface SiteContextValue {
   siteId: number | null;
   loading: boolean;
   setSiteId: (siteId: number) => void;
+  refreshSites: () => void;
 }
 
 const SiteContext = createContext<SiteContextValue | null>(null);
@@ -22,6 +23,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   const [stations, setStations] = useState<Station[]>([]);
   const [siteId, setSiteIdState] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!user) { setSites([]); setStations([]); setSiteIdState(null); return; }
@@ -32,12 +34,12 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       const nextId = nextSites.some((site) => site.id === stored) ? stored : nextSites[0]?.id ?? null;
       setSiteIdState(nextId);
     }).finally(() => setLoading(false));
-  }, [user]);
+  }, [user, version]);
 
   useEffect(() => {
     if (!siteId) { setStations([]); return; }
     api<Station[]>(`/api/stations?site_id=${siteId}`).then(setStations).catch(() => setStations([]));
-  }, [siteId]);
+  }, [siteId, version]);
 
   const value = useMemo(() => ({
     sites, stations, site: sites.find((item) => item.id === siteId) ?? null, siteId, loading,
@@ -46,6 +48,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       queryClient.clear();
       setSiteIdState(nextId);
     },
+    refreshSites() { setVersion((current) => current + 1); },
   }), [loading, queryClient, siteId, sites, stations]);
   return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;
 }

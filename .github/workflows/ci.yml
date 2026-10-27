@@ -29,7 +29,12 @@ jobs:
         run: python -m alembic upgrade head
       - name: Unit and API tests
         working-directory: platform
-        run: python -m pytest -q --cov=app --cov-report=term-missing:skip-covered
+        run: python -m pytest -q --cov=app --cov-report=term-missing:skip-covered --cov-fail-under=80
+      - name: Dependency audit
+        working-directory: platform
+        run: |
+          python -m pip install pip-audit
+          python -m pip_audit -r requirements.lock
       - name: Service worker syntax
         run: node --check platform/app/static/sw.js
 
@@ -46,9 +51,20 @@ jobs:
       - name: Install
         working-directory: platform/frontend
         run: npm ci
+      - name: Dependency audit
+        working-directory: platform/frontend
+        run: npm audit --registry=https://registry.npmjs.org --omit=dev --audit-level=high
+      - name: Lint
+        working-directory: platform/frontend
+        run: npm run lint
+      - name: Frontend unit tests
+        working-directory: platform/frontend
+        run: npm run test
       - name: Typecheck and build
         working-directory: platform/frontend
         run: npm run build
+      - name: Build output is committed
+        run: git diff --exit-code -- platform/app/static/console
 
   browser:
     runs-on: ubuntu-latest

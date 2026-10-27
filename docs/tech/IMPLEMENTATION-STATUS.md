@@ -1,8 +1,31 @@
 # 端到端平台实施状态（0.3.0）
 
-- **更新日期**：2026-10-27
+- **更新日期**：2026-10-28
 - **目标**：把能力地图中的 35 项做到可交付水平；不依赖硬件的部分全部落地
-- **当前结论**：**功能级已具备交付/演示/部署条件；单机接入已有短时性能基线**；真实设备、视频、等保、信创、专业洪水模型仍为外部依赖。本文件只记录已验证事实，不把计划当完成。
+- **当前结论**：**功能级已具备交付/演示/部署条件；安全会话、配置闭环与部署链路已复验**；真实设备、视频、等保、信创、专业洪水模型仍为外部依赖。本文件只记录已验证事实，不把计划当完成。
+
+---
+
+## 0. 2026-10-28 收口（迁移回退与交付缺口）
+
+本轮把旧 SPA 退役时丢失的能力补回 React 控制台，并补上“后端已有、前端无入口”的配置闭环：
+
+| 类别 | 已完成 | 证据 |
+|---|---|---|
+| 账号与安全 | 用户管理（建号/角色/水库范围/停用/重置密码）、修改密码、Refresh Cookie 会话 | `pages/admin/UsersPage.tsx`、`auth/ChangePasswordModal.tsx`、`api/auth.py`；`tests/test_session_and_admin.py` |
+| 水库配置 | 特征水位、责任体系、集雨/水面面积、坐标、测站参数 | `pages/settings/SettingsPage.tsx`、`PATCH /api/sites/{id}`、`PATCH /api/stations/{id}` |
+| 仪器与档案 | 仪器履历、检定证书上传、安全鉴定录入 | `/api/stations/{id}/instruments`、`/api/instruments/{id}/certificate`、工程档案页 |
+| 运维闭环 | 备件库存、服务合同、放水曲线、平台巡检执行 | `pages/operations/OperationsPage.tsx` |
+| 质量闭环 | 异常值人工标可疑/剔除/恢复、近 7 天批量标可疑 | `/api/measurements/{id}/quality`、`/api/quality/scan?apply=true` |
+| 巡检配置 | 点位、路线、任务创建；点位/资产二维码 | `pages/inspection/InspectionSetupPage.tsx`、`components/QrModal.tsx` |
+| 预警与通知 | 规则编辑/停用、批量确认/关闭、失败通知重试、声音提醒 | `pages/alarms/AlarmsPage.tsx`、`POST /api/notifications/{id}/retry` |
+| 管理与排障 | 用户、审计日志、系统状态、CSV 导出 | `/api/audit-logs`、`/api/health`、`/api/meta`、`/api/metrics` |
+| 多库与面雨量 | 多库横向概览、面雨量算术平均估算 | `/api/dashboard/multi-site`、`/api/dashboard/areal-rainfall` |
+| 体验 | 中文 locale、打印样式、演示数据角标、移动端全页 390×844 无横向溢出 | 浏览器实测（见 §2） |
+| 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
+| 工程化 | 90 项后端测试、84% 覆盖率、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
+
+仍未完成的是外部依赖：真实 RTU/GB28181/省级字段映射、30 天误报统计、72h 浸泡、PostgreSQL 并发压测、10 万要素、1 年报表、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。
 
 ---
 
@@ -45,7 +68,7 @@
 | 后台任务租约 | `service_leases` 表 + `services/leases.py`；多实例部署时升级叫应/省报只有持租约实例执行；测站超时自动置 offline |
 | 数据库迁移 | `9b2fc3db650d` + `3255afbdb46c` + `82eaee10a565` + `a1b2c3d4e5f6` + `b2c3d4e5f6a7`；共 31 张业务表；SQLite/PostgreSQL 兼容 |
 
-**测试结果：72 passed**（`platform/` 下 `../.venv/bin/python -m pytest -q`）。
+**测试结果：90 passed，覆盖率 84%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`）；前端 `tsc --noEmit`、ESLint、Vitest 4 项通过。
 **性能基线**：Apple M4 / SQLite 单进程，100k 点 5.25 s（19,043 点/秒）；启用四类高级规则后 50k 点 4.34 s（11,527 点/秒）；2 分钟持续写入 199 万点零错误，p95 约 245 ms。详见 `docs/tech/PERFORMANCE.md`，不构成生产容量承诺。
 **迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 31 张业务表；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
 **离线包验证**：`scripts/build_offline_package.sh` 生成 268 KB 源码包（含迁移/测试/部署脚本/`.env.example`）；`WITH_WHEELS=1` 需联网构建。
@@ -142,7 +165,7 @@
 ## 4. 里程碑
 
 ### M1 P0 底座（已完成）
-M1 时 17 项测试；当前 72 项。
+M1 时 17 项测试；当前 90 项，覆盖率 84%。
 
 ### M2 感知与视频（软件完成，硬件待接）
 - [x] SL651 HTTP/TCP、切帧、去重、压测

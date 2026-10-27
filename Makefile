@@ -4,7 +4,7 @@ NPM ?= npm
 PORT ?= 8796
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev build typecheck test demo-data demo gauge backup
+.PHONY: help setup dev build typecheck lint test test-frontend demo-data demo gauge backup prune lock-deps
 
 help:
 	@echo "水库管理平台常用命令"
@@ -13,11 +13,15 @@ help:
 	@echo "  make dev        启动平台（默认 127.0.0.1:8796）"
 	@echo "  make build      构建 React 控制台到 platform/app/static/console/"
 	@echo "  make typecheck  前端 TypeScript 检查"
+	@echo "  make lint       前端 ESLint"
 	@echo "  make test       运行后端 pytest"
+	@echo "  make test-frontend 运行前端 Vitest"
 	@echo "  make demo-data  刷新演示库的水位/雨量/在线状态（仅演示）"
 	@echo "  make demo       启动网页演示 demos/web-demo（8795）"
 	@echo "  make gauge      启动水尺识别 Demo（8765）"
 	@echo "  make backup     备份平台数据库与上传附件"
+	@echo "  make prune      按保留策略清理日志（默认不删观测数据）"
+	@echo "  make lock-deps  生成 platform/requirements.lock（直接依赖精确版本）"
 	@echo ""
 	@echo "变量：PORT=8796 可改平台端口"
 
@@ -37,8 +41,14 @@ build:
 typecheck:
 	cd platform/frontend && $(NPM) run typecheck
 
+lint:
+	cd platform/frontend && $(NPM) run lint
+
 test:
 	cd platform && $(PY) -m pytest -q
+
+test-frontend:
+	cd platform/frontend && $(NPM) run test
 
 demo-data:
 	cd platform && $(PY) scripts/refresh_demo.py
@@ -51,3 +61,9 @@ gauge:
 
 backup:
 	cd platform && ./scripts/backup.sh
+
+prune:
+	cd platform && $(PY) scripts/prune_data.py --dry-run
+
+lock-deps:
+	cd platform && $(PY) scripts/lock_deps.py

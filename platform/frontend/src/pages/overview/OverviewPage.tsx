@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Table, Tag, Typography } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -83,7 +83,7 @@ function statValue(value: number | null | undefined, unit: string, decimals = 2)
 }
 
 export function OverviewPage() {
-  const { siteId, site, stations } = useSite();
+  const { siteId, site, stations, sites, setSiteId } = useSite();
   const navigate = useNavigate();
   const overview = useQuery({
     queryKey: ['overview', siteId],
@@ -108,6 +108,11 @@ export function OverviewPage() {
     queryKey: ['rain-capacity', siteId],
     enabled: Boolean(siteId),
     queryFn: () => api<RainCapacity>(`/api/forecast/rain-capacity?site_id=${siteId}`),
+  });
+  const multiSite = useQuery({
+    queryKey: ['multi-site'],
+    enabled: sites.length > 1,
+    queryFn: () => api<{ sites: Array<{ site_id: number; site_name: string; flood_limit_level: number | null; latest_water_level: number | null; rainfall_24h: number; station_total: number; station_online: number; open_alarms: number; highest_alarm_level: number | null; open_hazards: number; inspection_open: number }> }>('/api/dashboard/multi-site'),
   });
   const rainSeries = useQuery({
     queryKey: ['overview-rain', siteId, rainStation?.id],
@@ -284,6 +289,29 @@ export function OverviewPage() {
           </Card>
         </Col>
       </Row>
+
+      {sites.length > 1 && (
+        <Card title="多库概览" className="section-row" extra={<Typography.Text type="secondary">点击水库切换当前视图</Typography.Text>}>
+          <Table
+            rowKey="site_id"
+            size="small"
+            pagination={false}
+            loading={multiSite.isLoading}
+            dataSource={multiSite.data?.sites || []}
+            scroll={{ x: 900 }}
+            onRow={(record) => ({ onClick: () => setSiteId(record.site_id), style: { cursor: 'pointer' } })}
+            columns={[
+              { title: '水库', dataIndex: 'site_name', width: 160 },
+              { title: '当前水位', dataIndex: 'latest_water_level', width: 130, render: (value: number | null, row) => value === null ? '暂无数据' : `${value.toFixed(2)} m${row.flood_limit_level !== null ? ` / 汛限 ${row.flood_limit_level.toFixed(2)}` : ''}` },
+              { title: '24h 雨量', dataIndex: 'rainfall_24h', width: 110, render: (value: number) => `${value.toFixed(1)} mm` },
+              { title: '在线测站', width: 110, render: (_value, row) => `${row.station_online}/${row.station_total}` },
+              { title: '未闭环预警', width: 130, render: (_value, row) => row.open_alarms ? <Space size={6}><Tag color={row.highest_alarm_level ? levelMeta[row.highest_alarm_level]?.color : 'red'}>{row.open_alarms} 条</Tag>{row.highest_alarm_level && <span>{levelMeta[row.highest_alarm_level]?.label}</span>}</Space> : <Tag color="success">无</Tag> },
+              { title: '隐患', dataIndex: 'open_hazards', width: 80 },
+              { title: '巡检待办', dataIndex: 'inspection_open', width: 100 },
+            ]}
+          />
+        </Card>
+      )}
 
       <Card title={`测站状态 ${online}/${stations.length} 在线`} className="section-row" extra={<Typography.Text type="secondary">离线测站不参与实时结论</Typography.Text>}>
         <div className="station-strip">

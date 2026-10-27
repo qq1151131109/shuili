@@ -84,7 +84,10 @@ export function GisPage() {
     }
     return Array.from(groups.entries());
   }, [locatedStations]);
-  const sitePosition: LatLon | null = site && hasCoordinate(site.lat) && hasCoordinate(site.lon) ? [site.lat, site.lon] : null;
+  const sitePosition = useMemo<LatLon | null>(
+    () => site && hasCoordinate(site.lat) && hasCoordinate(site.lon) ? [site.lat, site.lon] : null,
+    [site],
+  );
   const mapCenter = useMemo<LatLon | null>(() => {
     if (sitePosition) return sitePosition;
     if (!locatedStations.length) return null;

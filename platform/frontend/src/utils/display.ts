@@ -24,6 +24,7 @@ const ENUM_LABELS: Record<string, string> = {
   major: '重大', high: '较大', medium: '一般', low: '较低', daily: '每日', weekly: '每周', monthly: '每月',
   civil: '土建', communication: '通信', lightning: '防雷接地', video: '视频监控', clean: '清淤', termite: '白蚁防治', mow: '除草', repair: '维修', inspection: '检查',
   sent: '已发送', failed: '失败', skipped: '未发送', registered: '已登记', expired: '已过期', missing: '缺失', ready: '可用', unavailable: '不可用',
+  suspect: '可疑', bad: '剔除',
   enabled: '已启用', disabled: '未启用', active: '启用', inactive: '停用', online: '在线', offline: '离线', material: '物资', equipment: '设备', system: '制度', training: '培训', funding: '资金', drill: '演练', review: '复核',
   dam: '大坝', dike: '堤防', spillway: '溢洪道', power: '供电', other: '其他', rate: '变化率', trend: '趋势', threshold: '阈值', forecast: '外推预警', compound: '复合条件',
   controlled: '已管控', resolved: '已解决', ongoing: '进行中', wecom: '企业微信', webhook: '通知接口', sms: '短信', email: '邮件',
