@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
@@ -59,19 +59,41 @@ def snapshot(
         if current is None or alarm.level < current:
             highest_level[alarm.station_id] = alarm.level
 
-    payload_stations = []
-    for station in stations:
-        rows = db.scalars(
-            select(Measurement)
+    station_ids = [station.id for station in stations]
+    by_station: dict[int, list[Measurement]] = {station.id: [] for station in stations}
+    if station_ids:
+        ranked = (
+            select(
+                Measurement.id.label("id"),
+                func.row_number()
+                .over(
+                    partition_by=Measurement.station_id,
+                    order_by=(Measurement.ts.desc(), Measurement.id.desc()),
+                )
+                .label("rn"),
+            )
+            .join(Station, Station.id == Measurement.station_id)
             .where(
-                Measurement.station_id == station.id,
-                Measurement.metric == station.metric,
+                Measurement.site_id == site_id,
+                Measurement.station_id.in_(station_ids),
+                Measurement.metric == Station.metric,
                 Measurement.quality == "ok",
             )
-            .order_by(Measurement.ts.desc())
-            .limit(points)
-        ).all()
-        rows.reverse()
+            .subquery()
+        )
+        measurement_ids = db.scalars(select(ranked.c.id).where(ranked.c.rn <= points)).all()
+        if measurement_ids:
+            rows = db.scalars(
+                select(Measurement)
+                .where(Measurement.id.in_(measurement_ids))
+                .order_by(Measurement.station_id, Measurement.ts)
+            ).all()
+            for row in rows:
+                by_station.setdefault(row.station_id, []).append(row)
+
+    payload_stations = []
+    for station in stations:
+        rows = by_station.get(station.id, [])
         latest = rows[-1] if rows else None
         level = highest_level.get(station.id)
         tone = "danger" if level is not None and level <= 2 else "warn" if level is not None else "normal"

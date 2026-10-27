@@ -1,0 +1,343 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from ..config import platform_now, to_platform_naive
+from ..db import get_db
+from ..models import Alarm, Hazard, InspectionTask, Measurement, Site, Station, User
+from ..schemas import (
+    MeasurementOut,
+    OverviewOut,
+    SiteCreate,
+    SiteOut,
+    StationCreate,
+    StationOut,
+    TimeseriesOut,
+    TimeseriesPoint,
+)
+from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
+from ..services.alarm_engine import alarm_stats
+from ..services.metrics import label_for, unit_for
+
+router = APIRouter(prefix="/api", tags=["core"])
+
+
+def _visible_site_ids(user: User) -> list[int] | None:
+    return visible_site_ids(user)
+
+
+@router.get("/sites", response_model=list[SiteOut])
+def list_sites(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[SiteOut]:
+    stmt = select(Site).order_by(Site.id)
+    visible = _visible_site_ids(user)
+    if visible is not None:
+        stmt = stmt.where(Site.id.in_(visible))
+    return [SiteOut.model_validate(s) for s in db.scalars(stmt).all()]
+
+
+@router.post("/sites", response_model=SiteOut, status_code=201)
+def create_site(
+    payload: SiteCreate,
+    _: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> SiteOut:
+    if db.scalars(select(Site).where(Site.code == payload.code)).first():
+        raise HTTPException(status_code=409, detail="水库编码已存在")
+    site = Site(**payload.model_dump())
+    db.add(site)
+    db.commit()
+    db.refresh(site)
+    return SiteOut.model_validate(site)
+
+
+@router.get("/sites/{site_id}", response_model=SiteOut)
+def get_site(site_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SiteOut:
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    return SiteOut.model_validate(site)
+
+
+@router.patch("/sites/{site_id}", response_model=SiteOut)
+def update_site(
+    site_id: int,
+    payload: dict,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> SiteOut:
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    allowed = {c.name for c in Site.__table__.columns} - {"id", "code", "created_at"}
+    for key, value in payload.items():
+        if key in allowed:
+            setattr(site, key, value)
+    db.commit()
+    db.refresh(site)
+    return SiteOut.model_validate(site)
+
+
+@router.get("/stations", response_model=list[StationOut])
+def list_stations(
+    site_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[StationOut]:
+    stmt = select(Station).order_by(Station.id)
+    if site_id is not None:
+        ensure_site_access(user, site_id)
+        stmt = stmt.where(Station.site_id == site_id)
+    else:
+        visible = _visible_site_ids(user)
+        if visible is not None:
+            stmt = stmt.where(Station.site_id.in_(visible))
+    return [StationOut.model_validate(s) for s in db.scalars(stmt).all()]
+
+
+@router.post("/stations", response_model=StationOut, status_code=201)
+def create_station(
+    payload: StationCreate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> StationOut:
+    if db.get(Site, payload.site_id) is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, payload.site_id)
+    exists = db.scalars(
+        select(Station).where(Station.site_id == payload.site_id, Station.code == payload.code)
+    ).first()
+    if exists:
+        raise HTTPException(status_code=409, detail="该水库下测站编码已存在")
+    station = Station(**payload.model_dump())
+    db.add(station)
+    db.commit()
+    db.refresh(station)
+    return StationOut.model_validate(station)
+
+
+@router.get("/stations/{station_id}/metrics")
+def station_metrics(
+    station_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    station = db.get(Station, station_id)
+    if station is None:
+        raise HTTPException(status_code=404, detail="测站不存在")
+    ensure_site_access(user, station.site_id)
+    rows = db.execute(
+        select(Measurement.metric, func.count(Measurement.id), func.max(Measurement.ts))
+        .where(Measurement.station_id == station_id)
+        .group_by(Measurement.metric)
+    ).all()
+    metrics = []
+    seen = set()
+    for metric, count, last_ts in rows:
+        latest = db.scalars(
+            select(Measurement)
+            .where(Measurement.station_id == station_id, Measurement.metric == metric)
+            .order_by(Measurement.ts.desc())
+            .limit(1)
+        ).first()
+        metrics.append(
+            {
+                "metric": metric,
+                "label": label_for(metric),
+                "unit": unit_for(metric, station.unit),
+                "count": count,
+                "latest_value": latest.value if latest else None,
+                "latest_ts": last_ts.isoformat() if last_ts else None,
+            }
+        )
+        seen.add(metric)
+    if station.metric not in seen:
+        metrics.insert(
+            0,
+            {
+                "metric": station.metric,
+                "label": label_for(station.metric),
+                "unit": unit_for(station.metric, station.unit),
+                "count": 0,
+                "latest_value": None,
+                "latest_ts": None,
+            },
+        )
+    metrics.sort(key=lambda item: (item["metric"] != station.metric, item["metric"]))
+    return metrics
+
+
+@router.get("/measurements", response_model=list[MeasurementOut])
+def list_measurements(
+    station_id: int,
+    metric: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    limit: int = Query(default=500, ge=1, le=5000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[MeasurementOut]:
+    station = db.get(Station, station_id)
+    if station is None:
+        raise HTTPException(status_code=404, detail="测站不存在")
+    ensure_site_access(user, station.site_id)
+    stmt = select(Measurement).where(Measurement.station_id == station_id)
+    if metric:
+        stmt = stmt.where(Measurement.metric == metric)
+    start_dt = to_platform_naive(start)
+    end_dt = to_platform_naive(end)
+    if start_dt:
+        stmt = stmt.where(Measurement.ts >= start_dt)
+    if end_dt:
+        stmt = stmt.where(Measurement.ts <= end_dt)
+    rows = db.scalars(stmt.order_by(Measurement.ts.desc()).limit(limit)).all()
+    return [MeasurementOut.model_validate(r) for r in rows]
+
+
+@router.get("/dashboard/overview", response_model=OverviewOut)
+def overview(
+    site_id: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OverviewOut:
+    visible = _visible_site_ids(user)
+    site_stmt = select(func.count(Site.id))
+    station_stmt = select(func.count(Station.id))
+    if site_id is not None:
+        ensure_site_access(user, site_id)
+        site_stmt = site_stmt.where(Site.id == site_id)
+        station_stmt = station_stmt.where(Station.site_id == site_id)
+    elif visible is not None:
+        site_stmt = site_stmt.where(Site.id.in_(visible))
+        station_stmt = station_stmt.where(Station.site_id.in_(visible))
+
+    site_count = db.scalar(site_stmt) or 0
+    station_count = db.scalar(station_stmt) or 0
+    online_count = db.scalar(
+        station_stmt.where(Station.status == "online", Station.last_seen_at.is_not(None))
+    ) or 0
+
+    stats = alarm_stats(db, site_id, visible)
+    today = platform_now().replace(hour=0, minute=0, second=0, microsecond=0)
+    measurement_stmt = select(func.count(Measurement.id)).where(Measurement.ts >= today)
+    if site_id is not None:
+        measurement_stmt = measurement_stmt.where(Measurement.site_id == site_id)
+    elif visible is not None:
+        measurement_stmt = measurement_stmt.where(Measurement.site_id.in_(visible))
+    measurements_today = db.scalar(measurement_stmt) or 0
+
+    task_stmt = select(InspectionTask)
+    if site_id is not None:
+        task_stmt = task_stmt.where(InspectionTask.site_id == site_id)
+    elif visible is not None:
+        task_stmt = task_stmt.where(InspectionTask.site_id.in_(visible))
+    tasks = db.scalars(task_stmt).all()
+    now = platform_now()
+    for task in tasks:
+        if task.status in {"pending", "in_progress"} and task.due_at and task.due_at < now:
+            task.status = "overdue"
+    db.commit()
+    open_tasks = sum(1 for t in tasks if t.status in {"pending", "in_progress", "overdue"})
+    overdue_tasks = sum(1 for t in tasks if t.status == "overdue")
+
+    hazard_stmt = select(func.count(Hazard.id)).where(Hazard.status != "closed")
+    if site_id is not None:
+        hazard_stmt = hazard_stmt.where(Hazard.site_id == site_id)
+    elif visible is not None:
+        hazard_stmt = hazard_stmt.where(Hazard.site_id.in_(visible))
+    hazards_open = db.scalar(hazard_stmt) or 0
+
+    latest_water = _latest_measurement(db, site_id, ["water_level", "water_level_up"], visible)
+    latest_rain = _latest_measurement(db, site_id, ["rainfall", "rainfall_1h"], visible)
+
+    return OverviewOut(
+        site_count=site_count,
+        station_count=station_count,
+        online_station_count=online_count,
+        online_rate=round(online_count / station_count, 3) if station_count else 0.0,
+        open_alarms=stats["open_alarms"],
+        alarms_by_level=stats["alarms_by_level"],
+        measurements_today=measurements_today,
+        inspection_open_tasks=open_tasks,
+        inspection_overdue_tasks=overdue_tasks,
+        hazards_open=hazards_open,
+        latest_water_level=latest_water,
+        latest_rainfall=latest_rain,
+    )
+
+
+def _latest_measurement(
+    db: Session, site_id: int | None, metrics: list[str], visible: list[int] | None
+) -> dict | None:
+    stmt = (
+        select(Measurement, Station)
+        .join(Station, Station.id == Measurement.station_id)
+        .where(
+            Measurement.metric.in_(metrics),
+            Measurement.quality == "ok",
+            Station.metric.in_(metrics),
+        )
+        .order_by(Measurement.ts.desc())
+        .limit(1)
+    )
+    if site_id is not None:
+        stmt = stmt.where(Measurement.site_id == site_id)
+    elif visible is not None:
+        stmt = stmt.where(Measurement.site_id.in_(visible))
+    row = db.execute(stmt).first()
+    if row is None:
+        return None
+    measurement, station = row
+    return {
+        "station_id": station.id,
+        "station_name": station.name,
+        "value": measurement.value,
+        "unit": station.unit,
+        "ts": measurement.ts.isoformat(),
+        "quality": measurement.quality,
+    }
+
+
+@router.get("/dashboard/timeseries", response_model=TimeseriesOut)
+def timeseries(
+    station_id: int,
+    metric: str | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    limit: int = Query(default=1000, ge=1, le=10000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TimeseriesOut:
+    station = db.get(Station, station_id)
+    if station is None:
+        raise HTTPException(status_code=404, detail="测站不存在")
+    ensure_site_access(user, station.site_id)
+    end = to_platform_naive(end) or platform_now()
+    start = to_platform_naive(start) or (end - timedelta(days=7))
+    selected_metric = metric or station.metric
+    stmt = select(Measurement).where(
+        Measurement.station_id == station_id,
+        Measurement.metric == selected_metric,
+        Measurement.ts >= start,
+        Measurement.ts <= end,
+    )
+    # 先取最新 N 条，再按时间正序返回，避免固定上限把最新数据截掉
+    rows = list(db.scalars(stmt.order_by(Measurement.ts.desc()).limit(limit)).all())
+    rows.reverse()
+    points = [
+        TimeseriesPoint(ts=r.ts, value=r.value)
+        for r in rows
+        if r.quality == "ok"
+    ]
+    return TimeseriesOut(
+        station_id=station.id,
+        station_name=station.name,
+        metric=selected_metric,
+        unit=unit_for(selected_metric, station.unit),
+        points=points,
+    )

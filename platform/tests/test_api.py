@@ -441,3 +441,13 @@ def test_site_isolation(client, admin_headers, site_id):
 
     allowed = client.get(f"/api/sites/{site2}", headers=headers)
     assert allowed.status_code == 200
+
+
+def test_overview_uses_rain_station_and_counts_overdue(client, admin_headers, site_id):
+    res = client.get(f"/api/dashboard/overview?site_id={site_id}", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["latest_rainfall"] is not None
+    assert body["latest_rainfall"]["unit"] == "mm"
+    assert "雨量" in body["latest_rainfall"]["station_name"]
+    assert body["inspection_open_tasks"] >= body["inspection_overdue_tasks"]

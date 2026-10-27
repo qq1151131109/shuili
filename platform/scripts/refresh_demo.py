@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""刷新演示数据：当前时刻附近的水位/雨量、在线状态、测站坐标与长期一致性。
+
+只用于演示库，不修改真实生产数据。生产环境不要运行。
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import random
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import delete, select
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.config import platform_now  # noqa: E402
+from app.db import SessionLocal  # noqa: E402
+from app.models import Measurement, Site, Station  # noqa: E402
+
+OFFSETS = {
+    "QS-WL-UP": (-0.006, 0.004),
+    "QS-WL-DOWN": (0.005, -0.003),
+    "QS-RG": (0.000, 0.002),
+    "QS-PZ-01": (-0.001, 0.001),
+    "QS-PZ-02": (0.001, 0.001),
+    "QS-GNSS-01": (0.000, 0.005),
+    "QS-VIDEO-01": (0.002, 0.000),
+    "QS-GATE-01": (0.003, 0.001),
+}
+
+
+def value_for(code: str, ts, last: bool) -> float | None:
+    phase = 2 * math.pi * (ts.hour + ts.minute / 60) / 24
+    if code == "QS-WL-UP":
+        return 185.90 if last else round(185.25 + 0.42 * math.sin(phase - 0.8) + 0.06 * math.sin(phase * 3), 3)
+    if code == "QS-WL-DOWN":
+        return round(167.25 + 0.12 * math.sin(phase + 0.4), 3)
+    if code == "QS-RG":
+        if last:
+            return 0.0
+        return 0.0 if random.random() < 0.9 else round(random.uniform(0.2, 2.4), 1)
+    if code == "QS-PZ-01":
+        return round(98.0 + 6.0 * math.sin(phase / 5) + random.uniform(-0.8, 0.8), 3)
+    if code == "QS-PZ-02":
+        return round(94.0 + 4.5 * math.sin(phase / 6) + random.uniform(-0.6, 0.6), 3)
+    if code == "QS-GNSS-01":
+        return round(3.5 + 1.0 * math.sin(phase / 8) + random.uniform(-0.2, 0.2), 3)
+    if code == "QS-GATE-01":
+        return round(32.0 + 8.0 * math.sin(phase / 4) + random.uniform(-1.0, 1.0), 3)
+    return None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--site-id", type=int)
+    parser.add_argument("--hours", type=int, default=24)
+    parser.add_argument("--interval", type=int, default=10, choices=[5, 10, 15, 30, 60])
+    args = parser.parse_args()
+
+    now = platform_now().replace(second=0, microsecond=0)
+    start = now - timedelta(hours=args.hours)
+    stamps = []
+    cursor = start
+    while cursor <= now:
+        stamps.append(cursor)
+        cursor += timedelta(minutes=args.interval)
+
+    with SessionLocal() as db:
+        site = db.get(Site, args.site_id) if args.site_id else db.scalars(select(Site).order_by(Site.id)).first()
+        if site is None:
+            raise SystemExit("没有可刷新的水库；请先初始化演示数据。")
+        stations = db.scalars(select(Station).where(Station.site_id == site.id).order_by(Station.id)).all()
+        if not stations:
+            raise SystemExit("该水库没有测站。")
+
+        removed_mismatch = 0
+        for station in stations:
+            removed_mismatch += db.execute(
+                delete(Measurement).where(
+                    Measurement.station_id == station.id,
+                    Measurement.metric != station.metric,
+                )
+            ).rowcount or 0
+
+        db.execute(delete(Measurement).where(Measurement.site_id == site.id, Measurement.ts >= start))
+
+        inserted = 0
+        for station in stations:
+            offset_lon, offset_lat = OFFSETS.get(station.code, (0.0, 0.0))
+            station.lon = (site.lon or 119.95) + offset_lon
+            station.lat = (site.lat or 30.25) + offset_lat
+            if station.code == "QS-VIDEO-01":
+                station.status = "offline"
+                station.last_seen_at = now - timedelta(hours=2)
+                continue
+            station.status = "online"
+            station.last_seen_at = now
+            for index, ts in enumerate(stamps):
+                value = value_for(station.code, ts, index == len(stamps) - 1)
+                if value is None:
+                    continue
+                db.add(
+                    Measurement(
+                        site_id=site.id,
+                        station_id=station.id,
+                        metric=station.metric,
+                        ts=ts,
+                        value=value,
+                        quality="ok",
+                        source="demo-refresh",
+                    )
+                )
+                inserted += 1
+        db.commit()
+        print(
+            f"已刷新 {site.name}：{len(stations)} 个测站，{inserted} 条观测，"
+            f"清除 {removed_mismatch} 条指标不一致记录；时间范围 {start:%m-%d %H:%M}–{now:%m-%d %H:%M}。"
+        )
+
+
+if __name__ == "__main__":
+    main()

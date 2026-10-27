@@ -1,35 +1,272 @@
-import { Alert, Card, Col, Empty, Progress, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Card, Col, Empty, Progress, Row, Space, Tag, Typography } from 'antd';
+import ReactECharts from 'echarts-for-react';
 import { useQuery } from '@tanstack/react-query';
+import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
-import type { Alarm, Overview } from '../../types/api';
+import { enumLabel, formatBusinessTime } from '../../utils/display';
+import type { Alarm, Overview, Site, Station, TimeSeries } from '../../types/api';
 
-const levelMeta: Record<number, { color: string; label: string }> = { 1: { color: 'red', label: 'Ⅰ级' }, 2: { color: 'orange', label: 'Ⅱ级' }, 3: { color: 'gold', label: 'Ⅲ级' }, 4: { color: 'blue', label: 'Ⅳ级' } };
+const levelMeta: Record<number, { color: string; label: string }> = {
+  1: { color: 'red', label: 'Ⅰ级' },
+  2: { color: 'orange', label: 'Ⅱ级' },
+  3: { color: 'gold', label: 'Ⅲ级' },
+  4: { color: 'blue', label: 'Ⅳ级' },
+};
+
+function levelTag(level: number) {
+  return <Tag color={levelMeta[level]?.color}>{levelMeta[level]?.label || `${level}级`}</Tag>;
+}
+
+function WaterLevelLadder({ site, current }: { site: Site | null; current: number | null }) {
+  if (!site) return <Empty description="请先选择水库" />;
+  const marks = [
+    { key: 'dead', label: '死水位', value: site.dead_level, color: '#8aa0ad' },
+    { key: 'normal', label: '正常蓄水位', value: site.normal_level, color: '#1684a5' },
+    { key: 'flood', label: '汛限水位', value: site.flood_limit_level, color: '#d98b1f' },
+    { key: 'design', label: '设计洪水位', value: site.design_flood_level, color: '#c9403a' },
+    { key: 'check', label: '校核洪水位', value: site.check_flood_level, color: '#8f2f2b' },
+    { key: 'crest', label: '坝顶高程', value: site.crest_elevation, color: '#3a3f45' },
+  ].filter((item): item is { key: string; label: string; value: number; color: string } => typeof item.value === 'number');
+  if (!marks.length && current === null) return <Empty description="特征水位未登记" />;
+  const values = marks.map((item) => item.value);
+  if (current !== null) values.push(current);
+  const min = Math.min(...values) - 0.4;
+  const max = Math.max(...values) + 0.4;
+  const span = Math.max(max - min, 0.1);
+  const pct = (value: number) => Math.max(0, Math.min(100, ((value - min) / span) * 100));
+  const flood = site.flood_limit_level;
+  const crest = site.crest_elevation;
+  const floodPct = flood !== null && flood !== undefined ? pct(flood) : 68;
+  const crestPct = crest !== null && crest !== undefined ? pct(crest) : 96;
+  const currentColor = current !== null && flood !== null && flood !== undefined && current >= flood ? '#c9403a' : '#1684a5';
+  return (
+    <div className="water-ladder">
+      <div
+        className="water-ladder-bar"
+        style={{ background: `linear-gradient(to top, #2f9e8f 0%, #2f9e8f ${floodPct}%, #e0a33a ${floodPct}%, #e0a33a ${crestPct}%, #c9403a ${crestPct}%, #c9403a 100%)` }}
+      >
+        {marks.map((mark) => (
+          <span key={mark.key} className="ladder-mark" style={{ bottom: `${pct(mark.value)}%`, background: mark.color }} title={`${mark.label} ${mark.value.toFixed(2)} m`} />
+        ))}
+        {current !== null && (
+          <span className="ladder-current" style={{ bottom: `${pct(current)}%`, borderColor: currentColor, color: currentColor }}>
+            <b>{current.toFixed(2)}</b><small> m</small>
+          </span>
+        )}
+      </div>
+      <div className="water-ladder-legend">
+        {marks.map((mark) => (
+          <div key={mark.key}>
+            <i style={{ background: mark.color }} />
+            <span>{mark.label}</span>
+            <strong>{mark.value.toFixed(2)}</strong>
+          </div>
+        ))}
+        {current !== null && (
+          <div className="current-row">
+            <i style={{ background: currentColor }} />
+            <span>当前水位</span>
+            <strong>{current.toFixed(2)}</strong>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function statValue(value: number | null | undefined, unit: string, decimals = 2) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '暂无数据';
+  return `${value.toFixed(decimals)} ${unit}`;
+}
 
 export function OverviewPage() {
-  const { siteId, site } = useSite();
-  const overview = useQuery({ queryKey: ['overview', siteId], queryFn: () => api<Overview>(`/api/dashboard/overview?site_id=${siteId}`), enabled: Boolean(siteId) });
-  const alarms = useQuery({ queryKey: ['overview-alarms', siteId], queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&status=open&limit=6`), enabled: Boolean(siteId) });
+  const { siteId, site, stations } = useSite();
+  const navigate = useNavigate();
+  const overview = useQuery({
+    queryKey: ['overview', siteId],
+    queryFn: () => api<Overview>(`/api/dashboard/overview?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+  const alarms = useQuery({
+    queryKey: ['overview-alarms', siteId],
+    queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&status=open&limit=6`),
+    enabled: Boolean(siteId),
+  });
+  const waterStation = stations.find((station: Station) => ['water_level', 'water_level_up'].includes(station.metric));
+  const rainStation = stations.find((station: Station) => station.metric === 'rainfall');
+  const end = dayjs();
+  const start = end.subtract(24, 'hour');
+  const waterSeries = useQuery({
+    queryKey: ['overview-water', siteId, waterStation?.id],
+    enabled: Boolean(siteId && waterStation),
+    queryFn: () => api<TimeSeries>(`/api/dashboard/timeseries?station_id=${waterStation!.id}&metric=${encodeURIComponent(waterStation!.metric)}&start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}&limit=2000`),
+  });
+  const rainSeries = useQuery({
+    queryKey: ['overview-rain', siteId, rainStation?.id],
+    enabled: Boolean(siteId && rainStation),
+    queryFn: () => api<TimeSeries>(`/api/dashboard/timeseries?station_id=${rainStation!.id}&metric=rainfall&start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}&limit=2000`),
+  });
+
   if (!siteId) return <PageHeader title="总览" description="请先选择有权限的水库" />;
   if (overview.isError) return <PageHeader title="总览" description="总览数据加载失败，请刷新重试" />;
+
   const data = overview.data;
-  const stats = data ? [
-    { title: '当前水位', value: data.latest_water_level?.value ?? 0, suffix: data.latest_water_level?.unit || 'm', precision: 2, note: data.latest_water_level ? `${data.latest_water_level.station_name} · ${data.latest_water_level.ts.slice(5, 16).replace('T', ' ')}` : '暂无有效观测' },
-    { title: '最新雨量', value: data.latest_rainfall?.value ?? 0, suffix: data.latest_rainfall?.unit || 'mm', precision: 1, note: data.latest_rainfall ? `${data.latest_rainfall.station_name} · ${data.latest_rainfall.ts.slice(5, 16).replace('T', ' ')}` : '暂无有效观测' },
-    { title: '未闭环预警', value: data.open_alarms, suffix: '条', note: '包含未处置与已确认状态' },
-    { title: '测站在线', value: data.online_station_count, suffix: `/ ${data.station_count}`, note: `在线率 ${(data.online_rate * 100).toFixed(0)}%` },
-    { title: '今日观测', value: data.measurements_today, suffix: '条', note: '质量为 ok 的有效记录' },
-    { title: '巡检待办', value: data.inspection_open_tasks, suffix: '项', note: `逾期 ${data.inspection_overdue_tasks} · 未闭环隐患 ${data.hazards_open}` },
-  ] : [];
-  return <div className="page-wrap">
-    <PageHeader title="总览" description={`${site?.name || ''} · 风险与运行态势`} />
-    <Row gutter={[16, 16]}>{stats.map((item) => <Col xs={24} sm={12} xl={8} xxl={4} key={item.title}><Card className="metric-card"><Statistic title={item.title} value={item.value} precision={item.precision} suffix={item.suffix} valueStyle={item.title === '未闭环预警' && item.value > 0 ? { color: '#bd3d39' } : undefined} /><Typography.Text type="secondary">{item.note}</Typography.Text></Card></Col>)}</Row>
-    <Row gutter={[16, 16]} className="section-row">
-      <Col xs={24} xl={15}><Card title={<Space><span>待处置预警</span><Tag color="red">{alarms.data?.length || 0} 条</Tag></Space>} extra={<Typography.Text type="secondary">未处置 ≠ 未闭环</Typography.Text>}>
-        <Table rowKey="id" loading={alarms.isLoading} pagination={false} dataSource={alarms.data || []} locale={{ emptyText: <Empty description="当前没有未处置预警" /> }} columns={[{ title: '级别', dataIndex: 'level', width: 90, render: (level: number) => <Tag color={levelMeta[level]?.color}>{levelMeta[level]?.label || `${level}级`}</Tag> }, { title: '内容', dataIndex: 'message' }, { title: '时间', dataIndex: 'triggered_at', width: 150, render: (value: string) => value?.slice(5, 16).replace('T', ' ') }, { title: '状态', dataIndex: 'status', width: 90, render: () => <Tag color="error">未处置</Tag> }]} />
-      </Card></Col>
-      <Col xs={24} xl={9}><Card title="预警级别分布">{[1, 2, 3, 4].map((level) => { const count = data?.alarms_by_level?.[String(level)] || 0; const total = Math.max(1, ...Object.values(data?.alarms_by_level || {}).map(Number)); return <div className="level-row" key={level}><Tag color={levelMeta[level].color}>{levelMeta[level].label}</Tag><Progress percent={Math.round((count / total) * 100)} showInfo={false} strokeColor={levelMeta[level].color} /><Typography.Text strong>{count}</Typography.Text></div>; })}</Card></Col>
-    </Row>
-  </div>;
+  const water = data?.latest_water_level?.value ?? null;
+  const rain = data?.latest_rainfall?.value ?? null;
+  const flood = site?.flood_limit_level ?? null;
+  const crest = site?.crest_elevation ?? null;
+  const floodDiff = water !== null && flood !== null ? flood - water : null;
+  const crestDiff = water !== null && crest !== null ? crest - water : null;
+  const online = stations.filter((station) => station.status === 'online').length;
+  const offline = stations.filter((station) => station.status !== 'online');
+  const lastUpdate = data?.latest_water_level?.ts || data?.latest_rainfall?.ts;
+  const waterPoints = (waterSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
+  const rainPoints = (rainSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
+  const floodConclusion = water === null
+    ? '暂无有效水位'
+    : flood !== null && water >= flood
+      ? `超汛限 ${Math.abs(water - flood).toFixed(2)} m`
+      : flood !== null
+        ? `低于汛限 ${Math.max(0, flood - water).toFixed(2)} m`
+        : '特征水位未登记';
+  const stationConclusion = offline.length ? `${offline.length} 个测站离线` : '测站全部在线';
+  const alarmConclusion = data?.open_alarms ? `${data.open_alarms} 条预警未闭环` : '当前无未闭环预警';
+
+  const chartOption = {
+    animation: false,
+    tooltip: { trigger: 'axis' },
+    legend: { top: 0, right: 8, data: ['水位', '雨量'] },
+    grid: { left: 12, right: 16, top: 40, bottom: 28, containLabel: true },
+    xAxis: { type: 'time', axisLabel: { hideOverlap: true, formatter: (value: number) => dayjs(value).format('HH:mm') } },
+    yAxis: [
+      { type: 'value', name: '水位 m', scale: true, axisLabel: { formatter: (value: number) => value.toFixed(2) }, splitLine: { lineStyle: { color: '#edf2f5' } } },
+      { type: 'value', name: '雨量 mm', min: 0, axisLabel: { formatter: (value: number) => value.toFixed(1) }, splitLine: { show: false } },
+    ],
+    series: [
+      {
+        name: '水位',
+        type: 'line',
+        yAxisIndex: 0,
+        showSymbol: waterPoints.length < 80,
+        smooth: false,
+        data: waterPoints.map((point) => [point.ts, point.value]),
+        lineStyle: { width: 2.2, color: '#0f6b87' },
+        itemStyle: { color: '#0f6b87' },
+        areaStyle: { opacity: 0.08 },
+        markLine: waterPoints.length && (flood !== null || crest !== null)
+          ? {
+            silent: true,
+            symbol: 'none',
+            data: [
+              ...(flood !== null ? [{ yAxis: flood, lineStyle: { color: '#d98b1f', type: 'dashed' }, label: { formatter: `汛限 ${flood.toFixed(2)}`, position: 'insideEndTop' } }] : []),
+              ...(crest !== null ? [{ yAxis: crest, lineStyle: { color: '#c9403a', type: 'dashed' }, label: { formatter: `坝顶 ${crest.toFixed(2)}`, position: 'insideEndTop' } }] : []),
+            ],
+          }
+          : undefined,
+      },
+      {
+        name: '雨量',
+        type: 'bar',
+        yAxisIndex: 1,
+        barMaxWidth: 8,
+        data: rainPoints.map((point) => [point.ts, point.value]),
+        itemStyle: { color: '#55a7bd' },
+      },
+    ],
+  };
+
+  return (
+    <div className="page-wrap">
+      <PageHeader
+        title="总览"
+        description={`${site?.name || ''} · 值班结论`}
+        extra={<Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text>}
+      />
+      <div className="overview-kpis">
+        <div className="overview-kpi"><span>当前水位</span><strong style={{ color: water !== null && flood !== null && water >= flood ? '#bd3d39' : undefined }}>{statValue(water, 'm')}</strong><small>{floodConclusion}</small></div>
+        <div className="overview-kpi"><span>最新雨量</span><strong>{statValue(rain, 'mm', 1)}</strong><small>{data?.latest_rainfall?.station_name || '暂无雨量站'}</small></div>
+        <div className="overview-kpi"><span>距汛限</span><strong>{floodDiff === null ? '暂无数据' : floodDiff < 0 ? `超限 ${Math.abs(floodDiff).toFixed(2)} m` : `${floodDiff.toFixed(2)} m`}</strong><small>{floodDiff !== null && floodDiff < 0 ? '已超限' : '余量'}</small></div>
+        <div className="overview-kpi"><span>距坝顶</span><strong>{crestDiff === null ? '暂无数据' : crestDiff < 0 ? `超顶 ${Math.abs(crestDiff).toFixed(2)} m` : `${crestDiff.toFixed(2)} m`}</strong><small>{crestDiff !== null && crestDiff < 0 ? '已超坝顶' : '余量'}</small></div>
+        <div className="overview-kpi"><span>未闭环预警</span><strong style={{ color: data?.open_alarms ? '#bd3d39' : undefined }}>{data?.open_alarms ?? '—'}<small> 条</small></strong><small>{alarmConclusion}</small></div>
+        <div className="overview-kpi"><span>测站在线</span><strong>{online}<small> / {stations.length}</small></strong><small>{stationConclusion}</small></div>
+      </div>
+
+      <Row gutter={[16, 16]} className="section-row">
+        <Col xs={24} xl={16}>
+          <Card title="24 小时水位与雨量" extra={<Typography.Text type="secondary">虚线：汛限水位</Typography.Text>}>
+            {waterSeries.isError || rainSeries.isError ? (
+              <Alert type="error" showIcon message="过程线加载失败" description="请检查测站权限或稍后重试。" />
+            ) : waterPoints.length === 0 && rainPoints.length === 0 ? (
+              <Empty description="最近 24 小时暂无有效观测" />
+            ) : (
+              <ReactECharts option={chartOption} style={{ height: 330, width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />
+            )}
+          </Card>
+        </Col>
+        <Col xs={24} xl={8}>
+          <Card title="水位安全阶梯" extra={<Tag color={water !== null && flood !== null && water >= flood ? 'error' : 'success'}>{floodConclusion}</Tag>}>
+            <WaterLevelLadder site={site} current={water} />
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} className="section-row">
+        <Col xs={24} xl={15}>
+          <Card
+            title={<Space><span>值班结论</span><Tag color={data?.open_alarms ? 'red' : 'green'}>{data?.open_alarms || 0} 条未闭环</Tag></Space>}
+            extra={<Typography.Link onClick={() => navigate('/alarms')}>进入预警</Typography.Link>}
+          >
+            <div className="conclusion-list">
+              <div className={`conclusion-item ${water !== null && flood !== null && water >= flood ? 'danger' : ''}`}>
+                <strong>{floodConclusion}</strong>
+                <span>当前 {statValue(water, 'm')}；汛限 {statValue(flood, 'm')}；坝顶 {statValue(crest, 'm')}</span>
+              </div>
+              <div className={`conclusion-item ${data?.open_alarms ? 'warn' : ''}`}>
+                <strong>{alarmConclusion}</strong>
+                <span>未处置不等于未闭环；进入预警页可确认、关闭并查看叫应记录。</span>
+              </div>
+              <div className={`conclusion-item ${offline.length ? 'warn' : ''}`}>
+                <strong>{stationConclusion}</strong>
+                <span>{offline.length ? `离线：${offline.map((station) => station.name).join('、')}` : '全部测站最近一次上报正常。'}</span>
+              </div>
+            </div>
+          </Card>
+        </Col>
+        <Col xs={24} xl={9}>
+          <Card title={`最近预警 ${alarms.data?.length || 0} 条`} extra={<Typography.Link onClick={() => navigate('/alarms')}>全部</Typography.Link>}>
+            <div className="overview-alarm-list">
+              {(alarms.data || []).slice(0, 4).map((alarm) => (
+                <div className="overview-alarm" key={alarm.id}>
+                  <Space size={6}>{levelTag(alarm.level)}<Typography.Text ellipsis={{ tooltip: alarm.message }}>{alarm.message}</Typography.Text></Space>
+                  <Typography.Text type="secondary">{formatBusinessTime(alarm.triggered_at)}</Typography.Text>
+                </div>
+              ))}
+              {!alarms.data?.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前没有未处置预警" />}
+            </div>
+          </Card>
+        </Col>
+      </Row>
+
+      <Card title={`测站状态 ${online}/${stations.length} 在线`} className="section-row" extra={<Typography.Text type="secondary">离线测站不参与实时结论</Typography.Text>}>
+        <div className="station-strip">
+          {stations.map((station) => (
+            <div className={`station-chip ${station.status === 'online' ? 'online' : 'offline'}`} key={station.id}>
+              <i />
+              <span>{station.name}</span>
+              <small>{station.status === 'online' ? '在线' : enumLabel(station.status || 'offline')}</small>
+            </div>
+          ))}
+          {!stations.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无测站" />}
+        </div>
+      </Card>
+
+      <div className="overview-footnote">
+        <Typography.Text type="secondary">数据来自平台接入测站；未接入设备不显示为 0。预报与调度判断请进入对应页面，非专业洪水预报不得作为调度依据。</Typography.Text>
+        <Progress percent={stations.length ? Math.round((online / stations.length) * 100) : 0} size="small" showInfo={false} />
+      </div>
+    </div>
+  );
 }

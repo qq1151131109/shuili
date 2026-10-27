@@ -151,8 +151,19 @@ def _seed(db: Session) -> None:
         ("QS-VIDEO-01", "3120010007", "坝顶视频监控", "video", "video", "-", "球机", None, None, ""),
         ("QS-GATE-01", "3120010008", "溢洪道闸门", "gate", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS"),
     ]
+    station_offsets = {
+        "QS-WL-UP": (-0.006, 0.004),
+        "QS-WL-DOWN": (0.005, -0.003),
+        "QS-RG": (0.000, 0.002),
+        "QS-PZ-01": (-0.001, 0.001),
+        "QS-PZ-02": (0.001, 0.001),
+        "QS-GNSS-01": (0.000, 0.005),
+        "QS-VIDEO-01": (0.002, 0.000),
+        "QS-GATE-01": (0.003, 0.001),
+    }
     stations: dict[str, Station] = {}
     for code, telemetry, name, stype, metric, unit, model, rmin, rmax, acc in station_defs:
+        offset_lon, offset_lat = station_offsets.get(code, (0.0, 0.0))
         station = Station(
             site_id=site.id,
             code=code,
@@ -169,8 +180,8 @@ def _seed(db: Session) -> None:
             status="online",
             last_seen_at=now,
             install_date=date(2024, 3, 1),
-            lon=site.lon,
-            lat=site.lat,
+            lon=(site.lon or 119.95) + offset_lon,
+            lat=(site.lat or 30.25) + offset_lat,
         )
         db.add(station)
         stations[code] = station

@@ -15,8 +15,12 @@ export interface Site {
   region?: string | null;
   lat?: number | null;
   lon?: number | null;
+  normal_level?: number | null;
   flood_limit_level?: number | null;
+  design_flood_level?: number | null;
+  check_flood_level?: number | null;
   crest_elevation?: number | null;
+  dead_level?: number | null;
 }
 
 export interface Station {
@@ -30,6 +34,7 @@ export interface Station {
   decimals?: number;
   lat?: number | null;
   lon?: number | null;
+  status?: string;
   online?: boolean;
   last_seen_at?: string | null;
   expected_interval_minutes?: number;
@@ -71,7 +76,12 @@ export interface Alarm {
   trigger_kind?: string;
   projected_value?: number | null;
   projected_at?: string | null;
+  escalated_at?: string | null;
   escalation_count?: number;
+  acked_at?: string | null;
+  acked_by?: string;
+  closed_at?: string | null;
+  close_note?: string;
 }
 
 export interface AlarmRule {

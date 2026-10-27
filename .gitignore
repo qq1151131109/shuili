@@ -50,8 +50,8 @@ gauge/test_data/water_gauge/gpt_image/*
 *.uba
 *.dmp
 *.core
-core
-core.*
+/core
+/core.*
 *.mp4
 *.webm
 __pycache__/

@@ -4,7 +4,7 @@ NPM ?= npm
 PORT ?= 8796
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev build typecheck test demo gauge backup
+.PHONY: help setup dev build typecheck test demo-data demo gauge backup
 
 help:
 	@echo "水库管理平台常用命令"
@@ -14,6 +14,7 @@ help:
 	@echo "  make build      构建 React 控制台到 platform/app/static/console/"
 	@echo "  make typecheck  前端 TypeScript 检查"
 	@echo "  make test       运行后端 pytest"
+	@echo "  make demo-data  刷新演示库的水位/雨量/在线状态（仅演示）"
 	@echo "  make demo       启动网页演示 demos/web-demo（8795）"
 	@echo "  make gauge      启动水尺识别 Demo（8765）"
 	@echo "  make backup     备份平台数据库与上传附件"
@@ -38,6 +39,9 @@ typecheck:
 
 test:
 	cd platform && $(PY) -m pytest -q
+
+demo-data:
+	cd platform && $(PY) scripts/refresh_demo.py
 
 demo:
 	python3 -m http.server 8795 --bind 127.0.0.1 --directory demos/web-demo

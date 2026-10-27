@@ -31,6 +31,8 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 
 ## 常用命令
 
+演示前先执行 `make demo-data`，把演示库刷到当前时刻；该命令会清空并重建最近 24 小时观测，只能用于演示库。
+
 | 命令 | 作用 |
 |---|---|
 | `make setup` | 安装 Python 与前端依赖 |
@@ -38,6 +40,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | `make build` | 构建 React 控制台到 `platform/app/static/console/` |
 | `make typecheck` | 前端 TypeScript 检查 |
 | `make test` | 运行后端 pytest |
+| `make demo-data` | 刷新演示库的水位、雨量、在线状态（仅演示库） |
 | `make demo` | 启动网页三维演示（8795） |
 | `make gauge` | 启动水尺识别 Demo（8765） |
 | `make backup` | 备份平台数据库与上传附件 |

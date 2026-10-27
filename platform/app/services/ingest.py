@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import insert, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings, to_platform_naive
@@ -91,22 +93,22 @@ def ingest_many(
         ).all()
     }
 
-    rows: list[Measurement] = []
+    rows: list[dict] = []
     for metric, value, ts, quality, raw, item_source in normalized:
         if (metric, ts) in existing:
             duplicates += 1
             continue
         rows.append(
-            Measurement(
-                site_id=station.site_id,
-                station_id=station.id,
-                metric=metric,
-                ts=ts,
-                value=value,
-                quality=quality,
-                source=item_source,
-                raw=raw,
-            )
+            {
+                "site_id": station.site_id,
+                "station_id": station.id,
+                "metric": metric,
+                "ts": ts,
+                "value": value,
+                "quality": quality,
+                "source": item_source,
+                "raw": raw,
+            }
         )
 
     if duplicates:
@@ -118,13 +120,40 @@ def ingest_many(
     if not rows:
         return 0, duplicates, []
 
-    for row_source, count in Counter(row.source for row in rows).items():
+    table = Measurement.__table__
+    dialect = db.get_bind().dialect.name
+    if dialect == "sqlite":
+        statement = sqlite_insert(table).values(rows)
+    elif dialect in {"postgresql", "postgres"}:
+        statement = pg_insert(table).values(rows)
+    else:
+        statement = insert(table).values(rows)
+    if dialect in {"sqlite", "postgresql", "postgres"}:
+        statement = statement.on_conflict_do_nothing(
+            index_elements=["station_id", "metric", "ts"]
+        )
+    inserted = db.execute(
+        statement.returning(Measurement.station_id, Measurement.metric, Measurement.ts)
+    ).all()
+    inserted_keys = {(row.metric, row.ts) for row in inserted}
+    accepted = len(inserted_keys)
+    duplicates += len(rows) - accepted
+    if duplicates:
+        observability.inc(
+            "ros_ingest_points_total",
+            {"source": source, "result": "duplicate"},
+            len(rows) - accepted,
+        )
+
+    for row_source, count in Counter(
+        row["source"] for row in rows if (row["metric"], row["ts"]) in inserted_keys
+    ).items():
         observability.inc(
             "ros_ingest_points_total",
             {"source": row_source, "result": "accepted"},
             count,
         )
-    db.add_all(rows)
+
     now = platform_now()
     latest_ts = max_ts
     if latest_ts <= now + timedelta(minutes=5):
@@ -134,20 +163,22 @@ def ingest_many(
             station.status = "online"
     db.flush()
 
-    # 可疑/剔除数据入库留痕，但不参与预警判断；补传历史数据不改变当前报警状态
+    # 可疑/剔除数据入库留痕，但不参与预警判断；补传历史数据不改变当前报警状态。
+    # 只评估本次真正插入的观测，避免并发重复写入重复触发预警。
     max_age = timedelta(hours=max(1, settings.alarm_eval_max_age_hours))
     fresh = [
         row
         for row in rows
-        if row.quality == "ok"
-        and timedelta(0) <= now - row.ts <= max_age
+        if (row["metric"], row["ts"]) in inserted_keys
+        and row["quality"] == "ok"
+        and timedelta(0) <= now - row["ts"] <= max_age
     ]
     alarms = evaluate_readings(
         db,
         station,
-        [(row.metric, row.value, row.ts) for row in fresh],
+        [(row["metric"], row["value"], row["ts"]) for row in fresh],
     )
-    return len(rows), duplicates, alarms
+    return accepted, duplicates, alarms
 
 
 def mark_stale_stations(db: Session, now: datetime | None = None) -> int:
