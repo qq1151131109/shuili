@@ -5,12 +5,12 @@
 ## 运行
 
 ```bash
-cd demo
+cd demos/web-demo
 python3 -m http.server 8795 --bind 127.0.0.1
 # 浏览器打开 http://127.0.0.1:8795/
 ```
 
-> 必须经 HTTP 服务访问(ES module + importmap 不支持 file:// 直开)。发给别人时打包整个 demo/ 目录(含 lib/ 与 assets/,约 17MB)。
+> 必须经 HTTP 服务访问(ES module + importmap 不支持 file:// 直开)。发给别人时打包整个 demos/web-demo/ 目录(含 lib/ 与 assets/,约 17MB)。
 
 ## 四种模式
 

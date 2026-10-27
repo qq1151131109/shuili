@@ -8,24 +8,24 @@
 
 | 路径 | 内容 |
 |---|---|
-| 根目录 | 水尺全自动识别 Demo（OCR 刻度识别 + 水线检测，FastAPI 服务），见下方[水尺识别](#水尺全自动识别-demo)章节 |
+| `platform/` | **水库管理平台**（主产品）：FastAPI + SQLite/PostgreSQL，雨水情、安全监测、预警、巡检、报表，含数字孪生页签、离线 Web 控制台与 SL651 模拟器 |
 | `demos/reservoir-twin/` | **水库数字孪生 Lite**：TvT.js（Three.js/Vue3）插件，程序化水库场景 + 监测站点 + 情景推演，见[下方章节](#水库数字孪生-lite浏览器三维) |
-| `platform/` | **水库管理平台 P0**：FastAPI + SQLite/PostgreSQL，雨水情、安全监测、预警、巡检、报表，含数字孪生页签、离线 Web 控制台与 SL651 模拟器 |
-| `demo/` | Three.js + Spark 的独立网页演示，包含本地运行所需的库与示例场景 |
+| `demos/web-demo/` | Three.js + Spark 的独立网页演示，包含本地运行所需的库与示例场景 |
+| `gauge/` | 水尺全自动识别 Demo（OCR 刻度识别 + 水线检测，FastAPI 服务），见下方[水尺识别](#水尺全自动识别-demo)章节 |
+| `docs/` | 实施计划与市场调研（招投标资料、竞品与能力差距分析） |
 | `reference/README.md` | 开源参考项目清单、来源与许可注意事项；各仓库副本不纳入版本库 |
 | `ue-project/ReservoirDemo/` | UE 5.8 C++ 项目描述、配置和相机交互源码 |
 | `ue-project/scripts/` | 初始 UE 资产导入与关卡调整脚本 |
 | `ue-assets/scripts/` | 旧演示模型生成脚本，作为技术底稿保留 |
 | `visual-pilot/` | 独立视觉样片的资产来源清单、生成/导入/验证脚本及验收记录 |
-| `docs/` | 实施计划与市场调研（招投标资料、竞品与能力差距分析） |
 
 ## 运行网页原型
 
 ```bash
-python3 -m http.server 8795 --bind 127.0.0.1 --directory demo
+python3 -m http.server 8795 --bind 127.0.0.1 --directory demos/web-demo
 ```
 
-浏览器访问 <http://127.0.0.1:8795/>。详细说明见 [demo/README.md](demo/README.md)。
+浏览器访问 <http://127.0.0.1:8795/>。详细说明见 [demos/web-demo/README.md](demos/web-demo/README.md)。
 
 ## UE 与视觉验证
 
@@ -62,9 +62,10 @@ python3 visual-pilot/scripts/fetch_evaluation_assets.py
 ### 启动
 
 ```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8765
+cd gauge
+python3 -m venv ../.venv
+../.venv/bin/python -m pip install -r requirements.txt
+../.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8765
 ```
 
 打开 http://127.0.0.1:8765 。选择内置样图或上传 JPG / PNG / WebP，点击“开始识别”。可以切换原图与标注图，修改阈值演示超限状态，下载 JSON。图片在内存中处理，上传接口不保存用户图片。
@@ -84,7 +85,7 @@ python3 -m venv .venv
 ### 验证
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+cd gauge && ../.venv/bin/python -m unittest discover -s tests -v
 ```
 
 合成水尺使用独立指定的已知水线，验证水线变化时读数变化，以及空白图片、多柱整数样图的拒绝行为。合成图片用于软件测试，不能当作现场准确率验证。
@@ -94,19 +95,19 @@ python3 -m venv .venv
 `test_data/water_gauge/` 包含 68 张测试图片：40 张有真值合成图、8 张负例、用户两张实拍及增强共 14 张、6 张 Wikimedia 开放授权实拍。公开图来源、作者与授权元数据见 `public_sources.json`；公开图片的标注结果沿用各原图授权。`gen100/`、`camera_geometry/` 等可再生成的大体积数据不纳入版本库，用下方脚本重建。
 
 ```bash
-.venv/bin/python scripts/generate_test_images.py
-.venv/bin/python scripts/evaluate_images.py
+cd gauge && ../.venv/bin/python scripts/generate_test_images.py
+../.venv/bin/python scripts/evaluate_images.py
 ```
 
-结果见 `test_data/water_gauge/results/report.md`、`results.csv` 和 `gallery.html`。图库展示标注图，点击查看原图，可以按类型和结果筛选。使用 `python3 -m http.server 8766 --bind 127.0.0.1 --directory test_data/water_gauge` 后访问 http://127.0.0.1:8766/results/gallery.html 。
+结果见 `test_data/water_gauge/results/report.md`、`results.csv` 和 `gallery.html`。图库展示标注图，点击查看原图，可以按类型和结果筛选。使用 `python3 -m http.server 8766 --bind 127.0.0.1 --directory gauge/test_data/water_gauge` 后访问 http://127.0.0.1:8766/results/gallery.html 。
 
 当前固定算法在 40 张有真值合成图上返回 27 张，均在 2 cm 内；其余 13 张无法读数。8 张负例中 2 张产生错误候选值（干尺末端、污渍）；6 张公开实拍均无法读数。这说明样式泛化与水线识别仍需改进，合成结果不能推导现场精度。算法快照随结果保留，测试没有训练或调整识别模型。
 
 #### 摄像头角度与距离压力测试
 
-`.venv/bin/python scripts/evaluate_camera_geometry.py` 对用户摄像头实拍做 5 种透视 × 5 档降采样，结果保存在 `test_data/water_gauge/camera_geometry/results/`。图库地址为 http://127.0.0.1:8766/camera_geometry/results/gallery.html 。25 张中有 12 张输出；强侧向、俯视、组合透视分别仅 2/5、1/5、0/5 张输出。有输出样本较原图候选基线变化 0–1 cm，这不等于真实误差。
+``cd gauge && ../.venv/bin/python scripts/evaluate_camera_geometry.py` 对用户摄像头实拍做 5 种透视 × 5 档降采样，结果保存在 `test_data/water_gauge/camera_geometry/results/`。图库地址为 http://127.0.0.1:8766/camera_geometry/results/gallery.html 。25 张中有 12 张输出；强侧向、俯视、组合透视分别仅 2/5、1/5、0/5 张输出。有输出样本较原图候选基线变化 0–1 cm，这不等于真实误差。
 
-图像变换不等同于实地距离和角度，也未模拟三维遮挡，不能据此承诺安装范围。GPT-image 的近景、中景、远景、侧视、俯视、远景侧视提示词另存于 `test_data/water_gauge/gpt_image/camera_prompts.json`；当前尚未生成，需恢复图像生成访问后运行 `.venv/bin/python scripts/generate_gpt_test_images.py --camera`。
+图像变换不等同于实地距离和角度，也未模拟三维遮挡，不能据此承诺安装范围。GPT-image 的近景、中景、远景、侧视、俯视、远景侧视提示词另存于 `test_data/water_gauge/gpt_image/camera_prompts.json`；当前尚未生成，需恢复图像生成访问后运行 `cd gauge && ../.venv/bin/python scripts/generate_gpt_test_images.py --camera`。
 
 ### 数据少时怎么办
 

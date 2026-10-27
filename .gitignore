@@ -37,13 +37,13 @@
 /ue-assets/scenes/
 /ue-assets/renders/
 
-# Water gauge demo: runtime outputs and regenerable bulk test data
-outputs/
+# Water gauge demo: runtime outputs and regenerable bulk test data (gauge/)
+gauge/outputs/
 .pytest_cache/
-test_data/water_gauge/gen100/
-test_data/water_gauge/camera_geometry/
-test_data/water_gauge/gpt_image/*
-!test_data/water_gauge/gpt_image/*.json
+gauge/test_data/water_gauge/gen100/
+gauge/test_data/water_gauge/camera_geometry/
+gauge/test_data/water_gauge/gpt_image/*
+!gauge/test_data/water_gauge/gpt_image/*.json
 
 # Logs, recordings, dumps and caches
 *.log
