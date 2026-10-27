@@ -131,16 +131,10 @@ export function GisPage() {
         <Card><Empty description="请先选择有权限的水库站点" /></Card>
       ) : (
         <>
-          {snapshot.isError && <Alert className="section-row" type="error" showIcon message="快照数据加载失败" description="测点实时读数暂不可用；仍可查看已加载的站点档案与坐标。" />}
-          {contextGeoJson.isError && <Alert className="section-row" type="warning" showIcon message="离线矢量背景暂不可用" description="测点数据仍来自平台 API；地图背景资源加载失败，不影响测点明细。" />}
+          {snapshot.isError && <Alert className="section-row" type="error" showIcon message="测点实时读数加载失败" />}
+          {contextGeoJson.isError && <Alert className="section-row" type="warning" showIcon message="离线矢量背景不可用" />}
           {!locatedStations.length && (
-            <Alert
-              className="section-row"
-              type="warning"
-              showIcon
-              message="当前没有可绘制的真实测点坐标"
-              description="页面不会按测点序号或站点位置补造坐标。下方地图仅在站点本身有真实经纬度时定位，否则以明确示意态代替地图。"
-            />
+            <Alert className="section-row" type="warning" showIcon message="测点坐标未登记，暂不能在地图定位" />
           )}
 
           <Row gutter={[16, 16]} className="section-row">
@@ -160,10 +154,10 @@ export function GisPage() {
                   </MapContainer>
                 ) : (
                   <div style={{ minHeight: 520, display: 'grid', placeItems: 'center', border: '1px dashed #c7d4dd', borderRadius: 8, background: '#f7fafc' }}>
-                    <Empty description="无真实坐标，地图未绘制示意点位" />
+                    <Empty description="无真实坐标" />
                   </div>
                 )}
-                <Typography.Paragraph className="boundary-note" type="secondary">背景为本地离线矢量参考，不是水库测绘成果。{contextGeoJson.data?.attribution || ''} 共 {coordinateGroups.length} 个坐标位置、{locatedStations.length} 个测点；同坐标点位已合并，点击查看全部读数。</Typography.Paragraph>
+                <Typography.Paragraph className="boundary-note" type="secondary">本地矢量参考背景（Natural Earth）· {coordinateGroups.length} 个位置 / {locatedStations.length} 个测点</Typography.Paragraph>
                 {mapCenter && !locatedStations.length && (
                   <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
                     地图中心仅使用站点档案的真实坐标；尚无测点可定位。

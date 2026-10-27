@@ -31,6 +31,5 @@ export function OverviewPage() {
       </Card></Col>
       <Col xs={24} xl={9}><Card title="预警级别分布">{[1, 2, 3, 4].map((level) => { const count = data?.alarms_by_level?.[String(level)] || 0; const total = Math.max(1, ...Object.values(data?.alarms_by_level || {}).map(Number)); return <div className="level-row" key={level}><Tag color={levelMeta[level].color}>{levelMeta[level].label}</Tag><Progress percent={Math.round((count / total) * 100)} showInfo={false} strokeColor={levelMeta[level].color} /><Typography.Text strong>{count}</Typography.Text></div>; })}</Card></Col>
     </Row>
-    <Alert className="boundary-note" type="info" showIcon message="数据边界" description="总览只使用平台 API 的有效观测与预警状态；未接入测站、示意场景和通知渠道会明确标注。" />
   </div>;
 }

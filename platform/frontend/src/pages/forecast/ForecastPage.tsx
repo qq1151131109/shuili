@@ -135,7 +135,7 @@ export function ForecastPage() {
 
   return <div className="page-wrap">
     <PageHeader title="预报预演" description="水库水位情景外推与闸门开度预演" />
-    <Alert className="section-row" type="error" showIcon message="非专业洪水预报警示" description="此页面采用简化水量平衡和闸门情景模型，不是专业洪水预报，不得作为调度依据。遇到洪水风险或接近控制阈值时，应立即进行人工复核、会商并按预案处置。" />
+    <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据" />
     <Card className="section-row" title="情景参数">
       <Form form={form} layout="vertical" initialValues={initialParams} onFinish={submit}>
         <Row gutter={[16, 0]}>
@@ -146,7 +146,7 @@ export function ForecastPage() {
           <Col xs={24} sm={12} xl={4}><Form.Item name="gate_pct" label="闸门开度 (%)" rules={[{ required: true }]}><InputNumber min={0} max={100} step={5} style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} sm={12} xl={4}><Form.Item name="rehearsal_hours" label="预演时长 (小时)" rules={[{ required: true }]}><Select options={[6, 12, 24, 48].map((hours) => ({ value: hours, label: `${hours} 小时` }))} /></Form.Item></Col>
         </Row>
-        <Form.Item style={{ marginBottom: 0 }}><Space><Button type="primary" htmlType="submit" loading={forecast.isFetching}>计算情景</Button><Typography.Text type="secondary">预报和闸门预演参数将一并更新。</Typography.Text></Space></Form.Item>
+        <Form.Item style={{ marginBottom: 0 }}><Button type="primary" htmlType="submit" loading={forecast.isFetching}>计算情景</Button></Form.Item>
       </Form>
     </Card>
 

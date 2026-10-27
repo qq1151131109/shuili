@@ -26,7 +26,6 @@ export function AlarmsPage() {
     <Card title={<Space>预警列表 <Tag color="red">{alarms.data?.filter((item) => item.status !== 'closed').length || 0} 未闭环</Tag></Space>}><Table rowKey="id" loading={alarms.isLoading} dataSource={alarms.data || []} columns={[{ title: '级别', dataIndex: 'level', width: 90, render: (value: number) => <Tag color={levelMeta[value]?.color}>{levelMeta[value]?.label}</Tag> }, { title: '内容', dataIndex: 'message' }, { title: '触发值', dataIndex: 'value', width: 100 }, { title: '时间', dataIndex: 'triggered_at', width: 150, render: (value: string) => value?.slice(5, 16).replace('T', ' ') }, { title: '状态', dataIndex: 'status', width: 90, render: (value: Alarm['status']) => <Tag color={value === 'open' ? 'error' : value === 'acked' ? 'warning' : 'default'}>{value === 'open' ? '未处置' : value === 'acked' ? '已确认' : '已关闭'}</Tag> }, { title: '操作', key: 'actions', width: 180, render: (_: unknown, record: Alarm) => <Space>{record.status === 'open' && can(user?.role, ['admin', 'manager', 'inspector']) && <Button size="small" onClick={() => void mutateAlarm(record.id, 'ack')}>确认</Button>}{record.status !== 'closed' && manageable && <Button size="small" danger onClick={() => void mutateAlarm(record.id, 'close')}>关闭</Button>}</Space> }]} /></Card>
     <div className="section-row"><Card title={`预警规则 ${rules.data?.length || 0} 条`}><Table rowKey="id" loading={rules.isLoading} pagination={{ pageSize: 8 }} dataSource={rules.data || []} columns={[{ title: '规则', dataIndex: 'name' }, { title: '类型', dataIndex: 'rule_type' }, { title: '指标', dataIndex: 'metric' }, { title: '阈值', dataIndex: 'threshold_a' }, { title: '级别', dataIndex: 'level', render: (value: number) => <Tag color={levelMeta[value]?.color}>{levelMeta[value]?.label}</Tag> }, { title: '状态', dataIndex: 'enabled', render: (value: boolean) => <Tag color={value ? 'success' : 'default'}>{value ? '启用' : '停用'}</Tag> }]} /></Card></div>
     <RowChannels channels={channels.data} notifications={notifications.data} />
-    <Alert className="boundary-note" type="warning" showIcon message="模型边界" description="外推预警是线性趋势提示，非专业洪水预报、不得作为调度依据。未配置的 Webhook/SMS 只记录未发送，不会伪造成功。" />
   </div>;
 }
 
@@ -36,7 +35,7 @@ function RowChannels({ channels, notifications }: { channels?: NotificationChann
       const channel = index === 0 ? channels?.webhook : channels?.sms;
       const tag = <Tag color={channel?.configured ? 'success' : 'default'}>{channel?.configured ? '已配置' : '未配置'}</Tag>;
       return <Card size="small" key={name} title={name} extra={tag}>
-        <Typography.Text type="secondary">{channel?.configured ? '可用于通知' : '未启用，不会伪造发送成功'}</Typography.Text>
+        <Typography.Text type="secondary">{channel?.configured ? '可用于通知' : '未启用，暂不能发送'}</Typography.Text>
       </Card>;
     })}</Space>
     <Typography.Title level={5}>最近叫应记录</Typography.Title>

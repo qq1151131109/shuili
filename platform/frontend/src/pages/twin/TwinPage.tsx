@@ -105,5 +105,5 @@ function TwinSession({ siteId }: { siteId: number }) {
 
 export function TwinPage() {
   const { siteId } = useSite();
-  return <div className="page-wrap"><PageHeader title="数字孪生" description="平台读数与三维示意场景" /><Alert className="twin-boundary" type="info" showIcon message="三维场景为程序化示意" description="地形、坝体和水尺不代表真实测绘成果。场景就绪不代表现场设备在线；业务读数以平台 API 为准。" />{siteId ? <TwinSession key={siteId} siteId={siteId} /> : <Card><Empty description="请先选择有权限的水库" /></Card>}<Typography.Paragraph className="boundary-note" type="secondary">当前连接本机三维服务；移动端建议横屏查看。</Typography.Paragraph></div>;
+  return <div className="page-wrap"><PageHeader title="数字孪生" description="平台实时数据与三维场景" />{siteId ? <TwinSession key={siteId} siteId={siteId} /> : <Card><Empty description="请先选择有权限的水库" /></Card>}</div>;
 }
