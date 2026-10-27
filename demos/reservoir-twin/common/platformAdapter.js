@@ -76,6 +76,7 @@ export function mergeSnapshot(snapshot, demoStations) {
   }
 
   const series = {}
+  const seriesPoints = {}
   const stations = demoStations.map((demo) => {
     const platform = byMetric.get(demo.id)
     if (!platform || platform.value === null || platform.value === undefined) {
@@ -83,6 +84,7 @@ export function mergeSnapshot(snapshot, demoStations) {
     }
     const decimals = platform.decimals ?? demo.decimals
     const value = Number(platform.value)
+    seriesPoints[demo.id] = platform.series || []
     series[demo.id] = (platform.series || []).map((point) => point.value)
     return {
       ...demo,
@@ -97,7 +99,7 @@ export function mergeSnapshot(snapshot, demoStations) {
     }
   })
 
-  return { stations, series, site: snapshot.site, alarms: snapshot.alarms || [] }
+  return { stations, series, seriesPoints, site: snapshot.site, alarms: snapshot.alarms || [] }
 }
 
 export function levelToneFromSnapshot(snapshot) {

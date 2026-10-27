@@ -60,6 +60,8 @@ jobs:
       - name: Frontend unit tests
         working-directory: platform/frontend
         run: npm run test
+      - name: Twin replay logic
+        run: node demos/reservoir-twin/checks/replay.mjs
       - name: Typecheck and build
         working-directory: platform/frontend
         run: npm run build

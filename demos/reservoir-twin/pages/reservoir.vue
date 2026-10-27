@@ -58,6 +58,7 @@
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? RESERVOIR.floodLimit) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
+        <AlarmList v-if="platformMode" :alarms="platformAlarms" @select="selectStation" />
         <StationDetail
             v-if="selectedStation"
             :station="selectedStation"
@@ -70,6 +71,21 @@
         />
         <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" />
         </div>
+        <ReplayPanel
+            v-if="platformMode"
+            :frames="replay.frames"
+            :index="replay.index"
+            :playing="replay.playing"
+            :speed="replay.speed"
+            :level="liveLevel"
+            :flood-limit="floodLimit"
+            :span-label="replay.spanLabel"
+            :active="replay.active"
+            @seek="replaySeek"
+            @toggle="toggleReplay"
+            @live="replayLive"
+            @update:speed="replay.speed = $event"
+        />
         <ScenarioPanel
             v-if="!platformMode"
             :scenario="scenario"
@@ -112,6 +128,8 @@ import ScenarioPanel from '../components/hud/ScenarioPanel.vue'
 import HydroGaugeOverlay from '../components/hud/HydroGaugeOverlay.vue'
 import { createHydroState, startHydroDemo, stepHydroDemo } from '../common/hydroDemo'
 import AlarmBanner from '../components/hud/AlarmBanner.vue'
+import AlarmList from '../components/hud/AlarmList.vue'
+import ReplayPanel from '../components/hud/ReplayPanel.vue'
 import CameraPanel from '../components/hud/CameraPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
 import { useWeather } from '../common/useWeather'
@@ -121,6 +139,7 @@ import { resolveQuality } from '../common/quality'
 import { STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 import { configurePlatform, isPlatformReady, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinSnapshot, mergeSnapshot } from '../common/platformAdapter'
+import { buildReplayFrames, formatFrameTime, frameSpanLabel, toneForLevel, trendOf } from '../common/replay'
 
 const initialTarget = [-48, 22, -145]
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
@@ -176,9 +195,24 @@ const clock = ref(timeFormatter.format(new Date()))
 const updatedAt = ref(clock.value)
 const platformMode = ref(false)
 const platformSite = ref(null)
+const platformSnapshot = ref(null)
 const platformUpdatedAt = ref('')
 const platformError = ref('')
 const platformTone = ref('normal')
+const replay = reactive({
+    active: false,
+    playing: false,
+    index: 0,
+    speed: 2,
+    frames: [],
+    spanLabel: '',
+    trend: 'steady',
+    startLevel: null,
+    peakLevel: null,
+    startTailwater: null,
+    peakTailwater: null,
+})
+let replayClock = 0
 let platformTimer = null
 const statusMap = {
     normal: { label: '情景平稳', tone: 'normal' },
@@ -198,6 +232,16 @@ const dirty = computed(() =>
     scenario.inflow !== SCENARIO_DEFAULTS.inflow || rain.value !== BASE_RAIN || elapsed.value > 0,
 )
 const selectedStation = computed(() => stations.value.find((item) => item.id === selectedId.value) || null)
+const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
+const platformAlarms = computed(() => {
+    const alarms = platformSnapshot.value?.alarms || []
+    return alarms
+        .map((alarm) => {
+            const station = stations.value.find((item) => item.platform && Number(item.platform.id) === Number(alarm.station_id))
+            return { ...alarm, stationId: station?.id || '', stationName: station?.name || '' }
+        })
+        .filter((alarm) => alarm.stationId)
+})
 const readouts = computed(() => ({
     level: liveLevel.value,
     volume: volumeWan(liveLevel.value),
@@ -210,6 +254,11 @@ const readouts = computed(() => ({
         : scenario.inflow > totalDischarge(liveLevel.value, scenario.gate) ? 'rising' : 'falling',
 }))
 const gaugeReadout = computed(() => {
+    if (replay.active) {
+        return selectedId.value === 'tailwater'
+            ? { level: hydro.value.tailwater, startLevel: replay.startTailwater, peakLevel: replay.peakTailwater, trend: replay.trend }
+            : { level: liveLevel.value, startLevel: replay.startLevel, peakLevel: replay.peakLevel, trend: replay.trend }
+    }
     if (selectedId.value !== 'tailwater') return {
         level: liveLevel.value, startLevel: hydro.value.startLevel, peakLevel: hydro.value.peakLevel, trend: readouts.value.trend,
     }
@@ -238,16 +287,107 @@ function refreshReadings(resetHistory = false) {
 }
 refreshReadings(true)
 
+function applyReplayFrame(index) {
+    const frame = replay.frames[index]
+    if (!frame) return
+    replay.index = index
+    replay.trend = trendOf(replay.frames, index)
+    if (frame.level !== null) liveLevel.value = frame.level
+    hydro.value = {
+        ...hydro.value,
+        level: liveLevel.value,
+        tailwater: frame.tailwater ?? hydro.value.tailwater,
+        startLevel: replay.startLevel ?? liveLevel.value,
+        peakLevel: replay.peakLevel ?? liveLevel.value,
+        startTailwater: replay.startTailwater ?? hydro.value.tailwater,
+        peakTailwater: replay.peakTailwater ?? hydro.value.tailwater,
+    }
+    platformTone.value = toneForLevel(liveLevel.value, floodLimit.value)
+    platformUpdatedAt.value = formatFrameTime(frame.ts)
+    updatedAt.value = platformUpdatedAt.value
+    const levelStation = stations.value.find((station) => station.id === 'level')
+    if (levelStation) {
+        levelStation.value = liveLevel.value
+        levelStation.text = liveLevel.value.toFixed(levelStation.decimals ?? 2)
+        levelStation.tone = platformTone.value
+        levelStation.updatedAt = frame.ts
+    }
+    const tailStation = stations.value.find((station) => station.id === 'tailwater')
+    if (tailStation && frame.tailwater !== null) {
+        tailStation.value = frame.tailwater
+        tailStation.text = frame.tailwater.toFixed(tailStation.decimals ?? 2)
+        tailStation.updatedAt = frame.ts
+    }
+    notice.value = `平台快照回放 · ${platformUpdatedAt.value}`
+}
+
+function replaySeek(index) {
+    if (!replay.frames.length) return
+    replay.active = true
+    replay.playing = false
+    replayClock = 0
+    applyReplayFrame(index)
+}
+
+function toggleReplay() {
+    if (!replay.frames.length) return
+    if (!replay.active) {
+        replay.active = true
+        replayClock = 0
+        applyReplayFrame(0)
+    }
+    replay.playing = !replay.playing
+    if (replay.playing && replay.index >= replay.frames.length - 1) applyReplayFrame(0)
+    notice.value = replay.playing ? '平台快照回放中 · 拖动时间轴可定位时刻' : '回放已暂停 · 水位保持在当前帧'
+}
+
+function replayLive() {
+    replay.active = false
+    replay.playing = false
+    replayClock = 0
+    if (platformSnapshot.value) applyPlatformSnapshot(platformSnapshot.value)
+    notice.value = `平台实时数据 · ${platformSite.value?.name || ''}`
+}
+
+function advanceReplay() {
+    if (!replay.playing) return
+    const next = replay.index + 1
+    if (next >= replay.frames.length) {
+        replay.playing = false
+        notice.value = '回放结束 · 已到最新快照，可回到实时或重新播放'
+        return
+    }
+    applyReplayFrame(next)
+}
+
 function applyPlatformSnapshot(snapshot) {
+    platformSnapshot.value = snapshot
     platformSite.value = snapshot.site || null
-    platformUpdatedAt.value = snapshot.generated_at ? timeFormatter.format(new Date(snapshot.generated_at)) : ''
-    platformTone.value = levelToneFromSnapshot(snapshot)
+    const frames = buildReplayFrames(snapshot)
+    replay.frames = frames
+    replay.spanLabel = frameSpanLabel(frames)
+    replay.index = replay.active
+        ? Math.min(replay.index, Math.max(0, frames.length - 1))
+        : Math.max(0, frames.length - 1)
+    const levels = frames.map((frame) => frame.level).filter((value) => Number.isFinite(value))
+    const tails = frames.map((frame) => frame.tailwater).filter((value) => Number.isFinite(value))
+    replay.startLevel = levels.length ? levels[0] : null
+    replay.peakLevel = levels.length ? Math.max(...levels) : null
+    replay.startTailwater = tails.length ? tails[0] : null
+    replay.peakTailwater = tails.length ? Math.max(...tails) : null
     const demo = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const merged = mergeSnapshot(snapshot, demo)
     stations.value = merged.stations
     for (const [id, values] of Object.entries(merged.series)) {
         if (values.length) history[id] = values.slice(-120)
     }
+    if (replay.active) {
+        platformError.value = ''
+        applyReplayFrame(replay.index)
+        return
+    }
+    platformTone.value = levelToneFromSnapshot(snapshot)
+    platformUpdatedAt.value = snapshot.generated_at ? timeFormatter.format(new Date(snapshot.generated_at)) : ''
     const level = latestLevel(snapshot)
     if (level !== null) {
         liveLevel.value = level
@@ -265,7 +405,7 @@ function applyPlatformSnapshot(snapshot) {
 async function refreshPlatform() {
     if (!isPlatformReady()) return
     try {
-        const snapshot = await loadTwinSnapshot(60)
+        const snapshot = await loadTwinSnapshot(240)
         applyPlatformSnapshot(snapshot)
     } catch (err) {
         platformError.value = err.message || '平台取数失败'
@@ -278,6 +418,12 @@ function startPlatformAuth(payload) {
     platformMode.value = true
     playing.value = false
     cruise.value = false
+    replay.active = false
+    replay.playing = false
+    replay.frames = []
+    replay.index = 0
+    replayClock = 0
+    platformSnapshot.value = null
     clearSelection()
     refreshPlatform()
     if (platformTimer) clearInterval(platformTimer)
@@ -316,6 +462,13 @@ function snapshotHydro() {
         rain: rain.value, accumulatedRain: accumulatedRain.value, elapsed: elapsed.value, playing: playing.value }
 }
 function tick(realSeconds) {
+    if (platformMode.value && replay.active && replay.playing) {
+        replayClock += realSeconds * replay.speed
+        while (replayClock >= 0.25 && replay.playing) {
+            replayClock -= 0.25
+            advanceReplay()
+        }
+    }
     let remaining = realSeconds
     while (playing.value && remaining > 1e-8) {
         const step = Math.min(1, remaining)

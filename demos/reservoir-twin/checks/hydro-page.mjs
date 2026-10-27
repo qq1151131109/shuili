@@ -25,7 +25,12 @@ const { descriptor, errors } = compiler.parse(pageSource, { filename: 'reservoir
 assert.deepEqual(errors, [])
 const compiled = compiler.compileScript(descriptor, { id: 'hydro-page-check', inlineTemplate: true })
 assert(compiled.bindings.RESERVOIR, '模板使用的 RESERVOIR 必须是 setup 绑定')
-assert.match(descriptor.template.content, /:limit="RESERVOIR\.floodLimit"/)
+assert.match(descriptor.template.content, /RESERVOIR\.floodLimit/)
+assert.match(descriptor.template.content, /<ReplayPanel/)
+assert.match(descriptor.template.content, /<AlarmList/)
+const scriptContent = descriptor.scriptSetup?.content || descriptor.script?.content || ''
+assert.match(scriptContent, /buildReplayFrames/)
+assert.match(scriptContent, /loadTwinSnapshot\(240\)/)
 assert(/(?:RESERVOIR|_unref\(RESERVOIR\))\.floodLimit/.test(compiled.content), '编译模板必须从导入的 RESERVOIR 读取汛限')
 assert.doesNotMatch(compiled.content, /_ctx\.RESERVOIR/)
 assert.match(descriptor.template.content, /:target="initialTarget"/)
@@ -47,13 +52,15 @@ function createPage() {
     let now = 0, timerId = 0
     const weather = Vue.ref({ condition: 'clear', cloudCover: 15, intensity: 0, label: '独立天气', source: 'manual' })
     const weatherMode = Vue.ref('manual')
+    const windowStub = { devicePixelRatio: 1.5, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} }
+    windowStub.parent = windowStub
     const context = {
         ...simulation, ...model, STATION_LIMITS, SITE_CONFIG, resolveQuality,
         ref: Vue.ref, reactive: Vue.reactive, computed: Vue.computed, watch: Vue.watch,
         onMounted: (callback) => mounted.push(callback), onBeforeUnmount: (callback) => unmounted.push(callback),
         ACESFilmicToneMapping: 4, PCFSoftShadowMap: 2, SRGBColorSpace: 'srgb',
         performance: { now: () => now },
-        window: { devicePixelRatio: 1.5, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
+        window: windowStub,
         setInterval: (callback) => { const id = ++timerId; timers.set(id, callback); return id },
         clearInterval: (id) => timers.delete(id), setTimeout: () => ++timerId, clearTimeout() {},
         useWeather: () => ({

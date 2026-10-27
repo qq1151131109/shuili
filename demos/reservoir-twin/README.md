@@ -98,6 +98,17 @@ weather: {
 
 可选 `observedAt` 只填真实采集元数据时间，不以本地时钟冒充。支持 HTTP(S) MP4/WebM 和浏览器原生 HLS（例如 Safari）；RTSP 需网关转换，WebRTC 需另接专用播放器。类型支持不代表编码、权限、跨域或源服务已验证。点击打开才附加视频源，不自动播放；关闭、切换或卸载时停止并清除源。
 
+## 平台水位回放与告警点定位
+
+平台模式通过 `ros:auth` 获取 token 后，以 `points=240` 请求 `/api/twin/snapshot`，把 `water_level` 与 `water_level_down` 的 `series` 按时间对齐成回放帧。底部“水位回放”面板支持拖动、播放/暂停、1×/2×/4×/8× 和“回到实时”。
+
+- 回放只使用平台实际返回的 series，不插值、不补造缺测时刻；面板明确标注“不是整编后的历史曲线，不用于调度决策”。
+- 回放时水位、尾水、HUD、告警条和过程线详情同步到当前帧；平台 10 秒轮询不会把回放位置重置到最新。
+- `snapshot.alarms` 映射到三维测点，右侧“平台预警”列表显示级别、测站、内容和时间；点击即定位相机、选中测点并打开详情。
+- 测点颜色沿用平台 `tone`；无法映射到三维测点的告警不会伪造位置。
+
+浏览器验收需在平台 `/twin` 页完成，检查回放帧数/时间跨度、播放后读数变化、拖到起点、回到实时，以及点击告警后测点列表 active 与详情打开。
+
 ## 静态检查与验证范围
 
 从主仓库根目录执行：
@@ -113,9 +124,10 @@ node demos/reservoir-twin/checks/daylight-ui.mjs
 node demos/reservoir-twin/checks/hydro-demo.mjs
 node demos/reservoir-twin/checks/hydro-page.mjs
 node demos/reservoir-twin/checks/hydro-ui.mjs
+node demos/reservoir-twin/checks/replay.mjs
 ```
 
-前两项为独立 Node 检查；涉及SFC/Three的检查使用已有TvT基座依赖，不安装包或启动应用。几何检查使用Canvas桩，不代替渲染验收。已完成本轮桌面、390×844竖屏和844×390横屏浏览器复测，连续光照、水尺无遮挡、手机完整坝体、雨天雾色及夜灯证据见 `preview/continuous-daylight-2026-10-23/`。完整覆盖与限制见 [ACCEPTANCE.md](ACCEPTANCE.md)。`preview/field-test-2026-10-23/` 保留修复前问题，根目录旧图属于更早版本；尚无手机真机或真实天气／视频源验收。
+`simulation`、`weather`、`replay` 为独立 Node 检查；涉及 SFC/Three 的检查使用已有 TvT 基座依赖，不安装包或启动应用。几何检查使用Canvas桩，不代替渲染验收。已完成本轮桌面、390×844竖屏和844×390横屏浏览器复测，连续光照、水尺无遮挡、手机完整坝体、雨天雾色及夜灯证据见 `preview/continuous-daylight-2026-10-23/`。完整覆盖与限制见 [ACCEPTANCE.md](ACCEPTANCE.md)。`preview/field-test-2026-10-23/` 保留修复前问题，根目录旧图属于更早版本；尚无手机真机或真实天气／视频源验收。
 
 ## 工程替换入口
 
