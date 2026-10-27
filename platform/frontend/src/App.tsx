@@ -36,7 +36,7 @@ function ProtectedRoutes() {
       <ErrorBoundary>
         <Suspense fallback={<div className="boot-screen">正在加载模块…</div>}>
           <Routes>
-            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/" element={<Navigate to={user?.role === 'inspector' ? '/inspection' : '/overview'} replace />} />
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/alarms" element={<AlarmsPage />} />
             <Route path="/monitoring/rain" element={<MonitoringPage kind="rain" />} />
