@@ -1,28 +1,60 @@
-# 水利 AI 与数字孪生演示
+# 水库管理平台
 
-水利方向的开源技术调研、水尺识别 Demo、Web 三维演示和 Unreal Engine 视觉验证工程。
+面向水利局、水库管理单位的水库运行管理平台。主产品在 [`platform/`](platform/)，覆盖雨水情、安全监测、预警叫应、智能巡检、风险防控、堤防运管、管护运维、预报预演、报表整编、运行管理矩阵与省市上报。
 
-> 当前处于原型验证阶段。UE 新场景尚未通过视觉质量与性能验收；浏览器版水库演示与监测推演数据均为模拟值，不代表真实测量或经过校准的工程计算。
+后端 FastAPI + SQLite/PostgreSQL，控制台 React + Ant Design + ECharts + Leaflet；交付形态是可离线部署的软件包，不依赖外部云、CDN 或在线地图。
+
+> 当前处于原型验证与商用化打磨阶段。真实设备、视频、短信/企微、省市上报接口未配置时，界面明确标注“未接入”，不伪造数据；预报预演为简化模型，标注“非专业洪水预报、不得作为调度依据”。
+
+## 快速开始
+
+```bash
+make setup     # 安装后端与前端依赖（首次）
+make dev       # 启动平台，默认 http://127.0.0.1:8796
+```
+
+- React 控制台：<http://127.0.0.1:8796/console/>
+- 旧原生控制台：<http://127.0.0.1:8796/>（迁移验收前保留，与 `/console/` 并行）
+- 全部命令：`make help`
+
+## 常用命令
+
+| 命令 | 作用 |
+|---|---|
+| `make setup` | 安装 Python 与前端依赖 |
+| `make dev` | 启动 FastAPI + 已构建的 React 控制台（8796） |
+| `make build` | 构建 React 控制台到 `platform/app/static/console/` |
+| `make typecheck` | 前端 TypeScript 检查 |
+| `make test` | 运行后端 pytest |
+| `make demo` | 启动 `demos/web-demo` 网页演示（8795） |
+| `make gauge` | 启动水尺识别 Demo（8765） |
+| `make backup` | 备份平台数据库与上传附件 |
 
 ## 目录
 
 | 路径 | 内容 |
 |---|---|
-| `platform/` | **水库管理平台**（主产品）：FastAPI + SQLite/PostgreSQL，雨水情、安全监测、预警、巡检、报表，含数字孪生页签、离线 Web 控制台与 SL651 模拟器 |
-| `demos/reservoir-twin/` | **水库数字孪生 Lite**：TvT.js（Three.js/Vue3）插件，程序化水库场景 + 监测站点 + 情景推演，见[下方章节](#水库数字孪生-lite浏览器三维) |
-| `demos/web-demo/` | Three.js + Spark 的独立网页演示，包含本地运行所需的库与示例场景 |
+| `platform/` | **主产品：水库管理平台**。FastAPI 后端、React 控制台、迁移、部署、测试与离线包，见 [`platform/README.md`](platform/README.md) |
 | `gauge/` | 水尺全自动识别 Demo（OCR 刻度识别 + 水线检测，FastAPI 服务），见下方[水尺识别](#水尺全自动识别-demo)章节 |
-| `docs/` | 实施计划与市场调研（招投标资料、竞品与能力差距分析） |
+| `demos/reservoir-twin/` | **水库数字孪生 Lite**：TvT.js（Three.js/Vue3）插件，程序化水库场景 + 监测站点 + 情景推演 |
+| `demos/web-demo/` | Three.js + Spark 的独立网页演示，含本地运行所需的库与示例场景 |
+| `docs/` | 产品方案、能力差距、指标基线、招投标与竞品分析 |
 | `reference/README.md` | 开源参考项目清单、来源与许可注意事项；各仓库副本不纳入版本库 |
 | `ue-project/ReservoirDemo/` | UE 5.8 C++ 项目描述、配置和相机交互源码 |
 | `ue-project/scripts/` | 初始 UE 资产导入与关卡调整脚本 |
 | `ue-assets/scripts/` | 旧演示模型生成脚本，作为技术底稿保留 |
 | `visual-pilot/` | 独立视觉样片的资产来源清单、生成/导入/验证脚本及验收记录 |
 
+## 平台能力与边界
+
+- **已闭环**：雨水情/安全监测接入与过程线、预警规则与叫应、离线巡检（扫码/定位/照片/轨迹）、风险防控六项机制、堤防运管、管护运维、档案鉴定、简化预报预演、报表整编、省市上报适配、运行管理矩阵、知识库与助手。
+- **外部依赖**：真实水位/雨量/渗压设备、GB28181 视频、短信/企微通道、省级平台字段规范、专业洪水模型；未配置时只显示状态，不返回假数据。
+- **已知限制**：单机短时性能基线为 SQLite 实测，不构成生产容量承诺；详细验收口径见 [`docs/tech/IMPLEMENTATION-STATUS.md`](docs/tech/IMPLEMENTATION-STATUS.md) 与 [`docs/tech/PERFORMANCE.md`](docs/tech/PERFORMANCE.md)。
+
 ## 运行网页原型
 
 ```bash
-python3 -m http.server 8795 --bind 127.0.0.1 --directory demos/web-demo
+make demo
 ```
 
 浏览器访问 <http://127.0.0.1:8795/>。详细说明见 [demos/web-demo/README.md](demos/web-demo/README.md)。
@@ -49,7 +81,7 @@ python3 visual-pilot/scripts/fetch_evaluation_assets.py
 - 6 个监测站点，点击定位与本次演示过程线；默认只展开关键水位标注，减少遮挡
 - 日常巡检／暴雨预警／开闸泄洪三个预置；手动水位、开度、来水量；播放后按简化净入库量联动水位
 - 可暂停、立即恢复基准、自动巡航；1280×720 与 1440×900 桌面布局已查看
-- 新版包含反射与山林，旧版59FPS不能沿用；自动化内嵌浏览器有后台节流，未作新版固定帧率承诺
+- 新版包含反射与山林，旧版 59FPS 不能沿用；自动化内嵌浏览器有后台节流，未作新版固定帧率承诺
 
 通过 TvT.js 加载水库插件，访问 <http://127.0.0.1:8100/#/plugins/reservoir/reservoir>。正式插件源码在 `demos/reservoir-twin/`，不单独维护应用启动入口或网页交付包。安装说明及三分钟演示流程见 [demos/reservoir-twin/README.md](demos/reservoir-twin/README.md)，证据记录见 [ACCEPTANCE.md](demos/reservoir-twin/ACCEPTANCE.md)。
 
@@ -62,13 +94,10 @@ python3 visual-pilot/scripts/fetch_evaluation_assets.py
 ### 启动
 
 ```bash
-cd gauge
-python3 -m venv ../.venv
-../.venv/bin/python -m pip install -r requirements.txt
-../.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8765
+make gauge
 ```
 
-打开 http://127.0.0.1:8765 。选择内置样图或上传 JPG / PNG / WebP，点击“开始识别”。可以切换原图与标注图，修改阈值演示超限状态，下载 JSON。图片在内存中处理，上传接口不保存用户图片。
+打开 <http://127.0.0.1:8765>。选择内置样图或上传 JPG / PNG / WebP，点击“开始识别”。可以切换原图与标注图，修改阈值演示超限状态，下载 JSON。图片在内存中处理，上传接口不保存用户图片。
 
 ### 输出与当前能力
 
@@ -92,22 +121,22 @@ cd gauge && ../.venv/bin/python -m unittest discover -s tests -v
 
 #### 批量测试图片
 
-`test_data/water_gauge/` 包含 68 张测试图片：40 张有真值合成图、8 张负例、用户两张实拍及增强共 14 张、6 张 Wikimedia 开放授权实拍。公开图来源、作者与授权元数据见 `public_sources.json`；公开图片的标注结果沿用各原图授权。`gen100/`、`camera_geometry/` 等可再生成的大体积数据不纳入版本库，用下方脚本重建。
+`gauge/test_data/water_gauge/` 包含 68 张测试图片：40 张有真值合成图、8 张负例、用户两张实拍及增强共 14 张、6 张 Wikimedia 开放授权实拍。公开图来源、作者与授权元数据见 `public_sources.json`；公开图片的标注结果沿用各原图授权。`gen100/`、`camera_geometry/` 等可再生成的大体积数据不纳入版本库，用下方脚本重建。
 
 ```bash
 cd gauge && ../.venv/bin/python scripts/generate_test_images.py
 ../.venv/bin/python scripts/evaluate_images.py
 ```
 
-结果见 `test_data/water_gauge/results/report.md`、`results.csv` 和 `gallery.html`。图库展示标注图，点击查看原图，可以按类型和结果筛选。使用 `python3 -m http.server 8766 --bind 127.0.0.1 --directory gauge/test_data/water_gauge` 后访问 http://127.0.0.1:8766/results/gallery.html 。
+结果见 `gauge/test_data/water_gauge/results/report.md`、`results.csv` 和 `gallery.html`。图库展示标注图，点击查看原图，可以按类型和结果筛选。使用 `python3 -m http.server 8766 --bind 127.0.0.1 --directory gauge/test_data/water_gauge` 后访问 <http://127.0.0.1:8766/results/gallery.html>。
 
 当前固定算法在 40 张有真值合成图上返回 27 张，均在 2 cm 内；其余 13 张无法读数。8 张负例中 2 张产生错误候选值（干尺末端、污渍）；6 张公开实拍均无法读数。这说明样式泛化与水线识别仍需改进，合成结果不能推导现场精度。算法快照随结果保留，测试没有训练或调整识别模型。
 
 #### 摄像头角度与距离压力测试
 
-``cd gauge && ../.venv/bin/python scripts/evaluate_camera_geometry.py` 对用户摄像头实拍做 5 种透视 × 5 档降采样，结果保存在 `test_data/water_gauge/camera_geometry/results/`。图库地址为 http://127.0.0.1:8766/camera_geometry/results/gallery.html 。25 张中有 12 张输出；强侧向、俯视、组合透视分别仅 2/5、1/5、0/5 张输出。有输出样本较原图候选基线变化 0–1 cm，这不等于真实误差。
+`cd gauge && ../.venv/bin/python scripts/evaluate_camera_geometry.py` 对用户摄像头实拍做 5 种透视 × 5 档降采样，结果保存在 `gauge/test_data/water_gauge/camera_geometry/results/`。图库地址为 <http://127.0.0.1:8766/camera_geometry/results/gallery.html>。25 张中有 12 张输出；强侧向、俯视、组合透视分别仅 2/5、1/5、0/5 张输出。有输出样本较原图候选基线变化 0–1 cm，这不等于真实误差。
 
-图像变换不等同于实地距离和角度，也未模拟三维遮挡，不能据此承诺安装范围。GPT-image 的近景、中景、远景、侧视、俯视、远景侧视提示词另存于 `test_data/water_gauge/gpt_image/camera_prompts.json`；当前尚未生成，需恢复图像生成访问后运行 `cd gauge && ../.venv/bin/python scripts/generate_gpt_test_images.py --camera`。
+图像变换不等同于实地距离和角度，也未模拟三维遮挡，不能据此承诺安装范围。GPT-image 的近景、中景、远景、侧视、俯视、远景侧视提示词另存于 `gauge/test_data/water_gauge/gpt_image/camera_prompts.json`；当前尚未生成，需恢复图像生成访问后运行 `cd gauge && ../.venv/bin/python scripts/generate_gpt_test_images.py --camera`。
 
 ### 数据少时怎么办
 
