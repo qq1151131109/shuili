@@ -1,10 +1,11 @@
-/* 水库管理平台 PWA：离线壳缓存；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v6";
+/* 水库管理平台 PWA：离线壳缓存；正式入口为 /（React），旧 SPA 归档在 /legacy/；API 始终走网络。 */
+const CACHE = "ros-shell-v7";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
   "/",
   "/index.html",
+  "/legacy/",
   "/style.css",
   "/app.js",
   "/manifest.webmanifest",

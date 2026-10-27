@@ -121,7 +121,8 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("新增规则后列表未刷新")
         result["rule_created"] = True
 
-        metrics = await page.request.get(f"{base_url}/api/metrics")
+        origin = base_url.split("/legacy/")[0]
+        metrics = await page.request.get(f"{origin}/api/metrics")
         result["metrics_status"] = metrics.status
         result["metrics_has_http"] = "ros_http_requests_total" in await metrics.text()
         await browser.close()
@@ -140,7 +141,8 @@ def main() -> None:
         try:
             import asyncio
 
-            summary = asyncio.run(run_browser(f"http://127.0.0.1:{port}"))
+            # 旧 SPA 冒烟保留在 /legacy/；正式入口由 tests/test_entry.py 断言。
+            summary = asyncio.run(run_browser(f"http://127.0.0.1:{port}/legacy/"))
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             if summary["console_errors"]:
                 raise SystemExit(f"浏览器控制台错误：{summary['console_errors']}")
