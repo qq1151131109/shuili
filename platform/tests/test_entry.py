@@ -14,11 +14,9 @@ def test_console_path_still_serves_assets(client):
     assert 'id="root"' in res.text
 
 
-def test_legacy_entry_is_archived(client):
-    res = client.get("/legacy/")
-    assert res.status_code == 200
-    assert 'id="login-form"' in res.text
-    assert "/app.js" in res.text
+def test_legacy_entry_is_removed(client):
+    assert client.get("/legacy/").status_code == 404
+    assert client.get("/app.js").status_code == 404
 
 
 def test_favicon_is_available(client):

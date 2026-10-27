@@ -18,8 +18,8 @@
 ## 平台后台前端
 
 - 新后台使用 React + TypeScript + Vite + Ant Design ProComponents + ECharts + React Leaflet，源码位于 `platform/frontend/`。
-- 构建产物发布到 `platform/app/static/console/`；React 控制台已转正为 `/`，旧 SPA 归档在 `/legacy/`。在 React 巡检补齐扫码、定位、离线照片前，`/legacy/`、旧离线队列、GIS、三维孪生和 PWA 不得物理删除。
-- 页面组件按 `layouts/`、`pages/`、`components/`、`api/`、`auth/`、`sites/`、`types/` 和 `theme/` 分层；业务页面不得直接拼接全局 HTML 或复用旧 SPA 的 `innerHTML` 渲染器。
+- 构建产物发布到 `platform/app/static/console/`；React 控制台是唯一入口 `/`，旧 SPA 已移除。PWA 由 React 入口注册，离线壳缓存 `/`，业务数据始终走实时 API。
+- 页面组件按 `layouts/`、`pages/`、`components/`、`api/`、`auth/`、`sites/`、`types/` 和 `theme/` 分层；业务页面不得直接拼接全局 HTML 或复用旧式 `innerHTML` 渲染器。
 - 所有业务数据必须通过 FastAPI API 获取；不得在 React 页面伪造实时水情、预警或监测数据。未接入、示意、无数据和请求失败必须分别表达。
 - 保留现有 JWT Bearer、`ros_upload` HttpOnly 附件 Cookie、水库可见范围、RBAC、Asia/Shanghai 业务时间和 `/api` 错误语义。401 清理 React 会话，站点切换必须清理站点级查询缓存。
 - 三维孪生继续使用 scoped token 和 `ros:twin-ready`/`ros:auth` postMessage 协议，不能把完整登录 token 放进 iframe URL 或存入 iframe 存储。
@@ -40,7 +40,6 @@
 - `platform/app/services/ingest.py` 接入仍是先查后插，无 `ON CONFLICT`；真实 RTU 重传可能 500。
 - `platform/app/api/twin.py` 逐站查询（N+1）；`platform/app/db.py` 未配 PostgreSQL 连接池。
 - JWT 仍存 `localStorage`（`platform/frontend/src/auth/AuthProvider.tsx`）。
-- React 巡检页仍缺扫码、定位、离线照片与 `create_hazard` 绑定；旧 SPA 有，删旧入口前必须逐项补齐。
 - 孪生 iframe 在 1600×900 下约 630px，会触发 `max-height:640px` 手机断点。
 - 这些是待修项，不要当成已实现能力对外承诺。
 

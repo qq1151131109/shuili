@@ -30,8 +30,25 @@ jobs:
       - name: Unit and API tests
         working-directory: platform
         run: python -m pytest -q --cov=app --cov-report=term-missing:skip-covered
-      - name: Frontend syntax
-        run: node --check platform/app/static/app.js
+      - name: Service worker syntax
+        run: node --check platform/app/static/sw.js
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: platform/frontend/package-lock.json
+      - name: Install
+        working-directory: platform/frontend
+        run: npm ci
+      - name: Typecheck and build
+        working-directory: platform/frontend
+        run: npm run build
 
   browser:
     runs-on: ubuntu-latest

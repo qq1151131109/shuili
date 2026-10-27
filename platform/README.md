@@ -15,15 +15,15 @@ cp .env.example .env
 ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8796
 ```
 
-打开 <http://127.0.0.1:8796> 即为 React 控制台；旧版原生后台归档在 <http://127.0.0.1:8796/legacy/>，仅在迁移期保留。
+打开 <http://127.0.0.1:8796> 即为 React 控制台。
 
-React 控制台源码位于 `frontend/`，已覆盖总览、雨水情、安全监测、预警、巡检、风险、堤防、管护、预报、报表、矩阵、一张图、孪生、知识库与助手。巡检的扫码、定位、离线照片仍在旧 SPA，迁移完成前保留 `/legacy/`。构建与发布：
+React 控制台源码位于 `frontend/`，已覆盖总览、雨水情、安全监测、预警、巡检、风险、堤防、管护、预报、报表、矩阵、一张图、孪生、知识库与助手；巡检含扫码、定位、离线照片与队列同步。构建与发布：
 
 ```bash
 scripts/build_console.sh
 ```
 
-构建产物写入 `app/static/console/`，会随 FastAPI 和离线包交付；旧 SPA 归档在 `app/static/legacy/`，等 React 巡检补齐后再删除。
+构建产物写入 `app/static/console/`，会随 FastAPI 和离线包交付；旧 SPA 已移除。
 | 账号 | 密码 | 角色 |
 |---|---|---|
 | admin | admin123 | 管理员：全部权限 |

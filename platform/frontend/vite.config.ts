@@ -7,6 +7,16 @@ export default defineConfig({
   build: {
     outDir: '../app/static/console',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          antd: ['antd', '@ant-design/icons', '@ant-design/pro-components'],
+          charts: ['echarts', 'echarts-for-react'],
+          maps: ['leaflet', 'react-leaflet'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

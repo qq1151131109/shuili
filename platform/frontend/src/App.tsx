@@ -1,24 +1,27 @@
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Result } from 'antd';
 import { LoginPage } from './auth/LoginPage';
 import { useAuth } from './auth/AuthProvider';
 import { useSite } from './sites/SiteProvider';
 import { AppLayout } from './layouts/AppLayout';
-import { OverviewPage } from './pages/overview/OverviewPage';
-import { AlarmsPage } from './pages/alarms/AlarmsPage';
-import { MonitoringPage } from './pages/monitoring/MonitoringPage';
-import { KnowledgePage } from './pages/knowledge/KnowledgePage';
-import { MatrixPage } from './pages/matrix/MatrixPage';
-import { AssistantPage } from './pages/assistant/AssistantPage';
-import { ManagementPage } from './pages/management/ManagementPage';
-import { ForecastPage } from './pages/forecast/ForecastPage';
-import { GisPage } from './pages/gis/GisPage';
-import { TwinPage } from './pages/twin/TwinPage';
-import { OperationsPage } from './pages/operations/OperationsPage';
-import { ReportsPage } from './pages/reports/ReportsPage';
-import { RiskPage } from './pages/risk/RiskPage';
-import { DikePage } from './pages/dike/DikePage';
-import { InspectionPage } from './pages/inspection/InspectionPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+
+const OverviewPage = lazy(() => import('./pages/overview/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const AlarmsPage = lazy(() => import('./pages/alarms/AlarmsPage').then((m) => ({ default: m.AlarmsPage })));
+const MonitoringPage = lazy(() => import('./pages/monitoring/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
+const KnowledgePage = lazy(() => import('./pages/knowledge/KnowledgePage').then((m) => ({ default: m.KnowledgePage })));
+const MatrixPage = lazy(() => import('./pages/matrix/MatrixPage').then((m) => ({ default: m.MatrixPage })));
+const AssistantPage = lazy(() => import('./pages/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage })));
+const ManagementPage = lazy(() => import('./pages/management/ManagementPage').then((m) => ({ default: m.ManagementPage })));
+const ForecastPage = lazy(() => import('./pages/forecast/ForecastPage').then((m) => ({ default: m.ForecastPage })));
+const GisPage = lazy(() => import('./pages/gis/GisPage').then((m) => ({ default: m.GisPage })));
+const TwinPage = lazy(() => import('./pages/twin/TwinPage').then((m) => ({ default: m.TwinPage })));
+const OperationsPage = lazy(() => import('./pages/operations/OperationsPage').then((m) => ({ default: m.OperationsPage })));
+const ReportsPage = lazy(() => import('./pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const RiskPage = lazy(() => import('./pages/risk/RiskPage').then((m) => ({ default: m.RiskPage })));
+const DikePage = lazy(() => import('./pages/dike/DikePage').then((m) => ({ default: m.DikePage })));
+const InspectionPage = lazy(() => import('./pages/inspection/InspectionPage').then((m) => ({ default: m.InspectionPage })));
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth();
@@ -27,26 +30,36 @@ function ProtectedRoutes() {
   const location = useLocation();
   if (loading || sitesLoading) return <div className="boot-screen">正在恢复平台会话…</div>;
   if (!user) return <LoginPage />;
-  return <AppLayout pathname={location.pathname} onNavigate={navigate}><Routes>
-    <Route path="/" element={<Navigate to="/overview" replace />} />
-    <Route path="/overview" element={<OverviewPage />} />
-    <Route path="/alarms" element={<AlarmsPage />} />
-    <Route path="/monitoring/rain" element={<MonitoringPage kind="rain" />} />
-    <Route path="/monitoring/safety" element={<MonitoringPage kind="safety" />} />
-    <Route path="/knowledge" element={<KnowledgePage />} />
-    <Route path="/matrix" element={<MatrixPage />} />
-    <Route path="/risk" element={<RiskPage />} />
-    <Route path="/dike" element={<DikePage />} />
-    <Route path="/operations" element={<OperationsPage />} />
-    <Route path="/forecast" element={<ForecastPage />} />
-    <Route path="/management" element={<ManagementPage />} />
-    <Route path="/assistant" element={<AssistantPage />} />
-    <Route path="/reports" element={<ReportsPage />} />
-    <Route path="/gis" element={<GisPage />} />
-    <Route path="/twin" element={<TwinPage />} />
-    <Route path="/inspection" element={<InspectionPage />} />
-    <Route path="*" element={<Result status="404" title="页面不存在" subTitle="请从左侧导航选择已接入的业务模块。" />} />
-  </Routes></AppLayout>;
+  return (
+    <AppLayout pathname={location.pathname} onNavigate={navigate}>
+      <ErrorBoundary>
+        <Suspense fallback={<div className="boot-screen">正在加载模块…</div>}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/overview" element={<OverviewPage />} />
+            <Route path="/alarms" element={<AlarmsPage />} />
+            <Route path="/monitoring/rain" element={<MonitoringPage kind="rain" />} />
+            <Route path="/monitoring/safety" element={<MonitoringPage kind="safety" />} />
+            <Route path="/knowledge" element={<KnowledgePage />} />
+            <Route path="/matrix" element={<MatrixPage />} />
+            <Route path="/risk" element={<RiskPage />} />
+            <Route path="/dike" element={<DikePage />} />
+            <Route path="/operations" element={<OperationsPage />} />
+            <Route path="/forecast" element={<ForecastPage />} />
+            <Route path="/management" element={<ManagementPage />} />
+            <Route path="/assistant" element={<AssistantPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/gis" element={<GisPage />} />
+            <Route path="/twin" element={<TwinPage />} />
+            <Route path="/inspection" element={<InspectionPage />} />
+            <Route path="*" element={<Result status="404" title="页面不存在" subTitle="请从左侧导航选择已接入的业务模块。" />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
+    </AppLayout>
+  );
 }
 
-export function App() { return <Routes><Route path="*" element={<ProtectedRoutes />} /></Routes>; }
+export function App() {
+  return <Routes><Route path="*" element={<ProtectedRoutes />} /></Routes>;
+}

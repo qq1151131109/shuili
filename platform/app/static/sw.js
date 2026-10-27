@@ -1,22 +1,13 @@
-/* 水库管理平台 PWA：离线壳缓存；正式入口为 /（React），旧 SPA 归档在 /legacy/；API 始终走网络。 */
-const CACHE = "ros-shell-v7";
+/* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
+const CACHE = "ros-shell-v8";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
   "/",
   "/index.html",
-  "/legacy/",
-  "/style.css",
-  "/app.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
-  "/vendor/leaflet/leaflet.js",
-  "/vendor/leaflet/leaflet.css",
-  "/vendor/leaflet/images/marker-icon.png",
-  "/vendor/leaflet/images/marker-icon-2x.png",
-  "/vendor/leaflet/images/marker-shadow.png",
-  "/geo/china-provinces.geojson",
   "/geo/local-context.geojson"
 ];
 
@@ -69,7 +60,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  const shellPaths = ["/", "/index.html", "/app.js", "/style.css", "/manifest.webmanifest"];
+  const shellPaths = ["/", "/index.html", "/manifest.webmanifest"];
   if (request.mode === "navigate" || shellPaths.includes(url.pathname)) {
     event.respondWith(
       fetch(request)

@@ -24,6 +24,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }).finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    const onUnauthorized = () => setUser(null);
+    window.addEventListener('ros:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('ros:unauthorized', onUnauthorized);
+  }, []);
+
   const value = useMemo<AuthContextValue>(() => ({
     user,
     loading,

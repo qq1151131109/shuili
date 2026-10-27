@@ -10,4 +10,10 @@ import './styles/global.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: 1 } } });
 
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><QueryClientProvider client={queryClient}><ThemeProvider><AuthProvider><SiteProvider><HashRouter><App /></HashRouter></SiteProvider></AuthProvider></ThemeProvider></QueryClientProvider></React.StrictMode>);

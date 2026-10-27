@@ -137,3 +137,65 @@ export interface KnowledgeDocument {
   tags: string[];
   source?: string | null;
 }
+
+export interface InspectionPoint {
+  id: number;
+  site_id: number;
+  code: string;
+  name: string;
+  category: string;
+  lon?: number | null;
+  lat?: number | null;
+  qr_token: string;
+  hazard_types: string[];
+  active: boolean;
+}
+
+export interface InspectionRoute {
+  id: number;
+  site_id: number;
+  name: string;
+  point_ids: number[];
+  active: boolean;
+}
+
+export interface InspectionTask {
+  id: number;
+  site_id: number;
+  route_id: number;
+  type: string;
+  assignee: string;
+  start_at: string;
+  due_at?: string | null;
+  status: string;
+  completed_at?: string | null;
+  notes: string;
+}
+
+export interface InspectionRecord {
+  id: number;
+  task_id: number;
+  point_id: number;
+  status: 'normal' | 'abnormal';
+  note: string;
+  photo_url: string;
+  lon?: number | null;
+  lat?: number | null;
+  recorded_at: string;
+  recorded_by: string;
+  client_uuid?: string | null;
+}
+
+export interface Hazard {
+  id: number;
+  site_id: number;
+  task_id?: number | null;
+  point_id?: number | null;
+  title: string;
+  severity: string;
+  description: string;
+  status: string;
+  created_at: string;
+  closed_at?: string | null;
+  close_note: string;
+}

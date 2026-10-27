@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import type { Site, Station } from '../types/api';
@@ -16,6 +17,7 @@ const SiteContext = createContext<SiteContextValue | null>(null);
 
 export function SiteProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [sites, setSites] = useState<Site[]>([]);
   const [stations, setStations] = useState<Station[]>([]);
   const [siteId, setSiteIdState] = useState<number | null>(null);
@@ -39,8 +41,12 @@ export function SiteProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({
     sites, stations, site: sites.find((item) => item.id === siteId) ?? null, siteId, loading,
-    setSiteId(nextId: number) { localStorage.setItem('ros_site_id', String(nextId)); setSiteIdState(nextId); },
-  }), [loading, siteId, sites, stations]);
+    setSiteId(nextId: number) {
+      localStorage.setItem('ros_site_id', String(nextId));
+      queryClient.clear();
+      setSiteIdState(nextId);
+    },
+  }), [loading, queryClient, siteId, sites, stations]);
   return <SiteContext.Provider value={value}>{children}</SiteContext.Provider>;
 }
 

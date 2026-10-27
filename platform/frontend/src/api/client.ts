@@ -22,6 +22,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     const message = typeof detail === 'object' && detail && 'detail' in detail
       ? String((detail as { detail?: unknown }).detail)
       : `请求失败（${response.status}）`;
+    if (response.status === 401 && token) {
+      localStorage.removeItem('ros_token');
+      window.dispatchEvent(new Event('ros:unauthorized'));
+    }
     throw new ApiError(response.status, message, detail);
   }
   if (response.status === 204) return undefined as T;

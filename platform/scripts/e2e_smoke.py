@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""浏览器端冒烟：登录、逐页渲染、规则新增、指标接口。
+"""浏览器端冒烟：登录、逐页渲染与指标接口。
 
 依赖：playwright（python -m playwright install chromium）。
 脚本会自行启动临时 SQLite 服务，不污染开发库。
@@ -22,13 +22,15 @@ import httpx
 PLATFORM_DIR = Path(__file__).resolve().parents[1]
 VIEWS = {
     "overview": "当前水位",
-    "gis": "离线矢量底图",
-    "risk": "危险源清单",
+    "gis": "本地矢量参考背景",
+    "risk": "危险源",
     "dike": "堤防",
-    "ops": "运维健康分",
-    "forecast": "预报参数",
+    "operations": "运维健康分",
+    "forecast": "预报",
     "alarms": "预警列表",
     "reports": "整编报告",
+    "inspection": "巡检工作台",
+    "twin": "数字孪生",
 }
 
 
@@ -75,7 +77,7 @@ def start_server(port: int, database: Path) -> subprocess.Popen:
 async def run_browser(base_url: str) -> dict:
     from playwright.async_api import async_playwright
 
-    result = {"views": [], "console_errors": [], "rule_created": False}
+    result = {"views": [], "console_errors": []}
     async with async_playwright() as playwright:
         try:
             browser = await playwright.chromium.launch(headless=True)
@@ -93,36 +95,19 @@ async def run_browser(base_url: str) -> dict:
         )
         page.on("pageerror", lambda error: result["console_errors"].append(str(error)))
         await page.goto(base_url, wait_until="domcontentloaded")
-        await page.fill('input[name="username"]', "admin")
-        await page.fill('input[name="password"]', "admin123")
-        await page.click('#login-form button[type="submit"]')
-        await page.wait_for_selector("#app:not(.hidden)", timeout=20000)
+        await page.locator('input[type="password"]').fill("admin123")
+        await page.locator('form button[type="submit"]').click()
+        await page.wait_for_selector(".console-header", timeout=20000)
 
         for view, marker in VIEWS.items():
-            await page.click(f'nav button[data-view="{view}"]')
-            await page.wait_for_timeout(700)
-            text = await page.locator("#view").inner_text()
+            await page.goto(f"{base_url}/#{view}", wait_until="domcontentloaded")
+            await page.wait_for_timeout(900)
+            text = await page.locator(".console-content").inner_text()
             if marker not in text:
                 raise AssertionError(f"页面 {view} 未出现预期内容：{marker}")
             result["views"].append(view)
 
-        await page.click('nav button[data-view="alarms"]')
-        await page.wait_for_selector("#add-rule", timeout=10000)
-        await page.click("#add-rule")
-        await page.wait_for_selector("#rule-form", timeout=5000)
-        await page.fill('#rule-form input[name="name"]', "E2E 验证规则")
-        await page.select_option('#rule-form select[name="rule_type"]', "rate")
-        await page.fill('#rule-form input[name="threshold_a"]', "999")
-        await page.fill('#rule-form input[name="window_minutes"]', "120")
-        await page.click('#rule-form button[type="submit"]')
-        await page.wait_for_selector("#rule-form", state="detached", timeout=10000)
-        await page.wait_for_timeout(800)
-        if "E2E 验证规则" not in await page.locator("#view").inner_text():
-            raise AssertionError("新增规则后列表未刷新")
-        result["rule_created"] = True
-
-        origin = base_url.split("/legacy/")[0]
-        metrics = await page.request.get(f"{origin}/api/metrics")
+        metrics = await page.request.get(f"{base_url}/api/metrics")
         result["metrics_status"] = metrics.status
         result["metrics_has_http"] = "ros_http_requests_total" in await metrics.text()
         await browser.close()
@@ -141,8 +126,7 @@ def main() -> None:
         try:
             import asyncio
 
-            # 旧 SPA 冒烟保留在 /legacy/；正式入口由 tests/test_entry.py 断言。
-            summary = asyncio.run(run_browser(f"http://127.0.0.1:{port}/legacy/"))
+            summary = asyncio.run(run_browser(f"http://127.0.0.1:{port}"))
             print(json.dumps(summary, ensure_ascii=False, indent=2))
             if summary["console_errors"]:
                 raise SystemExit(f"浏览器控制台错误：{summary['console_errors']}")

@@ -386,16 +386,14 @@ def create_app() -> FastAPI:
 
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
-        # 新控制台是正式入口；旧 SPA 归档在 /legacy/，等 React 巡检补齐后再物理删除。
         console_index = static_dir / "console" / "index.html"
-        legacy_index = static_dir / "legacy" / "index.html"
-        home_index = console_index if console_index.is_file() else legacy_index
-        if home_index.is_file():
 
-            @app.get("/", include_in_schema=False)
-            @app.get("/index.html", include_in_schema=False)
-            def console_home() -> FileResponse:
-                return FileResponse(home_index)
+        @app.get("/", include_in_schema=False)
+        @app.get("/index.html", include_in_schema=False)
+        def console_home() -> FileResponse:
+            if not console_index.is_file():
+                raise HTTPException(503, "控制台尚未构建，请先运行 make build")
+            return FileResponse(console_index)
 
         @app.get("/favicon.ico", include_in_schema=False)
         def favicon() -> FileResponse:
