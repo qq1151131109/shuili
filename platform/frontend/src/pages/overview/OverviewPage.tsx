@@ -1,4 +1,4 @@
-import { Alert, Card, Col, Empty, Progress, Row, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Tag, Typography } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -140,6 +140,7 @@ export function OverviewPage() {
         : '特征水位未登记';
   const stationConclusion = offline.length ? `${offline.length} 个测站离线` : '测站全部在线';
   const alarmConclusion = data?.open_alarms ? `${data.open_alarms} 条预警未闭环` : '当前无未闭环预警';
+  const unacked = (alarms.data || []).filter((alarm) => alarm.status === 'open').length;
 
   const chartOption = {
     animation: false,
@@ -256,6 +257,17 @@ export function OverviewPage() {
                 <span>{offline.length ? `离线：${offline.map((station) => station.name).join('、')}` : '全部测站最近一次上报正常。'}</span>
               </div>
             </div>
+            <div className="today-todo">
+              <div><span>待确认预警</span><strong>{unacked}</strong></div>
+              <div><span>巡检待办</span><strong>{data?.inspection_open_tasks ?? 0}</strong><small>逾期 {data?.inspection_overdue_tasks ?? 0}</small></div>
+              <div><span>未闭环隐患</span><strong>{data?.hazards_open ?? 0}</strong></div>
+              <div><span>离线测站</span><strong>{offline.length}</strong></div>
+            </div>
+            <Space wrap className="quick-actions">
+              <Button size="small" type="primary" onClick={() => navigate('/alarms')}>处置预警</Button>
+              <Button size="small" onClick={() => navigate('/inspection')}>去巡检</Button>
+              <Button size="small" onClick={() => navigate('/profile')}>工程档案</Button>
+            </Space>
           </Card>
         </Col>
         <Col xs={24} xl={9}>

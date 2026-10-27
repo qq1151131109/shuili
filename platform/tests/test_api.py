@@ -462,3 +462,25 @@ def test_rain_capacity_estimate(client, admin_headers, site_id):
     assert body["capacity_mm"] >= 0
     assert "非专业洪水预报" in body["note"]
     assert body["assumptions"]
+
+
+def test_alarm_stats_include_call_rate(client, admin_headers, site_id):
+    res = client.get(f"/api/alarms/stats?site_id={site_id}", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_alarms"] >= body["open_only"]
+    assert 0 <= body["call_rate"] <= 1
+
+
+def test_alarm_can_be_converted_to_inspection_task(client, admin_headers, site_id):
+    alarms = client.get(f"/api/alarms?site_id={site_id}&status=open", headers=admin_headers).json()
+    assert alarms
+    alarm_id = alarms[0]["id"]
+    first = client.post(f"/api/alarms/{alarm_id}/inspection-task", headers=admin_headers)
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["created"] is True
+    second = client.post(f"/api/alarms/{alarm_id}/inspection-task", headers=admin_headers)
+    assert second.status_code == 200
+    assert second.json()["task_id"] == body["task_id"]
+    assert second.json()["created"] is False

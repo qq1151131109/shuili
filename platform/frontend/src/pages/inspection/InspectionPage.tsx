@@ -73,6 +73,7 @@ const taskTypeLabel = (value: string) => ({
   daily: '日常巡查',
   annual: '年度检查',
   flood: '汛期特别检查',
+  alarm: '预警转派',
 }[value] || enumLabel(value));
 
 export function InspectionPage() {
@@ -530,7 +531,7 @@ export function InspectionPage() {
           <Col xs={24} xl={10}>
             <Card
               title="当前任务"
-              extra={selectedTask ? <Tag color={(statusMeta[selectedTask.status] || {}).color}>{enumLabel(selectedTask.status)}</Tag> : null}
+              extra={selectedTask ? <Tag color={(statusMeta[selectedTask.status] || {}).color}>{statusMeta[selectedTask.status]?.label || enumLabel(selectedTask.status)}</Tag> : null}
               loading={tasksQuery.isLoading || routesQuery.isLoading}
             >
               {!selectedTask ? (

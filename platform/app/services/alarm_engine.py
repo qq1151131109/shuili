@@ -506,4 +506,27 @@ def alarm_stats(
         by_level[str(alarm.level)] = by_level.get(str(alarm.level), 0) + 1
         kind = alarm.trigger_kind or "threshold"
         by_kind[kind] = by_kind.get(kind, 0) + 1
-    return {"open_alarms": len(alarms), "alarms_by_level": by_level, "alarms_by_kind": by_kind}
+
+    all_stmt = select(Alarm)
+    if site_id is not None:
+        all_stmt = all_stmt.where(Alarm.site_id == site_id)
+    elif site_ids is not None:
+        all_stmt = all_stmt.where(Alarm.site_id.in_(site_ids))
+    all_alarms = db.scalars(all_stmt).all()
+    open_only = sum(1 for alarm in all_alarms if alarm.status == "open")
+    acked = sum(1 for alarm in all_alarms if alarm.status == "acked")
+    closed = sum(1 for alarm in all_alarms if alarm.status == "closed")
+    escalated = sum(1 for alarm in all_alarms if (alarm.escalation_count or 0) > 0)
+    handled = acked + closed
+    total = len(all_alarms)
+    return {
+        "open_alarms": len(alarms),
+        "alarms_by_level": by_level,
+        "alarms_by_kind": by_kind,
+        "total_alarms": total,
+        "open_only": open_only,
+        "acked_alarms": acked,
+        "closed_alarms": closed,
+        "escalated_alarms": escalated,
+        "call_rate": round(handled / total, 3) if total else 0.0,
+    }

@@ -105,15 +105,25 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 @media (max-width:600px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-kpi strong{font-size:20px}.overview-footnote{flex-direction:column;align-items:flex-start}.water-ladder{gap:68px}.ladder-current{left:52px}}
 
 /* 预警：计数与可点击行 */
-.alarm-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.alarm-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:16px}
 .alarm-summary-item{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:14px 16px;background:#fff;border:1px solid #dbe5ec;border-radius:10px}
 .alarm-summary-item span{color:#6d7f8d;font-size:12px}
 .alarm-summary-item strong{font-size:26px;font-variant-numeric:tabular-nums}
 .clickable-row{cursor:pointer}
 .clickable-row:hover td{background:#f7fbfc!important}
+@media (max-width:900px){.alarm-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:600px){.alarm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* 总览：纳雨能力估算 */
 .rain-capacity-value{font-size:30px;font-weight:700;line-height:1.2;color:#0f6b87;margin-bottom:4px}
 .rain-capacity .boundary-note{font-size:12px;margin:8px 0 0}
 .rain-capacity-note{display:block;margin-top:8px;font-size:12px;color:#9a6a12}
+
+/* 总览：今日待办与快捷动作 */
+.today-todo{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:14px 0 10px;padding-top:12px;border-top:1px solid #edf2f5}
+.today-todo>div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:#f8fafc}
+.today-todo span{font-size:12px;color:#7c8b98}
+.today-todo strong{font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
+.today-todo small{font-size:11px;color:#9a6a12}
+.quick-actions{margin-top:2px}
+@media (max-width:600px){.today-todo{grid-template-columns:repeat(2,minmax(0,1fr))}}

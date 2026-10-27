@@ -24,7 +24,7 @@ import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
-import type { Alarm, AlarmRule, NotificationChannels, NotificationLog, Station } from '../../types/api';
+import type { Alarm, AlarmRule, AlarmStats, NotificationChannels, NotificationLog, Station } from '../../types/api';
 
 const levelMeta: Record<number, { color: string; label: string }> = {
   1: { color: 'red', label: 'Ⅰ级' },
@@ -45,6 +45,7 @@ export function AlarmsPage() {
   const client = useQueryClient();
   const [selected, setSelected] = useState<Alarm | null>(null);
   const alarms = useQuery({ queryKey: ['alarms', siteId], queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
+  const stats = useQuery({ queryKey: ['alarm-stats', siteId], queryFn: () => api<AlarmStats>(`/api/alarms/stats?site_id=${siteId}`), enabled: Boolean(siteId) });
   const rules = useQuery({ queryKey: ['alarm-rules', siteId], queryFn: () => api<AlarmRule[]>(`/api/alarm-rules?site_id=${siteId}`), enabled: Boolean(siteId) });
   const notifications = useQuery({ queryKey: ['notifications', siteId], queryFn: () => api<NotificationLog[]>(`/api/notifications?site_id=${siteId}&limit=20`), enabled: Boolean(siteId) });
   const channels = useQuery({ queryKey: ['notification-channels', siteId], queryFn: () => api<NotificationChannels>(`/api/notifications/channels?site_id=${siteId}`), enabled: Boolean(siteId) });
@@ -56,7 +57,18 @@ export function AlarmsPage() {
       client.invalidateQueries({ queryKey: ['alarms', siteId] }),
       client.invalidateQueries({ queryKey: ['overview', siteId] }),
       client.invalidateQueries({ queryKey: ['overview-alarms', siteId] }),
+      client.invalidateQueries({ queryKey: ['alarm-stats', siteId] }),
     ]);
+  }
+
+  async function convertToInspection(alarm: Alarm) {
+    try {
+      const result = await api<{ task_id: number; route_id: number; created: boolean }>(`/api/alarms/${alarm.id}/inspection-task`, { method: 'POST' });
+      message.success(result.created ? `已生成巡检任务 #${result.task_id}` : `该预警已有巡检任务 #${result.task_id}`);
+      await client.invalidateQueries({ queryKey: ['inspection-tasks', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '转巡检失败');
+    }
   }
 
   async function mutateAlarm(id: number, action: 'ack' | 'close') {
@@ -95,10 +107,11 @@ export function AlarmsPage() {
 
   const rows = alarms.data || [];
   const summary = [
-    { label: '未处置', value: rows.filter((row) => row.status === 'open').length, color: '#bd3d39' },
-    { label: '已确认', value: rows.filter((row) => row.status === 'acked').length, color: '#d98b1f' },
-    { label: '已关闭', value: rows.filter((row) => row.status === 'closed').length, color: '#2f9e8f' },
-    { label: '已升级叫应', value: rows.filter((row) => (row.escalation_count || 0) > 0).length, color: '#7a4ea3' },
+    { label: '未处置', value: stats.data?.open_only ?? rows.filter((row) => row.status === 'open').length, color: '#bd3d39' },
+    { label: '已确认', value: stats.data?.acked_alarms ?? rows.filter((row) => row.status === 'acked').length, color: '#d98b1f' },
+    { label: '已关闭', value: stats.data?.closed_alarms ?? rows.filter((row) => row.status === 'closed').length, color: '#2f9e8f' },
+    { label: '已升级叫应', value: stats.data?.escalated_alarms ?? rows.filter((row) => (row.escalation_count || 0) > 0).length, color: '#7a4ea3' },
+    { label: '叫应率', value: stats.data?.total_alarms ? `${Math.round(stats.data.call_rate * 100)}%` : '—', color: '#0f6b87' },
   ];
   const timelineItems = selected ? [
     { color: 'red', children: <><b>触发预警</b><div>{formatBusinessTime(selected.triggered_at)}</div></> },
@@ -179,6 +192,7 @@ export function AlarmsPage() {
         onClose={() => setSelected(null)}
         extra={selected && (
           <Space>
+            <Button onClick={() => void convertToInspection(selected)}>转巡检</Button>
             {selected.status === 'open' && canAck && <Button onClick={() => void mutateAlarm(selected.id, 'ack')}>确认</Button>}
             {selected.status !== 'closed' && manageable && <Button danger onClick={() => void mutateAlarm(selected.id, 'close')}>关闭</Button>}
           </Space>

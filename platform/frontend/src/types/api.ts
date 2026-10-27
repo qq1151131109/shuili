@@ -267,3 +267,15 @@ export interface RainCapacity {
   assumptions?: string[];
   note: string;
 }
+
+export interface AlarmStats {
+  total_alarms: number;
+  open_only: number;
+  acked_alarms: number;
+  closed_alarms: number;
+  escalated_alarms: number;
+  call_rate: number;
+  open_alarms: number;
+  alarms_by_level: Record<string, number>;
+  alarms_by_kind: Record<string, number>;
+}

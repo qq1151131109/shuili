@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import settings
+from ..config import platform_now, settings
 from ..db import get_db
-from ..models import Alarm, AlarmRule, NotificationLog, Site, Station, User
+from ..models import Alarm, AlarmRule, InspectionRoute, InspectionTask, NotificationLog, Site, Station, User
 from ..schemas import AlarmClose, AlarmOut, AlarmRuleCreate, AlarmRuleOut, SmsTest
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services.alarm_engine import OPERATORS, RULE_TYPES, ack_alarm, alarm_stats, close_alarm
@@ -148,6 +150,47 @@ def stats(
         ensure_site_access(user, site_id)
         return alarm_stats(db, site_id)
     return alarm_stats(db, site_ids=visible_site_ids(user))
+
+
+@router.post("/alarms/{alarm_id}/inspection-task")
+def alarm_to_inspection(
+    alarm_id: int,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """把预警转成一条巡检任务；同一预警重复点击返回同一任务。"""
+    alarm = db.get(Alarm, alarm_id)
+    if alarm is None:
+        raise HTTPException(status_code=404, detail="预警不存在")
+    ensure_site_access(user, alarm.site_id)
+    marker = f"[alarm:{alarm.id}]"
+    existing = db.scalars(
+        select(InspectionTask).where(
+            InspectionTask.site_id == alarm.site_id,
+            InspectionTask.status.in_(["pending", "in_progress", "overdue"]),
+            InspectionTask.notes.like(f"{marker}%"),
+        )
+    ).first()
+    if existing is not None:
+        return {"task_id": existing.id, "route_id": existing.route_id, "created": False}
+    route = db.scalars(
+        select(InspectionRoute)
+        .where(InspectionRoute.site_id == alarm.site_id, InspectionRoute.active.is_(True))
+        .order_by(InspectionRoute.id)
+    ).first()
+    if route is None:
+        raise HTTPException(status_code=422, detail="该水库没有可用的巡检路线")
+    task = InspectionTask(
+        site_id=alarm.site_id,
+        route_id=route.id,
+        type="alarm",
+        due_at=platform_now() + timedelta(hours=24),
+        notes=f"{marker} 由预警转派：{alarm.message}",
+    )
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return {"task_id": task.id, "route_id": task.route_id, "created": True}
 
 
 @router.post("/alarms/{alarm_id}/ack", response_model=AlarmOut)
