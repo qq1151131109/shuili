@@ -108,6 +108,12 @@ async def run_browser(base_url: str) -> dict:
                 raise AssertionError(f"页面 {view} 未出现预期内容：{marker}")
             result["views"].append(view)
 
+        await page.goto(f"{base_url}/#/meeting", wait_until="domcontentloaded")
+        await page.wait_for_timeout(900)
+        if "会商视图" not in await page.locator("body").inner_text():
+            raise AssertionError("会商视图未渲染")
+        result["meeting"] = True
+
         metrics = await page.request.get(f"{base_url}/api/metrics")
         result["metrics_status"] = metrics.status
         result["metrics_has_http"] = "ros_http_requests_total" in await metrics.text()

@@ -279,3 +279,17 @@ export interface AlarmStats {
   alarms_by_level: Record<string, number>;
   alarms_by_kind: Record<string, number>;
 }
+
+export interface RawMeasurement {
+  measurement_id: number;
+  station_id: number;
+  station_name: string;
+  station_code: string;
+  metric: string;
+  ts: string;
+  value: number;
+  unit: string;
+  quality: string;
+  source: string;
+  raw: unknown;
+}

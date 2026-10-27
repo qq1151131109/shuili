@@ -19,6 +19,7 @@ const GisPage = lazy(() => import('./pages/gis/GisPage').then((m) => ({ default:
 const TwinPage = lazy(() => import('./pages/twin/TwinPage').then((m) => ({ default: m.TwinPage })));
 const OperationsPage = lazy(() => import('./pages/operations/OperationsPage').then((m) => ({ default: m.OperationsPage })));
 const EngineeringProfilePage = lazy(() => import('./pages/profile/EngineeringProfilePage').then((m) => ({ default: m.EngineeringProfilePage })));
+const MeetingPage = lazy(() => import('./pages/meeting/MeetingPage').then((m) => ({ default: m.MeetingPage })));
 const ReportsPage = lazy(() => import('./pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const RiskPage = lazy(() => import('./pages/risk/RiskPage').then((m) => ({ default: m.RiskPage })));
 const DikePage = lazy(() => import('./pages/dike/DikePage').then((m) => ({ default: m.DikePage })));
@@ -31,6 +32,7 @@ function ProtectedRoutes() {
   const location = useLocation();
   if (loading || sitesLoading) return <div className="boot-screen">正在恢复平台会话…</div>;
   if (!user) return <LoginPage />;
+  if (location.pathname === '/meeting') return <ErrorBoundary><Suspense fallback={<div className="boot-screen">正在加载会商视图…</div>}><MeetingPage /></Suspense></ErrorBoundary>;
   return (
     <AppLayout pathname={location.pathname} onNavigate={navigate}>
       <ErrorBoundary>

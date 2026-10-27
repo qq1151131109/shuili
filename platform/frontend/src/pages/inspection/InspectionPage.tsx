@@ -74,6 +74,7 @@ const taskTypeLabel = (value: string) => ({
   annual: '年度检查',
   flood: '汛期特别检查',
   alarm: '预警转派',
+  data: '数据质量巡检',
 }[value] || enumLabel(value));
 
 export function InspectionPage() {

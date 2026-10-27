@@ -484,3 +484,21 @@ def test_alarm_can_be_converted_to_inspection_task(client, admin_headers, site_i
     assert second.status_code == 200
     assert second.json()["task_id"] == body["task_id"]
     assert second.json()["created"] is False
+
+
+def test_quality_scan_can_create_data_inspection_task(client, admin_headers, ingest_headers, site_id):
+    ingested = client.post(
+        "/api/ingest/measurements",
+        json={"station_code": "3120010001", "value": 250.0, "metric": "water_level"},
+        headers=ingest_headers,
+    )
+    assert ingested.status_code == 200, ingested.text
+    first = client.post(f"/api/quality/inspection-task?site_id={site_id}&hours=24", headers=admin_headers)
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["created"] is True
+    assert body["counts"]["threshold"] >= 1
+    second = client.post(f"/api/quality/inspection-task?site_id={site_id}&hours=24", headers=admin_headers)
+    assert second.status_code == 200
+    assert second.json()["task_id"] == body["task_id"]
+    assert second.json()["created"] is False

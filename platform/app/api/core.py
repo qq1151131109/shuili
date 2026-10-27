@@ -303,6 +303,50 @@ def _latest_measurement(
     }
 
 
+@router.get("/measurements/raw")
+def raw_measurements(
+    site_id: int,
+    station_id: int | None = None,
+    start: datetime | None = None,
+    end: datetime | None = None,
+    limit: int = Query(default=200, ge=1, le=1000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """原始报文查询：只返回平台实际保存的 raw 字段，不补造报文。"""
+    ensure_site_access(user, site_id)
+    stmt = (
+        select(Measurement, Station)
+        .join(Station, Station.id == Measurement.station_id)
+        .where(Measurement.site_id == site_id, Measurement.raw.is_not(None))
+        .order_by(Measurement.ts.desc())
+        .limit(limit)
+    )
+    if station_id is not None:
+        stmt = stmt.where(Measurement.station_id == station_id)
+    if start is not None:
+        stmt = stmt.where(Measurement.ts >= start)
+    if end is not None:
+        stmt = stmt.where(Measurement.ts <= end)
+    rows = db.execute(stmt).all()
+    return [
+        {
+            "measurement_id": measurement.id,
+            "station_id": station.id,
+            "station_name": station.name,
+            "station_code": station.code,
+            "metric": measurement.metric,
+            "ts": measurement.ts.isoformat(),
+            "value": measurement.value,
+            "unit": station.unit,
+            "quality": measurement.quality,
+            "source": measurement.source,
+            "raw": measurement.raw,
+        }
+        for measurement, station in rows
+    ]
+
+
 @router.get("/dashboard/timeseries", response_model=TimeseriesOut)
 def timeseries(
     station_id: int,

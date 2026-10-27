@@ -112,6 +112,11 @@ def main() -> None:
                         value=value,
                         quality="ok",
                         source="demo-refresh",
+                        raw={
+                            "protocol": "demo-refresh",
+                            "frame": f"7E 7E {station.telemetry_code or station.code} {ts:%m%d%H%M} {value} 演示帧",
+                            "note": "演示报文，非现场原始帧",
+                        },
                     )
                 )
                 inserted += 1

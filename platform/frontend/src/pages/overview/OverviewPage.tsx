@@ -187,7 +187,7 @@ export function OverviewPage() {
       <PageHeader
         title="总览"
         description={`${site?.name || ''} · 值班结论`}
-        extra={<Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text>}
+        extra={<Space><Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text><Button onClick={() => navigate('/meeting')}>会商模式</Button></Space>}
       />
       <div className="overview-kpis">
         <div className="overview-kpi"><span>当前水位</span><strong style={{ color: water !== null && flood !== null && water >= flood ? '#bd3d39' : undefined }}>{statValue(water, 'm')}</strong><small>{floodConclusion}</small></div>
