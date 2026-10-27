@@ -451,3 +451,14 @@ def test_overview_uses_rain_station_and_counts_overdue(client, admin_headers, si
     assert body["latest_rainfall"]["unit"] == "mm"
     assert "雨量" in body["latest_rainfall"]["station_name"]
     assert body["inspection_open_tasks"] >= body["inspection_overdue_tasks"]
+
+
+def test_rain_capacity_estimate(client, admin_headers, site_id):
+    res = client.get(f"/api/forecast/rain-capacity?site_id={site_id}", headers=admin_headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["available"] is True
+    assert body["status"] in {"under_limit", "over_limit"}
+    assert body["capacity_mm"] >= 0
+    assert "非专业洪水预报" in body["note"]
+    assert body["assumptions"]

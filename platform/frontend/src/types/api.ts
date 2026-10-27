@@ -21,6 +21,17 @@ export interface Site {
   check_flood_level?: number | null;
   crest_elevation?: number | null;
   dead_level?: number | null;
+  dam_type?: string;
+  dam_height?: number | null;
+  total_capacity?: number | null;
+  catchment_area_km2?: number | null;
+  surface_area_km2?: number | null;
+  built_year?: number | null;
+  safety_category?: string;
+  manager?: string;
+  reservoir_type?: string;
+  river?: string;
+  responsibility?: Record<string, { name?: string; title?: string; phone?: string }>;
 }
 
 export interface Station {
@@ -208,4 +219,51 @@ export interface Hazard {
   created_at: string;
   closed_at?: string | null;
   close_note: string;
+}
+
+export interface Asset {
+  id: number;
+  site_id: number;
+  code: string;
+  name: string;
+  category: string;
+  model: string;
+  manufacturer: string;
+  install_date?: string | null;
+  location: string;
+  status: string;
+  last_check_at?: string | null;
+  next_check_at?: string | null;
+  responsible: string;
+  phone: string;
+  stream_url: string;
+  notes: string;
+}
+
+export interface SafetyAppraisal {
+  id: number;
+  site_id: number;
+  category: string;
+  title: string;
+  organization: string;
+  appraisal_date?: string | null;
+  valid_until?: string | null;
+  conclusion: string;
+  issues: string;
+  file_url: string;
+  created_at: string;
+}
+
+export interface RainCapacity {
+  available: boolean;
+  status?: string;
+  reason?: string;
+  current_level?: number;
+  flood_limit_level?: number;
+  delta_level_m?: number;
+  remaining_storage_wan_m3?: number;
+  capacity_mm?: number;
+  runoff_coeff?: number;
+  assumptions?: string[];
+  note: string;
 }

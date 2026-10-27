@@ -141,14 +141,14 @@ export function GisPage() {
             <Col xs={24} xl={16}>
               <Card title={`${site.name} · 测点分布`} extra={<Typography.Text type="secondary">真实坐标 {locatedStations.length} / {gisStations.length}</Typography.Text>}>
                 {mapCenter ? (
-                  <MapContainer key={siteId} center={mapCenter} zoom={sitePosition ? 12 : 13} scrollWheelZoom style={{ background: '#edf4f6', height: 520, width: '100%', borderRadius: 8 }}>
-                    <MapFocusUpdater center={focusedPosition ?? mapCenter} zoom={selectedStation ? 15 : (sitePosition ? 12 : 13)} />
+                  <MapContainer key={siteId} center={mapCenter} zoom={sitePosition ? 15 : 13} scrollWheelZoom style={{ background: '#edf4f6', height: 520, width: '100%', borderRadius: 8 }}>
+                    <MapFocusUpdater center={focusedPosition ?? mapCenter} zoom={selectedStation ? 16 : (sitePosition ? 15 : 13)} />
                     {contextGeoJson.data && <GeoJSON data={contextGeoJson.data} style={(feature) => ({ color: feature?.properties?.layer === 'river' ? '#7baabb' : '#b5c3ca', weight: feature?.properties?.layer === 'river' ? 2 : 1, fillColor: '#d8e8ec', fillOpacity: 0.25 })} />}
                     {coordinateGroups.map(([key, group]) => {
                       const first = group[0];
                       const tone = stationTone(group.some((item) => item.tone === 'danger') ? 'danger' : group.some((item) => item.tone === 'warn') ? 'warn' : 'normal');
                       return <CircleMarker key={key} center={[first.lat, first.lon]} radius={group.length > 1 ? 13 : 8} pathOptions={{ color: tone.color, fillColor: tone.color, fillOpacity: 0.82, weight: 2 }}>
-                        <Tooltip permanent direction="center" className="map-count">{group.length}</Tooltip><Popup><strong>{group.length > 1 ? `同一档案坐标 · ${group.length} 个测点` : first.name}</strong>{group.map((station) => <div key={station.id}><b>{station.name}</b> · {enumLabel(station.metric_label || station.metric)}：{station.value ?? '暂无读数'} {station.unit || ''}</div>)}<div>坐标：{first.lat.toFixed(6)}, {first.lon.toFixed(6)}</div></Popup>
+                        {group.length > 1 && <Tooltip permanent direction="center" className="map-count">{group.length}</Tooltip>}<Popup><strong>{group.length > 1 ? `同一档案坐标 · ${group.length} 个测点` : first.name}</strong>{group.map((station) => <div key={station.id}><b>{station.name}</b> · {enumLabel(station.metric_label || station.metric)}：{station.value ?? '暂无读数'} {station.unit || ''}</div>)}<div>坐标：{first.lat.toFixed(6)}, {first.lon.toFixed(6)}</div></Popup>
                       </CircleMarker>;
                     })}
                   </MapContainer>

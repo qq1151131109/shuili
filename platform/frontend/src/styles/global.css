@@ -75,7 +75,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .overview-kpi strong{font-size:24px;line-height:1.15;font-variant-numeric:tabular-nums}
 .overview-kpi strong small{font-size:13px;font-weight:400;color:#6d7f8d}
 .overview-kpi>small{color:#7c8b98;font-size:12px}
-.water-ladder{display:flex;gap:20px;min-height:310px;align-items:stretch;padding:8px 0 4px}
+.water-ladder{display:flex;gap:96px;min-height:310px;align-items:stretch;padding:8px 0 4px}
 .water-ladder-bar{position:relative;width:46px;min-height:300px;border-radius:10px;box-shadow:inset 0 0 0 1px rgba(15,42,61,.08)}
 .ladder-mark{position:absolute;left:-7px;right:-7px;height:2px;border-radius:2px;opacity:.9}
 .ladder-current{position:absolute;left:58px;transform:translateY(50%);padding:2px 7px;border:1px solid;border-radius:6px;background:#fff;white-space:nowrap;font-size:12px;box-shadow:0 2px 8px rgba(15,42,61,.12);z-index:1}
@@ -102,7 +102,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .station-chip small{color:#7c8b98}
 .overview-footnote{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:14px}
 @media (max-width:1200px){.overview-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media (max-width:600px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-kpi strong{font-size:20px}.overview-footnote{flex-direction:column;align-items:flex-start}.water-ladder{gap:14px}.ladder-current{left:52px}}
+@media (max-width:600px){.overview-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-kpi strong{font-size:20px}.overview-footnote{flex-direction:column;align-items:flex-start}.water-ladder{gap:68px}.ladder-current{left:52px}}
 
 /* 预警：计数与可点击行 */
 .alarm-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
@@ -112,3 +112,8 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .clickable-row{cursor:pointer}
 .clickable-row:hover td{background:#f7fbfc!important}
 @media (max-width:600px){.alarm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 总览：纳雨能力估算 */
+.rain-capacity-value{font-size:30px;font-weight:700;line-height:1.2;color:#0f6b87;margin-bottom:4px}
+.rain-capacity .boundary-note{font-size:12px;margin:8px 0 0}
+.rain-capacity-note{display:block;margin-top:8px;font-size:12px;color:#9a6a12}

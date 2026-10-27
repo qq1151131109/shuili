@@ -15,7 +15,7 @@ const groups = [
     { path: '/alarms', name: '预警' }, { path: '/inspection', name: '巡检' }, { path: '/risk', name: '风险防控' }, { path: '/forecast', name: '预报预演' },
   ]},
   { name: '工程与管护', key: 'engineering', icon: <ToolOutlined />, children: [
-    { path: '/matrix', name: '运行管理矩阵' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' },
+    { path: '/profile', name: '工程档案' }, { path: '/matrix', name: '运行管理矩阵' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' },
   ]},
   { name: '资料与协同', key: 'collaboration', icon: <BookOutlined />, children: [
     { path: '/knowledge', name: '知识库' }, { path: '/management', name: '管理台账' }, { path: '/assistant', name: 'AI 助手' }, { path: '/reports', name: '报表' },

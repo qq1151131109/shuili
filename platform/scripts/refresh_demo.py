@@ -36,7 +36,7 @@ OFFSETS = {
 def value_for(code: str, ts, last: bool) -> float | None:
     phase = 2 * math.pi * (ts.hour + ts.minute / 60) / 24
     if code == "QS-WL-UP":
-        return 185.90 if last else round(185.25 + 0.42 * math.sin(phase - 0.8) + 0.06 * math.sin(phase * 3), 3)
+        return 184.20 if last else round(183.95 + 0.32 * math.sin(phase - 0.8) + 0.05 * math.sin(phase * 3), 3)
     if code == "QS-WL-DOWN":
         return round(167.25 + 0.12 * math.sin(phase + 0.4), 3)
     if code == "QS-RG":

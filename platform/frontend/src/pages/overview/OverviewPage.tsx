@@ -7,7 +7,7 @@ import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
-import type { Alarm, Overview, Site, Station, TimeSeries } from '../../types/api';
+import type { Alarm, Overview, RainCapacity, Site, Station, TimeSeries } from '../../types/api';
 
 const levelMeta: Record<number, { color: string; label: string }> = {
   1: { color: 'red', label: 'Ⅰ级' },
@@ -104,6 +104,11 @@ export function OverviewPage() {
     enabled: Boolean(siteId && waterStation),
     queryFn: () => api<TimeSeries>(`/api/dashboard/timeseries?station_id=${waterStation!.id}&metric=${encodeURIComponent(waterStation!.metric)}&start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}&limit=2000`),
   });
+  const rainCapacity = useQuery({
+    queryKey: ['rain-capacity', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<RainCapacity>(`/api/forecast/rain-capacity?site_id=${siteId}`),
+  });
   const rainSeries = useQuery({
     queryKey: ['overview-rain', siteId, rainStation?.id],
     enabled: Boolean(siteId && rainStation),
@@ -125,6 +130,7 @@ export function OverviewPage() {
   const lastUpdate = data?.latest_water_level?.ts || data?.latest_rainfall?.ts;
   const waterPoints = (waterSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
   const rainPoints = (rainSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
+  const chartWaterMax = Math.max(...waterPoints.map((point) => point.value), ...(flood !== null ? [flood] : []));
   const floodConclusion = water === null
     ? '暂无有效水位'
     : flood !== null && water >= flood
@@ -142,7 +148,7 @@ export function OverviewPage() {
     grid: { left: 12, right: 16, top: 40, bottom: 28, containLabel: true },
     xAxis: { type: 'time', axisLabel: { hideOverlap: true, formatter: (value: number) => dayjs(value).format('HH:mm') } },
     yAxis: [
-      { type: 'value', name: '水位 m', scale: true, axisLabel: { formatter: (value: number) => value.toFixed(2) }, splitLine: { lineStyle: { color: '#edf2f5' } } },
+      { type: 'value', name: '水位 m', scale: true, max: Number.isFinite(chartWaterMax) ? Number((chartWaterMax + 0.15).toFixed(2)) : undefined, axisLabel: { formatter: (value: number) => value.toFixed(2) }, splitLine: { lineStyle: { color: '#edf2f5' } } },
       { type: 'value', name: '雨量 mm', min: 0, axisLabel: { formatter: (value: number) => value.toFixed(1) }, splitLine: { show: false } },
     ],
     series: [
@@ -160,10 +166,7 @@ export function OverviewPage() {
           ? {
             silent: true,
             symbol: 'none',
-            data: [
-              ...(flood !== null ? [{ yAxis: flood, lineStyle: { color: '#d98b1f', type: 'dashed' }, label: { formatter: `汛限 ${flood.toFixed(2)}`, position: 'insideEndTop' } }] : []),
-              ...(crest !== null ? [{ yAxis: crest, lineStyle: { color: '#c9403a', type: 'dashed' }, label: { formatter: `坝顶 ${crest.toFixed(2)}`, position: 'insideEndTop' } }] : []),
-            ],
+            data: flood !== null ? [{ yAxis: flood, lineStyle: { color: '#d98b1f', type: 'dashed' }, label: { formatter: `汛限 ${flood.toFixed(2)}`, position: 'insideEndTop' } }] : [],
           }
           : undefined,
       },
@@ -209,6 +212,26 @@ export function OverviewPage() {
         <Col xs={24} xl={8}>
           <Card title="水位安全阶梯" extra={<Tag color={water !== null && flood !== null && water >= flood ? 'error' : 'success'}>{floodConclusion}</Tag>}>
             <WaterLevelLadder site={site} current={water} />
+          </Card>
+          <Card className="section-row rain-capacity" title="纳雨能力（估算）" extra={<Tag color="gold">非调度依据</Tag>}>
+            {rainCapacity.data?.available ? (
+              <>
+                <div className="rain-capacity-value">
+                  {rainCapacity.data.status === 'over_limit' ? '已超汛限' : `≈ ${rainCapacity.data.capacity_mm?.toFixed(0)} mm`}
+                </div>
+                <Typography.Text type="secondary">
+                  {rainCapacity.data.status === 'over_limit'
+                    ? '当前已无剩余调蓄，应按调度权限处理。'
+                    : `到汛限还有 ${rainCapacity.data.delta_level_m?.toFixed(2)} m，剩余库容约 ${rainCapacity.data.remaining_storage_wan_m3?.toFixed(1)} 万m³。`}
+                </Typography.Text>
+                <Typography.Paragraph type="secondary" className="boundary-note">
+                  {rainCapacity.data.assumptions?.join('；')}
+                </Typography.Paragraph>
+              </>
+            ) : (
+              <Typography.Text type="secondary">{rainCapacity.data?.reason || '纳雨能力暂不可用'}</Typography.Text>
+            )}
+            <Typography.Text type="secondary" className="rain-capacity-note">{rainCapacity.data?.note || '估算值，非专业洪水预报。'}</Typography.Text>
           </Card>
         </Col>
       </Row>

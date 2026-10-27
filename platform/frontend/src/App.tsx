@@ -18,6 +18,7 @@ const ForecastPage = lazy(() => import('./pages/forecast/ForecastPage').then((m)
 const GisPage = lazy(() => import('./pages/gis/GisPage').then((m) => ({ default: m.GisPage })));
 const TwinPage = lazy(() => import('./pages/twin/TwinPage').then((m) => ({ default: m.TwinPage })));
 const OperationsPage = lazy(() => import('./pages/operations/OperationsPage').then((m) => ({ default: m.OperationsPage })));
+const EngineeringProfilePage = lazy(() => import('./pages/profile/EngineeringProfilePage').then((m) => ({ default: m.EngineeringProfilePage })));
 const ReportsPage = lazy(() => import('./pages/reports/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const RiskPage = lazy(() => import('./pages/risk/RiskPage').then((m) => ({ default: m.RiskPage })));
 const DikePage = lazy(() => import('./pages/dike/DikePage').then((m) => ({ default: m.DikePage })));
@@ -45,6 +46,7 @@ function ProtectedRoutes() {
             <Route path="/risk" element={<RiskPage />} />
             <Route path="/dike" element={<DikePage />} />
             <Route path="/operations" element={<OperationsPage />} />
+            <Route path="/profile" element={<EngineeringProfilePage />} />
             <Route path="/forecast" element={<ForecastPage />} />
             <Route path="/management" element={<ManagementPage />} />
             <Route path="/assistant" element={<AssistantPage />} />

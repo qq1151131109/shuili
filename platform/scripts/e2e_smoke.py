@@ -26,6 +26,7 @@ VIEWS = {
     "risk": "危险源",
     "dike": "堤防",
     "operations": "运维健康分",
+    "profile": "工程档案",
     "forecast": "预报",
     "alarms": "预警列表",
     "reports": "整编报告",
