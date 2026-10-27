@@ -26,9 +26,10 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
   const { user, logout } = useAuth();
   const { sites, siteId, setSiteId } = useSite();
   const [collapsed, setCollapsed] = useState(false);
-  const menu = groups;  return <ProLayout
-    title="水库运行安全"
-    logo={<span className="layout-logo">水</span>}
+  const menu = groups;
+  return <ProLayout
+    title=""
+    logo={false}
     navTheme="light"
     layout="mix"
     fixSiderbar

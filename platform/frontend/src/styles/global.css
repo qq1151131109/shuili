@@ -1,7 +1,8 @@
 html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#eef3f7;color:#172b3a}
 *{box-sizing:border-box}
 .layout-logo{display:inline-flex;width:32px;height:32px;border-radius:9px;align-items:center;justify-content:center;background:linear-gradient(135deg,#0f6b87,#168da2);color:white;font-weight:700;font-size:18px}
-.console-header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:#fff;border-bottom:1px solid #dbe5ec}
+.console-header{height:76px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:#fff;border-bottom:1px solid #dbe5ec}
+.console-header> .ant-space:first-child{min-width:0}.console-header> .ant-space:last-child{flex-shrink:0}
 .console-content{min-height:calc(100vh - 64px);padding:28px 32px;background:#eef3f7}
 .page-wrap{max-width:1600px;margin:0 auto}
 .page-header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin-bottom:22px}
@@ -20,4 +21,4 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .login-hint{display:block;margin-top:18px;font-size:12px}
 .knowledge-form{}
 @media (max-width:900px){.console-header{padding:0 16px}.console-content{padding:20px 16px}}
-@media (max-width:600px){.console-header{height:auto;min-height:64px;padding:12px 14px;gap:8px;flex-wrap:wrap}.console-header> .ant-space:first-child{max-width:100%}.console-header> .ant-space:last-child{width:100%;justify-content:space-between}.console-header .ant-typography{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.console-header .ant-select{min-width:0!important;flex:1}.console-content{padding:14px 12px}.page-header{flex-direction:column;gap:12px}.page-header .ant-space{width:100%}.page-header .ant-select{width:100%!important}.login-card .ant-card-body{padding:28px 22px}}
+@media (max-width:600px){.console-header{height:auto;min-height:112px;padding:10px 14px;gap:8px;align-items:stretch;flex-wrap:wrap}.console-header> .ant-space:first-child{width:100%;max-width:100%;align-items:flex-start}.console-header> .ant-space:last-child{width:100%;justify-content:space-between;align-items:center}.console-header .ant-typography{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.console-header .ant-select{min-width:0!important;flex:1}.console-content{padding:14px 12px}.page-header{flex-direction:column;gap:12px}.page-header .ant-space{width:100%}.page-header .ant-select{width:100%!important}.login-card .ant-card-body{padding:28px 22px}}
