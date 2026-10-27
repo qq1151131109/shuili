@@ -37,11 +37,9 @@
 
 ## 已知技术债（2026-10 复核，改相关模块前先确认是否已修）
 
-- `platform/app/services/ingest.py` 接入仍是先查后插，无 `ON CONFLICT`；真实 RTU 重传可能 500。
-- `platform/app/api/twin.py` 逐站查询（N+1）；`platform/app/db.py` 未配 PostgreSQL 连接池。
-- JWT 仍存 `localStorage`（`platform/frontend/src/auth/AuthProvider.tsx`）。
-- 孪生 iframe 在 1600×900 下约 630px，会触发 `max-height:640px` 手机断点。
-- 这些是待修项，不要当成已实现能力对外承诺。
+- JWT 仍存 `localStorage`（`platform/frontend/src/auth/AuthProvider.tsx`），等保改造未做。
+- 真实 RTU/视频/短信/企微/省市字段映射仍需现场或伙伴联调；未接入前不得对外承诺。
+- 演示库数据会过期：演示前执行 `make demo-data` 刷新最近 24 小时观测与在线状态；该命令只用于演示库。
 
 ## 文档与验收
 
