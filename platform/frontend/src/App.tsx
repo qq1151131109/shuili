@@ -8,7 +8,7 @@ import { OverviewPage } from './pages/overview/OverviewPage';
 import { AlarmsPage } from './pages/alarms/AlarmsPage';
 import { MonitoringPage } from './pages/monitoring/MonitoringPage';
 import { KnowledgePage } from './pages/knowledge/KnowledgePage';
-import { MatrixPage } from './pages/remaining/RemainingPages';
+import { MatrixPage } from './pages/matrix/MatrixPage';
 import { AssistantPage } from './pages/assistant/AssistantPage';
 import { ManagementPage } from './pages/management/ManagementPage';
 import { ForecastPage } from './pages/forecast/ForecastPage';

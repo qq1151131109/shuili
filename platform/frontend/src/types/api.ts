@@ -32,6 +32,7 @@ export interface Station {
   lon?: number | null;
   online?: boolean;
   last_seen_at?: string | null;
+  expected_interval_minutes?: number;
 }
 
 export interface MeasurementValue {

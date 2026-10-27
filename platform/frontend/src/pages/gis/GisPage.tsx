@@ -1,12 +1,14 @@
 import { Alert, Card, Col, Empty, Input, List, Row, Select, Space, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { CircleMarker, MapContainer, Popup, useMap } from 'react-leaflet';
+import { CircleMarker, GeoJSON, MapContainer, Popup, Tooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import type { Site, Station } from '../../types/api';
+import { enumLabel } from '../../utils/display';
+import type { GeoJsonObject } from 'geojson';
 
 type SnapshotStation = {
   id: number;
@@ -42,6 +44,11 @@ export function GisPage() {
   const { siteId, site, sites, setSiteId, stations } = useSite();
   const [stationSearch, setStationSearch] = useState('');
   const [selectedStationId, setSelectedStationId] = useState<number | null>(null);
+  const contextGeoJson = useQuery({ queryKey: ['gis-context'], queryFn: async ({ signal }) => {
+    const response = await fetch('/geo/local-context.geojson', { signal });
+    if (!response.ok) throw new Error('离线矢量背景加载失败');
+    return response.json() as Promise<GeoJsonObject & { attribution?: string }>;
+  }, staleTime: Infinity });
   const snapshot = useQuery({
     queryKey: ['gis-snapshot', siteId],
     queryFn: ({ signal }) => api<TwinSnapshot>(`/api/twin/snapshot?site_id=${siteId}&points=2`, { signal }),
@@ -69,6 +76,14 @@ export function GisPage() {
   }, [snapshot.data?.stations, stationById, stations]);
 
   const locatedStations = useMemo(() => gisStations.filter((station): station is GisStation & { lat: number; lon: number } => hasCoordinate(station.lat) && hasCoordinate(station.lon)), [gisStations]);
+  const coordinateGroups = useMemo(() => {
+    const groups = new Map<string, (GisStation & { lat: number; lon: number })[]>();
+    for (const station of locatedStations) {
+      const key = `${station.lat},${station.lon}`;
+      groups.set(key, [...(groups.get(key) || []), station]);
+    }
+    return Array.from(groups.entries());
+  }, [locatedStations]);
   const sitePosition: LatLon | null = site && hasCoordinate(site.lat) && hasCoordinate(site.lon) ? [site.lat, site.lon] : null;
   const mapCenter = useMemo<LatLon | null>(() => {
     if (sitePosition) return sitePosition;
@@ -117,6 +132,7 @@ export function GisPage() {
       ) : (
         <>
           {snapshot.isError && <Alert className="section-row" type="error" showIcon message="快照数据加载失败" description="测点实时读数暂不可用；仍可查看已加载的站点档案与坐标。" />}
+          {contextGeoJson.isError && <Alert className="section-row" type="warning" showIcon message="离线矢量背景暂不可用" description="测点数据仍来自平台 API；地图背景资源加载失败，不影响测点明细。" />}
           {!locatedStations.length && (
             <Alert
               className="section-row"
@@ -129,27 +145,17 @@ export function GisPage() {
 
           <Row gutter={[16, 16]} className="section-row">
             <Col xs={24} xl={16}>
-              <Card title={`${site.name} · 测点分布`} extra={<Typography.Text type="secondary">真实坐标 ${locatedStations.length} / ${gisStations.length}</Typography.Text>}>
+              <Card title={`${site.name} · 测点分布`} extra={<Typography.Text type="secondary">真实坐标 {locatedStations.length} / {gisStations.length}</Typography.Text>}>
                 {mapCenter ? (
-                  <MapContainer key={siteId} center={mapCenter} zoom={sitePosition ? 12 : 13} scrollWheelZoom style={{ height: 520, width: '100%', borderRadius: 8 }}>
+                  <MapContainer key={siteId} center={mapCenter} zoom={sitePosition ? 12 : 13} scrollWheelZoom style={{ background: '#edf4f6', height: 520, width: '100%', borderRadius: 8 }}>
                     <MapFocusUpdater center={focusedPosition ?? mapCenter} zoom={selectedStation ? 15 : (sitePosition ? 12 : 13)} />
-                    {locatedStations.map((station) => {
-                      const tone = stationTone(station.tone);
-                      return (
-                        <CircleMarker
-                          key={station.id}
-                          center={[station.lat, station.lon]}
-                          radius={selectedStationId === station.id ? 10 : 7}
-                          pathOptions={{ color: tone.color, fillColor: tone.color, fillOpacity: 0.82, weight: 2 }}
-                          eventHandlers={{ click: () => setSelectedStationId(station.id) }}
-                        >
-                          <Popup>
-                            <strong>{station.name}</strong><br />
-                            {station.metric_label || station.metric || '测点'} · {station.value ?? '暂无读数'} {station.unit || ''}
-                            <br />坐标：{station.lat.toFixed(6)}, {station.lon.toFixed(6)}
-                          </Popup>
-                        </CircleMarker>
-                      );
+                    {contextGeoJson.data && <GeoJSON data={contextGeoJson.data} style={(feature) => ({ color: feature?.properties?.layer === 'river' ? '#7baabb' : '#b5c3ca', weight: feature?.properties?.layer === 'river' ? 2 : 1, fillColor: '#d8e8ec', fillOpacity: 0.25 })} />}
+                    {coordinateGroups.map(([key, group]) => {
+                      const first = group[0];
+                      const tone = stationTone(group.some((item) => item.tone === 'danger') ? 'danger' : group.some((item) => item.tone === 'warn') ? 'warn' : 'normal');
+                      return <CircleMarker key={key} center={[first.lat, first.lon]} radius={group.length > 1 ? 13 : 8} pathOptions={{ color: tone.color, fillColor: tone.color, fillOpacity: 0.82, weight: 2 }}>
+                        <Tooltip permanent direction="center" className="map-count">{group.length}</Tooltip><Popup><strong>{group.length > 1 ? `同一档案坐标 · ${group.length} 个测点` : first.name}</strong>{group.map((station) => <div key={station.id}><b>{station.name}</b> · {enumLabel(station.metric_label || station.metric)}：{station.value ?? '暂无读数'} {station.unit || ''}</div>)}<div>坐标：{first.lat.toFixed(6)}, {first.lon.toFixed(6)}</div></Popup>
+                      </CircleMarker>;
                     })}
                   </MapContainer>
                 ) : (
@@ -157,6 +163,7 @@ export function GisPage() {
                     <Empty description="无真实坐标，地图未绘制示意点位" />
                   </div>
                 )}
+                <Typography.Paragraph className="boundary-note" type="secondary">背景为本地离线矢量参考，不是水库测绘成果。{contextGeoJson.data?.attribution || ''} 共 {coordinateGroups.length} 个坐标位置、{locatedStations.length} 个测点；同坐标点位已合并，点击查看全部读数。</Typography.Paragraph>
                 {mapCenter && !locatedStations.length && (
                   <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
                     地图中心仅使用站点档案的真实坐标；尚无测点可定位。
@@ -205,11 +212,11 @@ export function GisPage() {
                         key={station.id}
                         onClick={() => setSelectedStationId(hasLocation ? station.id : null)}
                         style={{ cursor: hasLocation ? 'pointer' : 'default', background: selectedStationId === station.id ? '#f0f8fb' : undefined, paddingInline: 8 }}
-                        actions={[<Typography.Text key="value" strong>{station.value ?? '—'} {station.unit || ''}</Typography.Text>]}
+
                       >
                         <List.Item.Meta
                           title={<Space><span style={{ color: tone.color }}>●</span><span>{station.name}</span>{station.tone && <Tag color={tone.color}>{tone.label}</Tag>}</Space>}
-                          description={`${station.metric_label || station.metric || '测点'} · ${hasLocation ? `${station.lat!.toFixed(5)}, ${station.lon!.toFixed(5)}` : '坐标未登记'}`}
+                          description={<Space direction="vertical" size={2}><Typography.Text strong>{station.value ?? '暂无读数'} {station.unit === '-' ? '' : station.unit}</Typography.Text><Typography.Text type="secondary">{enumLabel(station.metric_label || station.metric)} · {hasLocation ? `${station.lat!.toFixed(5)}, ${station.lon!.toFixed(5)}` : '坐标未登记'}</Typography.Text></Space>}
                         />
                       </List.Item>
                     );
