@@ -4,7 +4,7 @@ NPM ?= npm
 PORT ?= 8796
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev build typecheck lint test test-frontend demo-data demo gauge backup prune lock-deps
+.PHONY: help setup dev build typecheck lint test test-frontend demo-data demo gauge backup prune lock-deps check-external
 
 help:
 	@echo "水库管理平台常用命令"
@@ -22,6 +22,7 @@ help:
 	@echo "  make backup     备份平台数据库与上传附件"
 	@echo "  make prune      按保留策略清理日志（默认不删观测数据）"
 	@echo "  make lock-deps  生成 platform/requirements.lock（直接依赖精确版本）"
+	@echo "  make check-external 检查语音/GB28181/证据窗口配置是否就绪（不联网）"
 	@echo ""
 	@echo "变量：PORT=8796 可改平台端口"
 
@@ -67,3 +68,6 @@ prune:
 
 lock-deps:
 	cd platform && $(PY) scripts/lock_deps.py
+
+check-external:
+	cd platform && $(PY) scripts/check_external_config.py --env-file .env

@@ -169,7 +169,7 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 ```bash
 cd platform
 ../.venv/bin/python -m pytest -q --cov=app
-# 95 passed，覆盖率 84%
+# 98 passed，覆盖率 84%
 
 # 前端检查
 cd frontend && npm run typecheck && npm run lint && npm run test
@@ -234,5 +234,5 @@ platform/
   migrations/     Alembic 基线与增量
   scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
   deploy/         Dockerfile、compose、nginx、离线安装说明
-  tests/          95 项 pytest
+  tests/          98 项 pytest
 ```

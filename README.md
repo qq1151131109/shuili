@@ -41,7 +41,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | `make build` | 构建 React 控制台到 `platform/app/static/console/` |
 | `make typecheck` | 前端 TypeScript 检查 |
 | `make lint` | 前端 ESLint |
-| `make test` | 运行后端 pytest（95 项，覆盖率 84%） |
+| `make test` | 运行后端 pytest（98 项，覆盖率 84%） |
 | `make test-frontend` | 运行前端 Vitest |
 | `make demo-data` | 刷新演示库的水位、雨量、在线状态（仅演示库） |
 | `make demo` | 启动网页三维演示（8795） |
@@ -49,6 +49,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | `make backup` | 备份数据库与附件，默认清理 14 天前旧包 |
 | `make prune` | 按保留策略演练清理日志（默认不删观测数据） |
 | `make lock-deps` | 生成 `platform/requirements.lock` |
+| `make check-external` | 检查语音/GB28181/证据窗口配置是否就绪（不联网） |
 
 ## 技术架构
 

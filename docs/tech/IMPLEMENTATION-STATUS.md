@@ -30,7 +30,7 @@
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
 | 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 304.5KB、总览累计 381.9KB gzip | 浏览器 Resource Timing + gzip 实测 |
-| 工程化 | 95 项后端测试、84% 覆盖率、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
+| 工程化 | 98 项后端测试、84% 覆盖率、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
 
 仍未完成的是外部依赖：真实 RTU/GB28181/省级字段映射、30 天误报统计、72h 浸泡、PostgreSQL 并发压测、10 万要素、1 年报表、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。
 
@@ -75,7 +75,7 @@
 | 后台任务租约 | `service_leases` 表 + `services/leases.py`；多实例部署时升级叫应/省报只有持租约实例执行；测站超时自动置 offline |
 | 数据库迁移 | `9b2fc3db650d` + `3255afbdb46c` + `82eaee10a565` + `a1b2c3d4e5f6` + `b2c3d4e5f6a7`；共 31 张业务表；SQLite/PostgreSQL 兼容 |
 
-**测试结果：95 passed，覆盖率 84%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`）；前端 `tsc --noEmit`、ESLint、Vitest 4 项通过。
+**测试结果：98 passed，覆盖率 84%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`）；前端 `tsc --noEmit`、ESLint、Vitest 4 项通过。
 **性能基线**：Apple M4 / SQLite 单进程，100k 点 5.25 s（19,043 点/秒）；启用四类高级规则后 50k 点 4.34 s（11,527 点/秒）；2 分钟持续写入 199 万点零错误，p95 约 245 ms。详见 `docs/tech/PERFORMANCE.md`，不构成生产容量承诺。
 **迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 31 张业务表；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
 **离线包验证**：`scripts/build_offline_package.sh` 生成 268 KB 源码包（含迁移/测试/部署脚本/`.env.example`）；`WITH_WHEELS=1` 需联网构建。
@@ -172,7 +172,7 @@
 ## 4. 里程碑
 
 ### M1 P0 底座（已完成）
-M1 时 17 项测试；当前 95 项，覆盖率 84%。
+M1 时 17 项测试；当前 98 项，覆盖率 84%。
 
 ### M2 感知与视频（软件完成，硬件待接）
 - [x] SL651 HTTP/TCP、切帧、去重、压测
