@@ -17,6 +17,7 @@ const ManagementPage = lazy(() => import('./pages/management/ManagementPage').th
 const ForecastPage = lazy(() => import('./pages/forecast/ForecastPage').then((m) => ({ default: m.ForecastPage })));
 const GisPage = lazy(() => import('./pages/gis/GisPage').then((m) => ({ default: m.GisPage })));
 const TwinPage = lazy(() => import('./pages/twin/TwinPage').then((m) => ({ default: m.TwinPage })));
+const VideoGaugePage = lazy(() => import('./pages/video-gauge/VideoGaugePage').then((m) => ({ default: m.VideoGaugePage })));
 const OperationsPage = lazy(() => import('./pages/operations/OperationsPage').then((m) => ({ default: m.OperationsPage })));
 const EngineeringProfilePage = lazy(() => import('./pages/profile/EngineeringProfilePage').then((m) => ({ default: m.EngineeringProfilePage })));
 const MeetingPage = lazy(() => import('./pages/meeting/MeetingPage').then((m) => ({ default: m.MeetingPage })));
@@ -60,6 +61,7 @@ function ProtectedRoutes() {
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/gis" element={<GisPage />} />
             <Route path="/twin" element={<TwinPage />} />
+            <Route path="/video-gauge" element={<VideoGaugePage />} />
             <Route path="/inspection" element={<InspectionPage />} />
             <Route path="/inspection/setup" element={<InspectionSetupPage />} />
             <Route path="/settings" element={<SettingsPage />} />

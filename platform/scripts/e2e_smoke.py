@@ -32,6 +32,7 @@ VIEWS = {
     "reports": "整编报告",
     "inspection": "巡检工作台",
     "twin": "数字孪生",
+    "video-gauge": "不是 GB28181 直播",
 }
 
 
