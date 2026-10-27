@@ -46,7 +46,7 @@ def to_platform_naive(value: datetime | None) -> datetime | None:
 
 @dataclass(frozen=True)
 class Settings:
-    app_name: str = os.getenv("APP_NAME", "水库运行安全平台")
+    app_name: str = os.getenv("APP_NAME", "水库管理平台")
     app_version: str = os.getenv("APP_VERSION", "0.3.0")
     database_url: str = os.getenv("DATABASE_URL", "sqlite:///./platform.db")
     jwt_secret: str = os.getenv("JWT_SECRET", "dev-only-change-me-please-override-32chars")

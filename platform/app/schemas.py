@@ -870,4 +870,4 @@ class PasswordChange(BaseModel):
 
 class SmsTest(BaseModel):
     site_id: int
-    content: str = "【测试】水库运行安全平台短信通道测试，收到即表示配置可用。"
+    content: str = "【测试】水库管理平台短信通道测试，收到即表示配置可用。"

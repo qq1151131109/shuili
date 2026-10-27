@@ -199,7 +199,7 @@ def _llm_answer(ctx: dict, question: str) -> tuple[str, str]:
     if ctx["knowledge"]:
         context_lines.append("知识库检索结果：\n" + rag.build_context(ctx["knowledge"], limit=3))
     system = (
-        "你是水库运行安全平台助手。只根据给定平台数据和知识库原文回答，不要编造未接入能力；"
+        "你是水库管理平台助手。只根据给定平台数据和知识库原文回答，不要编造未接入能力；"
         "引用知识库时注明文档标题；涉及调度决策时提醒需人工复核。回答简洁，使用中文。"
     )
     try:

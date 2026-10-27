@@ -1,5 +1,5 @@
-/* 水库运行安全平台 PWA：离线壳缓存；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v5";
+/* 水库管理平台 PWA：离线壳缓存；API 始终走网络，避免展示过期预警。 */
+const CACHE = "ros-shell-v6";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [

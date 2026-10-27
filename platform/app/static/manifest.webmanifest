@@ -1,6 +1,6 @@
 {
-  "name": "水库运行安全平台",
-  "short_name": "水库安全",
+  "name": "水库管理平台",
+  "short_name": "水库管理",
   "description": "雨水情、安全监测、预警、巡检、报表、数字孪生与运行管理矩阵",
   "start_url": "/",
   "scope": "/",

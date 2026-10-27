@@ -46,7 +46,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
     route={{ routes: groups as never }}
     location={{ pathname }}
     menuItemRender={(item, dom) => <a href={`#${item.path}`} onClick={(event) => { event.preventDefault(); if (item.path) onNavigate(item.path); }}>{dom}</a>}
-    headerRender={() => <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} /><div><Typography.Title level={4} style={{ margin: 0 }}>水库运行安全平台</Typography.Title><Typography.Text type="secondary">Reservoir OS · 现代化运行管理矩阵</Typography.Text></div></Space><Space>
+    headerRender={() => <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} /><div><Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title><Typography.Text type="secondary">现代化运行管理矩阵</Typography.Text></div></Space><Space>
       <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
       <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => void logout() }] }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
     </Space></div>}

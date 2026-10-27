@@ -142,7 +142,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version=settings.app_version,
-        description="水库运行安全平台：雨水情、安全监测、预警、巡检、报表。",
+        description="水库管理平台：雨水情、安全监测、预警、巡检、报表。",
         lifespan=lifespan,
     )
     app.add_middleware(

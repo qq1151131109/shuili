@@ -13,7 +13,7 @@ const state = {
     {
       role: "bot",
       mode: "local",
-      text: "你好，我是水库运行安全助手。可以问我：当前水位、未闭环预警、巡检待办、隐患情况、测站状态或矩阵进度。回答基于平台数据库；配置大模型后可扩展自然语言问答。",
+      text: "你好，我是水库管理平台助手。可以问我：当前水位、未闭环预警、巡检待办、隐患情况、测站状态或矩阵进度。回答基于平台数据库；配置大模型后可扩展自然语言问答。",
     },
   ],
 };
@@ -2590,7 +2590,7 @@ async function renderAlarms() {
         </div>
       </div>
       ${["admin", "manager"].includes(state.user.role) ? `<form id="sms-test-form" class="inline-form">
-        <label style="flex:1">测试短信内容<input id="sms-test-content" value="【测试】水库运行安全平台短信通道测试，收到即表示配置可用。" style="width:100%;min-width:280px"></label>
+        <label style="flex:1">测试短信内容<input id="sms-test-content" value="【测试】水库管理平台短信通道测试，收到即表示配置可用。" style="width:100%;min-width:280px"></label>
         <button class="primary" type="submit">发送测试短信</button>
       </form>` : ""}
     </div>

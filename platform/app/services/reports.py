@@ -581,7 +581,7 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
     meta = document.add_paragraph(f"{year} 年 {month} 月 · 生成时间 {ctx['generated_at']}")
     meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
     document.core_properties.title = f"{site.name} 监测资料整编报告 {year}-{month:02d}"
-    document.core_properties.author = "水库运行安全平台"
+    document.core_properties.author = "水库管理平台"
 
     document.add_heading("一、工程基本情况", level=1)
     table = document.add_table(rows=0, cols=4)

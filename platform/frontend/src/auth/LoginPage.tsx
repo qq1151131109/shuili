@@ -10,8 +10,8 @@ export function LoginPage() {
   return <div className="login-shell">
     <Card className="login-card" bordered={false}>
       <div className="brand-mark">水</div>
-      <Typography.Title level={2}>水库运行安全平台</Typography.Title>
-      <Typography.Paragraph type="secondary">Reservoir OS · 运行态势与安全管理</Typography.Paragraph>
+      <Typography.Title level={2}>水库管理平台</Typography.Title>
+      <Typography.Paragraph type="secondary">运行态势与安全管理</Typography.Paragraph>
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 18 }} />}
       <Form layout="vertical" initialValues={{ username: 'admin' }} onFinish={async (values) => {
         setError(''); setSubmitting(true);
