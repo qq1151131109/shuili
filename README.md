@@ -79,6 +79,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | [`docs/tech/IMPLEMENTATION-STATUS.md`](docs/tech/IMPLEMENTATION-STATUS.md) | 35 项能力逐项状态与已验证证据 |
 | [`docs/tech/PERFORMANCE.md`](docs/tech/PERFORMANCE.md) | 单机接入性能基线与限制 |
 | [`docs/tech/2026-10-28-剩余工作清单.md`](docs/tech/2026-10-28-剩余工作清单.md) | 已完成/未完成/外部依赖的收口清单 |
+| [`docs/tech/2026-10-28-外部接入与证据资料清单.md`](docs/tech/2026-10-28-外部接入与证据资料清单.md) | 语音、GB28181、误报统计、浸泡与压测所需资料和交付方式 |
 | [`platform/docs/tech/DEPLOYMENT.md`](platform/docs/tech/DEPLOYMENT.md) | 生产部署与安全加固 |
 | [`docs/tech/2026-10-27-演示版功能补齐清单.md`](docs/tech/2026-10-27-演示版功能补齐清单.md) | 演示版功能与两周排期 |
 | [`docs/market/2026-10-27-产品价值主张与销售话术.md`](docs/market/2026-10-27-产品价值主张与销售话术.md) | 销售口径、六问框架与演示脚本 |
