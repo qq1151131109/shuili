@@ -13,6 +13,7 @@ from ..config import platform_now
 from ..db import get_db
 from ..models import (
     Asset,
+    AssetEvent,
     DischargeCurve,
     Hazard,
     InspectionTask,
@@ -29,6 +30,9 @@ from ..models import (
 )
 from ..schemas import (
     AssetCreate,
+    AssetEventCreate,
+    AssetEventDecision,
+    AssetEventOut,
     AssetOut,
     DischargeCurveCreate,
     DischargeCurveOut,
@@ -53,7 +57,15 @@ from ..services.metrics import label_for, unit_for
 router = APIRouter(prefix="/api/ops", tags=["operations"])
 
 ASSET_CATEGORIES = {"gate", "power", "communication", "lightning", "video", "termite", "civil", "other"}
-ASSET_STATUSES = {"normal", "fault", "maintenance", "retired"}
+ASSET_STATUSES = {"normal", "fault", "maintenance", "retired", "in_stock", "out_stock"}
+# 设备全生命周期：申请类型 -> 审批通过后的资产状态
+ASSET_EVENT_TRANSITIONS = {
+    "in_stock": "in_stock",
+    "out_stock": "out_stock",
+    "recycle": "in_stock",
+    "repair": "maintenance",
+    "scrap": "retired",
+}
 ORDER_CATEGORIES = {"repair", "clean", "mow", "duty", "termite", "other"}
 ORDER_STATUSES = {"pending", "in_progress", "done", "overdue"}
 APPRAISAL_CATEGORIES = {"registration", "appraisal", "identification", "reinforcement", "archive"}
@@ -120,7 +132,9 @@ def update_asset(
         raise HTTPException(status_code=422, detail="资产状态不合法")
     allowed = {
         "name", "category", "model", "manufacturer", "install_date", "location", "status",
-        "last_check_at", "next_check_at", "responsible", "phone", "stream_url", "notes",
+        "last_check_at", "next_check_at", "responsible", "phone", "stream_url",
+        "monthly_fee", "sim_number", "fee_expires_on", "doc_name", "doc_url", "manual_url",
+        "notes",
     }
     try:
         apply_patch(asset, payload, allowed)
@@ -149,6 +163,151 @@ def check_asset(
     db.commit()
     db.refresh(asset)
     return AssetOut.model_validate(asset)
+
+
+def _asset_event_out(event: AssetEvent, asset: Asset) -> AssetEventOut:
+    return AssetEventOut.model_validate(event).model_copy(
+        update={"asset_code": asset.code, "asset_name": asset.name}
+    )
+
+
+@router.get("/asset-events", response_model=list[AssetEventOut])
+def list_asset_events(
+    site_id: int,
+    asset_id: int | None = None,
+    status: str | None = None,
+    limit: int = Query(default=200, ge=1, le=500),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[AssetEventOut]:
+    ensure_site_access(user, site_id)
+    stmt = (
+        select(AssetEvent, Asset)
+        .join(Asset, Asset.id == AssetEvent.asset_id)
+        .where(AssetEvent.site_id == site_id)
+        .order_by(AssetEvent.created_at.desc(), AssetEvent.id.desc())
+        .limit(limit)
+    )
+    if asset_id is not None:
+        stmt = stmt.where(AssetEvent.asset_id == asset_id)
+    if status:
+        stmt = stmt.where(AssetEvent.status == status)
+    return [_asset_event_out(event, asset) for event, asset in db.execute(stmt).all()]
+
+
+@router.post("/asset-events", response_model=AssetEventOut, status_code=201)
+def create_asset_event(
+    payload: AssetEventCreate,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> AssetEventOut:
+    if payload.event_type not in ASSET_EVENT_TRANSITIONS:
+        raise HTTPException(status_code=422, detail="设备流转类型不合法")
+    _site(db, user, payload.site_id)
+    asset = db.get(Asset, payload.asset_id)
+    if asset is None or asset.site_id != payload.site_id:
+        raise HTTPException(status_code=422, detail="资产不存在或不属于该水库")
+    pending = db.scalars(
+        select(AssetEvent).where(
+            AssetEvent.asset_id == asset.id, AssetEvent.status == "pending"
+        )
+    ).first()
+    if pending is not None:
+        raise HTTPException(status_code=409, detail="该资产已有待审批流转申请")
+    event = AssetEvent(
+        site_id=payload.site_id,
+        asset_id=asset.id,
+        event_type=payload.event_type,
+        from_status=asset.status,
+        to_status=ASSET_EVENT_TRANSITIONS[payload.event_type],
+        status="pending",
+        applicant=user.username,
+        note=payload.note,
+        applied_at=platform_now(),
+    )
+    db.add(event)
+    db.commit()
+    db.refresh(event)
+    return _asset_event_out(event, asset)
+
+
+@router.post("/asset-events/{event_id}/approve", response_model=AssetEventOut)
+def approve_asset_event(
+    event_id: int,
+    payload: AssetEventDecision,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> AssetEventOut:
+    event = db.get(AssetEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="流转申请不存在")
+    ensure_site_access(user, event.site_id)
+    if event.status != "pending":
+        raise HTTPException(status_code=409, detail="该申请已处理")
+    asset = db.get(Asset, event.asset_id)
+    if asset is None:
+        raise HTTPException(status_code=422, detail="关联资产不存在")
+    now = platform_now()
+    asset.status = event.to_status
+    if event.event_type == "out_stock" and asset.install_date is None:
+        asset.install_date = now.date()
+    event.status = "approved"
+    event.approver = user.username
+    event.approval_note = payload.note
+    event.approved_at = now
+    db.commit()
+    db.refresh(event)
+    return _asset_event_out(event, asset)
+
+
+@router.post("/asset-events/{event_id}/reject", response_model=AssetEventOut)
+def reject_asset_event(
+    event_id: int,
+    payload: AssetEventDecision,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> AssetEventOut:
+    event = db.get(AssetEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="流转申请不存在")
+    ensure_site_access(user, event.site_id)
+    if event.status != "pending":
+        raise HTTPException(status_code=409, detail="该申请已处理")
+    asset = db.get(Asset, event.asset_id)
+    if asset is None:
+        raise HTTPException(status_code=422, detail="关联资产不存在")
+    event.status = "rejected"
+    event.approver = user.username
+    event.approval_note = payload.note
+    event.approved_at = platform_now()
+    db.commit()
+    db.refresh(event)
+    return _asset_event_out(event, asset)
+
+
+@router.post("/asset-events/{event_id}/cancel", response_model=AssetEventOut)
+def cancel_asset_event(
+    event_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AssetEventOut:
+    event = db.get(AssetEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="流转申请不存在")
+    ensure_site_access(user, event.site_id)
+    if event.status != "pending":
+        raise HTTPException(status_code=409, detail="该申请已处理")
+    if user.role not in {"admin", "manager"} and event.applicant != user.username:
+        raise HTTPException(status_code=403, detail="只能撤销自己提交的申请")
+    asset = db.get(Asset, event.asset_id)
+    if asset is None:
+        raise HTTPException(status_code=422, detail="关联资产不存在")
+    event.status = "cancelled"
+    event.approver = user.username
+    event.approved_at = platform_now()
+    db.commit()
+    db.refresh(event)
+    return _asset_event_out(event, asset)
 
 
 @router.get("/maintenance", response_model=list[MaintenanceOrderOut])

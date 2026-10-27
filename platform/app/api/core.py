@@ -22,6 +22,7 @@ from ..schemas import (
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services.alarm_engine import alarm_stats
 from ..services.metrics import label_for, unit_for
+from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api", tags=["core"])
 
@@ -148,10 +149,20 @@ def update_station(
         "accuracy",
         "expected_interval_minutes",
         "status",
+        "address",
+        "established_on",
+        "datum",
+        "management_unit",
+        "observer",
+        "ledger_note",
     }
-    for key, value in payload.items():
-        if key in allowed:
-            setattr(station, key, value)
+    ledger_fields = {"address", "established_on", "datum", "management_unit", "observer", "ledger_note"}
+    try:
+        apply_patch(station, payload, allowed)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if ledger_fields.intersection(payload):
+        station.ledger_updated_at = platform_now()
     db.commit()
     db.refresh(station)
     return StationOut.model_validate(station)

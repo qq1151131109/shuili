@@ -90,6 +90,14 @@ class Station(Base):
     expected_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
     status: Mapped[str] = mapped_column(String(16), default="online")
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 测站考证表：现场属性、高程基面、管理单位与考证记录
+    address: Mapped[str] = mapped_column(String(255), default="")
+    established_on: Mapped[date | None] = mapped_column(Date)
+    datum: Mapped[str] = mapped_column(String(64), default="")
+    management_unit: Mapped[str] = mapped_column(String(128), default="")
+    observer: Mapped[str] = mapped_column(String(64), default="")
+    ledger_note: Mapped[str] = mapped_column(Text, default="")
+    ledger_updated_at: Mapped[datetime | None] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
     site: Mapped[Site] = relationship(back_populates="stations")
@@ -505,8 +513,37 @@ class Asset(Base):
     responsible: Mapped[str] = mapped_column(String(64), default="")
     phone: Mapped[str] = mapped_column(String(32), default="")
     stream_url: Mapped[str] = mapped_column(String(255), default="")
+    # 通信费与设备资料库
+    monthly_fee: Mapped[float | None] = mapped_column(Float)
+    sim_number: Mapped[str] = mapped_column(String(64), default="")
+    fee_expires_on: Mapped[date | None] = mapped_column(Date)
+    doc_name: Mapped[str] = mapped_column(String(128), default="")
+    doc_url: Mapped[str] = mapped_column(String(255), default="")
+    manual_url: Mapped[str] = mapped_column(String(255), default="")
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class AssetEvent(Base):
+    """设备全生命周期申请：入库/出库/回收/送修/报废，审批后变更资产状态。"""
+
+    __tablename__ = "asset_events"
+    __table_args__ = (Index("ix_asset_event_asset_created", "asset_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("assets.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(24), index=True)
+    from_status: Mapped[str] = mapped_column(String(16), default="")
+    to_status: Mapped[str] = mapped_column(String(16), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    applicant: Mapped[str] = mapped_column(String(64), default="")
+    approver: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    approval_note: Mapped[str] = mapped_column(Text, default="")
+    applied_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
 
 
 class MaintenanceOrder(Base):

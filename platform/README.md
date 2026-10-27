@@ -41,8 +41,8 @@ scripts/build_console.sh
 - **批量接入**：批量端点按测站分组、预取去重键、一次 flush；单批上限 5000 点；`(station_id, metric, ts)` 唯一索引兜底，重复批次不重复入库。
 - **断网续传**：设备按 `batch_id` 补传，批次幂等；按测站采样间隔检查完整性、缺口与超采样。
 - **多要素测站**：同一测站可上报水位/雨量/渗压/位移/闸门开度等，单位随指标切换。
-- **工情与流量**：闸门开度测点、工程资产台账；坝前水位-出库流量曲线推算（未率定曲线明确警告）。
-- **测点台账**：CSV 批量导入（校验/新增/更新/错误行号）、仪器履历、检定证书 PDF/图片上传、到期状态。
+- **工情与流量**：闸门开度测点、工程资产台账、设备全生命周期（入库/出库/回收/送修/报废申请与审批）、通信费/物联网卡/资料库；坝前水位-出库流量曲线推算（未率定曲线明确警告）。
+- **测点台账**：CSV 批量导入（校验/新增/更新/错误行号）、仪器履历、检定证书 PDF/图片上传、到期状态；测站考证表在线编辑与打印。
 - **数据质量**：量程越界、突跳、连续不变扫描；人工标可疑/剔除；图表与报表只使用 ok 数据，整编报告含异常值处理附录。
 - **离线一张图**：Leaflet + Natural Earth 省界/河流/道路/城镇；测点、堤防分段、危险源按坐标落图。
 
@@ -168,7 +168,7 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 ```bash
 cd platform
 ../.venv/bin/python -m pytest -q --cov=app
-# 90 passed，覆盖率 84%
+# 94 passed，覆盖率 84%
 
 # 前端检查
 cd frontend && npm run typecheck && npm run lint && npm run test
@@ -197,7 +197,7 @@ scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
 | GET/POST | `/api/inspection/*` | 点位/路线/任务/记录/照片/隐患/二维码 |
 | GET/POST | `/api/dike/*` | 堤防分段与汇总 |
 | GET/POST | `/api/risk/*` | 危险源、风险分级、资源、处置、六项机制看板 |
-| GET/POST | `/api/ops/*` | 资产、管护工单、档案鉴定、备件、SLA 合同、平台巡检、流量、闸门、运维体检 |
+| GET/POST | `/api/ops/*` | 资产与全生命周期审批、管护工单、档案鉴定、备件、SLA 合同、平台巡检、流量、闸门、运维体检 |
 | GET/POST | `/api/stations/import`、`/api/instruments` | 测点 CSV 导入、仪器履历、检定证书 |
 | POST/PATCH | `/api/quality/scan`、`/api/measurements/{id}/quality` | 异常值扫描、质量标记 |
 | GET | `/api/forecast/*` | 简化预报、闸门预演 |
@@ -233,5 +233,5 @@ platform/
   migrations/     Alembic 基线与增量
   scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
   deploy/         Dockerfile、compose、nginx、离线安装说明
-  tests/          90 项 pytest
+  tests/          94 项 pytest
 ```

@@ -1,14 +1,13 @@
 import { AppstoreOutlined, BookOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined, ToolOutlined, UserOutlined } from '@ant-design/icons';
-import { Avatar, Button, Dropdown, Layout, Select, Space, Tag, Typography } from 'antd';
-import { ProLayout } from '@ant-design/pro-components';
+import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { useSite } from '../sites/SiteProvider';
 
-const { Content } = Layout;
+const { Content, Sider } = Layout;
 
 type NavItem = { path: string; name: string; icon?: ReactNode; roles?: string[] };
 type NavGroup = { name: string; key: string; icon: ReactNode; children: NavItem[] };
@@ -61,25 +60,42 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
     { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => void logout() },
   ];
   return <>
-    <ProLayout
-      title=""
-      logo={false}
-      navTheme="light"
-      layout="mix"
-      fixSiderbar
-      collapsed={collapsed}
-      onCollapse={setCollapsed}
-      route={{ routes: visibleGroups as never }}
-      location={{ pathname }}
-      menuItemRender={(item, dom) => <a href={`#${item.path}`} onClick={(event) => { event.preventDefault(); if (item.path) onNavigate(item.path); }}>{dom}</a>}
-      headerRender={() => <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} /><div><Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title></div>{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
-        <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
-        <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
-      </Space></div>}
-      contentStyle={{ margin: 0, padding: 0 }}
-    >
-      <Content className="console-content">{children}</Content>
-    </ProLayout>
+    <Layout className="console-shell">
+      <Sider
+        className="console-sider"
+        theme="dark"
+        width={220}
+        collapsedWidth={0}
+        collapsible
+        collapsed={collapsed}
+        trigger={null}
+        breakpoint="lg"
+        onBreakpoint={(broken) => setCollapsed(broken)}
+        style={{ background: '#102f41' }}
+      >
+        <Menu
+          mode="inline"
+          theme="dark"
+          selectedKeys={[pathname]}
+          defaultOpenKeys={visibleGroups.map((group) => group.key)}
+          items={visibleGroups.map((group) => ({
+            key: group.key,
+            icon: group.icon,
+            label: group.name,
+            children: group.children.map((item) => ({ key: item.path, label: item.name, icon: item.icon })),
+          }))}
+          onClick={({ key }) => onNavigate(key)}
+          style={{ borderInlineEnd: 0, paddingTop: 8 }}
+        />
+      </Sider>
+      <Layout>
+        <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} /><div><Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title></div>{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
+          <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
+          <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
+        </Space></div>
+        <Content className="console-content">{children}</Content>
+      </Layout>
+    </Layout>
     <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
   </>;
 }

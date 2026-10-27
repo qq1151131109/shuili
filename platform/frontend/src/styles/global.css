@@ -5,6 +5,10 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .console-header{height:76px;display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:#fff;border-bottom:1px solid #dbe5ec;line-height:normal}
 .console-header> .ant-space:first-child{min-width:0}.console-header> .ant-space:last-child{flex-shrink:0}
 .console-content{min-height:calc(100vh - var(--console-header-height,76px));padding:28px 32px;background:#eef3f7}
+.console-shell{min-height:100vh}
+.console-sider{position:sticky;top:0;height:100vh;overflow:auto;border-right:1px solid #0b2534;background:#102f41}
+.console-sider .ant-menu-dark .ant-menu-item-selected{font-weight:600;border-inline-end:3px solid #168da2}
+.console-sider .ant-menu-dark .ant-menu-submenu-title{color:#b9d0dd}
 .chart-shell{min-height:390px;display:grid;align-items:center}
 .twin-card{overflow:hidden;background:#e8f0f4}
 .twin-frame{display:block;width:100%;height:max(700px,calc(100vh - 160px));min-height:700px;max-height:900px;border:0;background:#dcebf0}

@@ -58,6 +58,14 @@ export interface Station {
   model?: string;
   accuracy?: string;
   type?: string;
+  install_date?: string | null;
+  address?: string;
+  established_on?: string | null;
+  datum?: string;
+  management_unit?: string;
+  observer?: string;
+  ledger_note?: string;
+  ledger_updated_at?: string | null;
 }
 
 export interface MeasurementValue {
@@ -251,7 +259,31 @@ export interface Asset {
   responsible: string;
   phone: string;
   stream_url: string;
+  monthly_fee?: number | null;
+  sim_number?: string;
+  fee_expires_on?: string | null;
+  doc_name?: string;
+  doc_url?: string;
+  manual_url?: string;
   notes: string;
+}
+
+export interface AssetEvent {
+  id: number;
+  site_id: number;
+  asset_id: number;
+  event_type: string;
+  from_status: string;
+  to_status: string;
+  status: string;
+  applicant: string;
+  approver: string;
+  note: string;
+  approval_note: string;
+  applied_at: string;
+  approved_at: string | null;
+  asset_code: string;
+  asset_name: string;
 }
 
 export interface SafetyAppraisal {

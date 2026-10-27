@@ -13,7 +13,7 @@
 | 监测 | 雨水情、安全监测、面雨量估算、测站在线状态、数据质量（缺测/突跳/人工剔除） |
 | 预警 | 阈值/变化率/趋势/外推/复合五类规则、短信/Webhook 叫应、升级、通知重试、声音提醒 |
 | 巡检 | 任务/路线/点位配置、扫码、定位、照片、离线队列、三步填报、隐患登记与销号 |
-| 工程管理 | 风险防控六项机制、堤防分段、资产台账与二维码、管护工单、备件合同、档案与安全鉴定 |
+| 工程管理 | 风险防控六项机制、堤防分段、资产全生命周期审批与二维码、通信费/资料库、管护工单、备件合同、档案与安全鉴定 |
 | 决策支持 | 一张图、数字孪生、简化预报预演、运行管理矩阵、多库横向概览 |
 | 协同 | 报表整编（DOCX/HTML）、省市上报适配、知识库与 AI 助手 |
 | 系统管理 | 用户与水库范围、修改密码、测站与仪器履历、放水曲线、审计日志、系统状态 |
@@ -41,7 +41,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | `make build` | 构建 React 控制台到 `platform/app/static/console/` |
 | `make typecheck` | 前端 TypeScript 检查 |
 | `make lint` | 前端 ESLint |
-| `make test` | 运行后端 pytest（90 项，覆盖率 84%） |
+| `make test` | 运行后端 pytest（94 项，覆盖率 84%） |
 | `make test-frontend` | 运行前端 Vitest |
 | `make demo-data` | 刷新演示库的水位、雨量、在线状态（仅演示库） |
 | `make demo` | 启动网页三维演示（8795） |
@@ -53,7 +53,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 ## 技术架构
 
 - **后端**：FastAPI + SQLAlchemy 2 + Pydantic v2 + Alembic；默认 SQLite，生产可切 PostgreSQL。
-- **控制台**：React 18 + TypeScript + Vite + Ant Design ProComponents + TanStack Query + ECharts + React Leaflet。
+- **控制台**：React 18 + TypeScript + Vite + Ant Design 5 + TanStack Query + ECharts（按路由懒加载）+ React Leaflet；总览用零依赖 SVG 过程线控制首屏体积。
 - **三维**：TvT.js（Three.js/Vue3）iframe 插件，使用 5 分钟 scoped token 与 `ros:twin-ready`/`ros:auth` 消息协议，不把登录 token 放进 iframe。
 - **交付**：Dockerfile / docker-compose / nginx、离线安装包、数据库与附件备份恢复脚本；不依赖 CDN、远程字体或在线地图。
 - **安全**：访问令牌只存内存、刷新令牌走 HttpOnly Cookie、RBAC、水库可见范围、审计日志、登录失败锁定与密码策略；生产默认关闭 API 文档，指标端点需令牌。

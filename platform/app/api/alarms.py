@@ -121,11 +121,14 @@ def list_alarms(
     site_id: int | None = None,
     status: str | None = None,
     level: int | None = None,
+    before_id: int | None = Query(default=None, ge=1, description="游标：只返回 id 小于该值的记录"),
     limit: int = Query(default=100, ge=1, le=1000),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[AlarmOut]:
-    stmt = select(Alarm).order_by(Alarm.triggered_at.desc()).limit(limit)
+    stmt = select(Alarm).order_by(Alarm.id.desc()).limit(limit)
+    if before_id is not None:
+        stmt = stmt.where(Alarm.id < before_id)
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(Alarm.site_id == site_id)
@@ -229,11 +232,14 @@ def close(
 @router.get("/notifications")
 def list_notifications(
     site_id: int | None = None,
+    before_id: int | None = Query(default=None, ge=1),
     limit: int = Query(default=50, ge=1, le=500),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    stmt = select(NotificationLog).order_by(NotificationLog.created_at.desc()).limit(limit)
+    stmt = select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit)
+    if before_id is not None:
+        stmt = stmt.where(NotificationLog.id < before_id)
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(NotificationLog.site_id == site_id)

@@ -1,5 +1,5 @@
 import { CheckOutlined, DownloadOutlined, PlusOutlined, PlayCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, message } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, exportCsv, jsonBody } from '../../api/client';
@@ -8,6 +8,22 @@ import { QrModal } from '../../components/QrModal';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display';
+import type { Asset, AssetEvent } from '../../types/api';
+
+const eventTypes = [
+  { value: 'out_stock', label: '出库到测站' },
+  { value: 'recycle', label: '回收入库' },
+  { value: 'repair', label: '送修' },
+  { value: 'scrap', label: '报废' },
+  { value: 'in_stock', label: '入库' },
+];
+const eventLabel = (value: string) => eventTypes.find((item) => item.value === value)?.label || enumLabel(value);
+const eventStatusMeta: Record<string, { color: string; label: string }> = {
+  pending: { color: 'processing', label: '待审批' },
+  approved: { color: 'success', label: '已批准' },
+  rejected: { color: 'error', label: '已驳回' },
+  cancelled: { color: 'default', label: '已撤销' },
+};
 
 const text = (value: unknown) => enumLabel(value);
 
@@ -62,7 +78,13 @@ export function OperationsPage() {
   const [curveOpen, setCurveOpen] = useState(false);
   const [maintenance, setMaintenance] = useState<any>();
   const [qrAsset, setQrAsset] = useState<any>(null);
+  const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
+  const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
+  const [eventRequest, setEventRequest] = useState<{ asset: Asset; type: string } | null>(null);
+  const [decision, setDecision] = useState<{ event: AssetEvent; action: 'approve' | 'reject' } | null>(null);
   const [assetForm] = Form.useForm();
+  const [eventForm] = Form.useForm();
+  const [decisionForm] = Form.useForm();
   const [maintenanceForm] = Form.useForm();
   const [checkForm] = Form.useForm();
   const [partForm] = Form.useForm();
@@ -70,7 +92,8 @@ export function OperationsPage() {
   const [curveForm] = Form.useForm();
 
   const summary = useQuery({ queryKey: ['operations-summary', siteId], queryFn: () => api<any>(`/api/ops/summary?site_id=${siteId}`), enabled: Boolean(siteId) });
-  const assets = useQuery({ queryKey: ['ops-assets', siteId], queryFn: () => api<any[]>(`/api/ops/assets?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const assets = useQuery({ queryKey: ['ops-assets', siteId], queryFn: () => api<Asset[]>(`/api/ops/assets?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const assetEvents = useQuery({ queryKey: ['ops-asset-events', siteId], queryFn: () => api<AssetEvent[]>(`/api/ops/asset-events?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
   const orders = useQuery({ queryKey: ['ops-maintenance', siteId], queryFn: () => api<any[]>(`/api/ops/maintenance?site_id=${siteId}`), enabled: Boolean(siteId) });
   const checks = useQuery({ queryKey: ['ops-checks', siteId], queryFn: () => api<any[]>(`/api/ops/platform-checks?site_id=${siteId}`), enabled: Boolean(siteId) });
   const parts = useQuery({ queryKey: ['ops-parts', siteId], queryFn: () => api<SparePart[]>(`/api/ops/spare-parts?site_id=${siteId}`), enabled: Boolean(siteId) });
@@ -79,11 +102,13 @@ export function OperationsPage() {
   const discharge = useQuery({ queryKey: ['ops-discharge', siteId], queryFn: () => api<any>(`/api/ops/discharge?site_id=${siteId}`), enabled: Boolean(siteId) });
   const gate = useQuery({ queryKey: ['ops-gate', siteId], queryFn: () => api<any>(`/api/ops/gate?site_id=${siteId}`), enabled: Boolean(siteId) });
   const canEdit = user?.role === 'admin' || user?.role === 'manager';
+  const canRequest = canEdit || user?.role === 'inspector';
 
   async function refresh() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ['operations-summary', siteId] }),
       qc.invalidateQueries({ queryKey: ['ops-assets', siteId] }),
+      qc.invalidateQueries({ queryKey: ['ops-asset-events', siteId] }),
       qc.invalidateQueries({ queryKey: ['ops-maintenance', siteId] }),
       qc.invalidateQueries({ queryKey: ['ops-checks', siteId] }),
       qc.invalidateQueries({ queryKey: ['ops-parts', siteId] }),
@@ -93,7 +118,62 @@ export function OperationsPage() {
     ]);
   }
 
-  async function createAsset(values: any) { try { await api('/api/ops/assets', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('资产已登记'); setAssetOpen(false); assetForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
+  function openAsset(row?: Asset) {
+    setEditingAsset(row || null);
+    assetForm.resetFields();
+    assetForm.setFieldsValue(row || { category: 'civil', status: 'normal' });
+    setAssetOpen(true);
+  }
+  async function saveAsset(values: any) {
+    try {
+      if (editingAsset) {
+        await api(`/api/ops/assets/${editingAsset.id}`, { method: 'PATCH', body: jsonBody(values) });
+        message.success('资产已更新');
+      } else {
+        await api('/api/ops/assets', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) });
+        message.success('资产已登记');
+      }
+      setAssetOpen(false);
+      setEditingAsset(null);
+      assetForm.resetFields();
+      await refresh();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '保存失败');
+    }
+  }
+  async function requestEvent(values: { note?: string }) {
+    if (!eventRequest) return;
+    try {
+      await api('/api/ops/asset-events', { method: 'POST', body: jsonBody({ site_id: siteId, asset_id: eventRequest.asset.id, event_type: eventRequest.type, note: values.note || '' }) });
+      message.success('流转申请已提交，等待审批');
+      setEventRequest(null);
+      eventForm.resetFields();
+      await refresh();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '提交失败');
+    }
+  }
+  async function decideEvent(values: { note?: string }) {
+    if (!decision) return;
+    try {
+      await api(`/api/ops/asset-events/${decision.event.id}/${decision.action}`, { method: 'POST', body: jsonBody({ note: values.note || '' }) });
+      message.success(decision.action === 'approve' ? '申请已批准，资产状态已更新' : '申请已驳回');
+      setDecision(null);
+      decisionForm.resetFields();
+      await refresh();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '审批失败');
+    }
+  }
+  async function cancelEvent(event: AssetEvent) {
+    try {
+      await api(`/api/ops/asset-events/${event.id}/cancel`, { method: 'POST' });
+      message.success('申请已撤销');
+      await refresh();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '撤销失败');
+    }
+  }
   async function createOrder(values: any) { try { await api('/api/ops/maintenance', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('工单已创建'); setMaintenanceOpen(false); maintenanceForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
   async function createCheck(values: any) { try { await api('/api/ops/platform-checks', { method: 'POST', body: jsonBody({ ...values, site_id: siteId, checklist: values.checklist ? values.checklist.split('\n').filter(Boolean) : [] }) }); message.success('巡检计划已创建'); setCheckOpen(false); checkForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
   async function createPart(values: any) { try { await api('/api/ops/spare-parts', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('备件已登记'); setPartOpen(false); partForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
@@ -103,13 +183,16 @@ export function OperationsPage() {
 
   const data = summary.data || {};
   const kpis = ['assets', 'maintenance', 'appraisals', 'spare_parts', 'contracts', 'platform_checks'];
+  const pendingEvents = (assetEvents.data || []).filter((event) => event.status === 'pending');
+  const lifecycleCurrent = lifecycleAsset ? assets.data?.find((item) => item.id === lifecycleAsset.id) || lifecycleAsset : null;
+  const lifeEvents = lifecycleCurrent ? (assetEvents.data || []).filter((event) => event.asset_id === lifecycleCurrent.id) : [];
 
   return (
     <div className="page-wrap">
       <PageHeader
         title="管护运维"
-        description="工程资产、维护工单、备件合同、平台巡检与放水曲线"
-        extra={canEdit && <Space wrap><Button icon={<PlusOutlined />} onClick={() => setAssetOpen(true)}>登记资产</Button><Button onClick={() => setMaintenanceOpen(true)}>创建工单</Button><Button onClick={() => setCheckOpen(true)}>新建平台巡检</Button></Space>}
+        description="工程资产全生命周期、维护工单、备件合同、平台巡检与放水曲线"
+        extra={canEdit && <Space wrap><Button icon={<PlusOutlined />} onClick={() => openAsset()}>登记资产</Button><Button onClick={() => setMaintenanceOpen(true)}>创建工单</Button><Button onClick={() => setCheckOpen(true)}>新建平台巡检</Button></Space>}
       />
       {summary.isError ? <Alert type="error" message="运维数据加载失败" showIcon /> : <>
         <Card className="health-card">
@@ -126,11 +209,36 @@ export function OperationsPage() {
               key: 'assets',
               label: '资产与工单',
               children: <Space direction="vertical" size={16} style={{ width: '100%' }}>
-                <Card title={`工程资产 ${assets.data?.length || 0} 项`} loading={assets.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('工程资产.csv', ['编码', '名称', '类别', '状态', '责任人', '位置'], (assets.data || []).map((row) => [row.code, row.name, text(row.category), text(row.status), row.responsible, row.location]))}>导出 CSV</Button>}>
-                  <Table rowKey="id" dataSource={assets.data || []} scroll={{ x: 900 }} columns={[
-                    { title: '编码', dataIndex: 'code' }, { title: '名称', dataIndex: 'name' }, { title: '类别', dataIndex: 'category', render: text }, { title: '状态', dataIndex: 'status', render: text }, { title: '责任人', dataIndex: 'responsible', render: (v) => v || '—' },
-                    { title: '二维码', width: 90, render: (_: unknown, row: any) => <Button type="link" onClick={() => setQrAsset(row)}>二维码</Button> },
-                    ...(canEdit ? [{ title: '操作', render: (_: unknown, row: any) => <Button type="link" onClick={() => void action(`/api/ops/assets/${row.id}/check`)}>完成检查</Button> }] : []),
+                {canEdit && pendingEvents.length > 0 && (
+                  <Card title={`待审批设备流转 ${pendingEvents.length} 项`} extra={<Tag color="processing">审批后自动变更资产状态</Tag>}>
+                    <Table<AssetEvent>
+                      rowKey="id"
+                      size="small"
+                      pagination={false}
+                      dataSource={pendingEvents}
+                      columns={[
+                        { title: '资产', render: (_value, row) => `${row.asset_code} · ${row.asset_name}` },
+                        { title: '申请', dataIndex: 'event_type', width: 110, render: eventLabel },
+                        { title: '状态变化', width: 150, render: (_value, row) => `${text(row.from_status)} → ${text(row.to_status)}` },
+                        { title: '申请人', dataIndex: 'applicant', width: 100 },
+                        { title: '申请时间', dataIndex: 'applied_at', width: 150, render: (value: string) => formatBusinessTime(value) },
+                        { title: '操作', width: 150, render: (_value, row) => <Space><Button size="small" type="primary" onClick={() => setDecision({ event: row, action: 'approve' })}>批准</Button><Button size="small" danger onClick={() => setDecision({ event: row, action: 'reject' })}>驳回</Button></Space> },
+                      ]}
+                    />
+                  </Card>
+                )}
+                <Card title={`工程资产 ${assets.data?.length || 0} 项`} loading={assets.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('工程资产.csv', ['编码', '名称', '类别', '状态', '责任人', '位置', '月通信费', '物联网卡'], (assets.data || []).map((row) => [row.code, row.name, text(row.category), text(row.status), row.responsible, row.location, row.monthly_fee ?? '', row.sim_number || '']))}>导出 CSV</Button>}>
+                  <Table<Asset> rowKey="id" dataSource={assets.data || []} scroll={{ x: 1250 }} columns={[
+                    { title: '编码', dataIndex: 'code', width: 110 },
+                    { title: '名称', dataIndex: 'name', width: 140 },
+                    { title: '类别', dataIndex: 'category', width: 90, render: text },
+                    { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'retired' ? 'default' : value === 'in_stock' ? 'blue' : value === 'maintenance' ? 'warning' : 'success'}>{text(value)}</Tag> },
+                    { title: '责任人', dataIndex: 'responsible', width: 90, render: (value: string) => value || '—' },
+                    { title: '通信费', width: 110, render: (_value, row) => row.monthly_fee ? `¥${row.monthly_fee}/月` : '—' },
+                    { title: '资料', width: 120, render: (_value, row) => row.doc_url ? <a href={row.doc_url} target="_blank" rel="noreferrer">{row.doc_name || '设备资料'}</a> : row.manual_url ? <a href={row.manual_url} target="_blank" rel="noreferrer">说明书</a> : '—' },
+                    { title: '二维码', width: 80, render: (_value, row) => <Button type="link" onClick={() => setQrAsset(row)}>二维码</Button> },
+                    { title: '生命周期', width: 100, render: (_value, row) => <Button type="link" onClick={() => setLifecycleAsset(row)}>流转记录</Button> },
+                    ...(canEdit ? [{ title: '操作', width: 150, render: (_value: unknown, row: Asset) => <Space><Button type="link" onClick={() => openAsset(row)}>编辑</Button><Button type="link" onClick={() => void action(`/api/ops/assets/${row.id}/check`)}>检查</Button></Space> }] : []),
                   ]} />
                 </Card>
                 <Row gutter={[16, 16]}>
@@ -201,12 +309,73 @@ export function OperationsPage() {
       </>}
 
       <QrModal open={Boolean(qrAsset)} title={`资产二维码 · ${qrAsset?.name || ''}`} value={`asset:${qrAsset?.code || ''}`} description="扫码可读取资产编码；现场巡检和盘点时使用。二维码由平台本地生成，不依赖外部服务。" onClose={() => setQrAsset(null)} />
-      <Modal title="登记资产" open={assetOpen} onCancel={() => setAssetOpen(false)} onOk={() => void assetForm.submit()} okText="保存">
-        <Form form={assetForm} layout="vertical" onFinish={createAsset}>
-          <Row gutter={12}><Col span={12}><Form.Item name="code" label="资产编码" rules={[{ required: true }]}><Input /></Form.Item></Col><Col span={12}><Form.Item name="name" label="资产名称" rules={[{ required: true }]}><Input /></Form.Item></Col></Row>
-          <Form.Item name="category" label="类别" initialValue="civil"><Select options={['civil', 'communication', 'gate', 'lightning', 'power', 'termite', 'video'].map((value) => ({ value, label: text(value) }))} /></Form.Item>
-          <Form.Item name="location" label="位置"><Input /></Form.Item>
-          <Form.Item name="responsible" label="责任人"><Input /></Form.Item>
+      <Modal title={editingAsset ? `编辑资产 · ${editingAsset.name}` : '登记资产'} open={assetOpen} onCancel={() => { setAssetOpen(false); setEditingAsset(null); }} onOk={() => void assetForm.submit()} okText="保存" width={720} destroyOnClose>
+        <Form form={assetForm} layout="vertical" onFinish={saveAsset}>
+          <Row gutter={12}><Col span={12}><Form.Item name="code" label="资产编码" rules={[{ required: true }]}><Input disabled={Boolean(editingAsset)} /></Form.Item></Col><Col span={12}><Form.Item name="name" label="资产名称" rules={[{ required: true }]}><Input /></Form.Item></Col></Row>
+          <Row gutter={12}><Col span={8}><Form.Item name="category" label="类别" initialValue="civil"><Select options={['civil', 'communication', 'gate', 'lightning', 'power', 'termite', 'video'].map((value) => ({ value, label: text(value) }))} /></Form.Item></Col><Col span={8}><Form.Item name="status" label="状态"><Select options={['normal', 'fault', 'maintenance', 'in_stock', 'out_stock', 'retired'].map((value) => ({ value, label: text(value) }))} /></Form.Item></Col><Col span={8}><Form.Item name="responsible" label="责任人"><Input /></Form.Item></Col></Row>
+          <Row gutter={12}><Col span={12}><Form.Item name="location" label="安装位置"><Input /></Form.Item></Col><Col span={12}><Form.Item name="phone" label="联系电话"><Input /></Form.Item></Col></Row>
+          <Row gutter={12}><Col span={12}><Form.Item name="model" label="型号"><Input /></Form.Item></Col><Col span={12}><Form.Item name="manufacturer" label="厂商"><Input /></Form.Item></Col></Row>
+          <Row gutter={12}><Col span={8}><Form.Item name="install_date" label="安装日期"><Input type="date" /></Form.Item></Col><Col span={8}><Form.Item name="monthly_fee" label="月通信费（元）"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col><Col span={8}><Form.Item name="fee_expires_on" label="通信费到期"><Input type="date" /></Form.Item></Col></Row>
+          <Row gutter={12}><Col span={12}><Form.Item name="sim_number" label="物联网卡号"><Input /></Form.Item></Col><Col span={12}><Form.Item name="doc_name" label="资料名称"><Input placeholder="设备说明书/合格证" /></Form.Item></Col></Row>
+          <Row gutter={12}><Col span={12}><Form.Item name="doc_url" label="设备资料链接"><Input placeholder="/uploads/… 或 https://…" /></Form.Item></Col><Col span={12}><Form.Item name="manual_url" label="说明书链接"><Input placeholder="/uploads/… 或 https://…" /></Form.Item></Col></Row>
+          <Form.Item name="notes" label="备注"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Drawer
+        title={`设备生命周期 · ${lifecycleCurrent?.name || ''}`}
+        open={Boolean(lifecycleCurrent)}
+        onClose={() => setLifecycleAsset(null)}
+        width={640}
+      >
+        {lifecycleCurrent && (
+          <>
+            <Descriptions column={2} size="small" bordered>
+              <Descriptions.Item label="资产编码">{lifecycleCurrent.code}</Descriptions.Item>
+              <Descriptions.Item label="当前状态"><Tag>{text(lifecycleCurrent.status)}</Tag></Descriptions.Item>
+              <Descriptions.Item label="月通信费">{lifecycleCurrent.monthly_fee ? `¥${lifecycleCurrent.monthly_fee}` : '未登记'}</Descriptions.Item>
+              <Descriptions.Item label="通信费到期">{lifecycleCurrent.fee_expires_on || '未登记'}</Descriptions.Item>
+              <Descriptions.Item label="物联网卡号" span={2}>{lifecycleCurrent.sim_number || '未登记'}</Descriptions.Item>
+            </Descriptions>
+            <Typography.Title level={5}>发起流转申请</Typography.Title>
+            {canRequest ? (
+              <Space wrap>
+                {eventTypes.map((item) => (
+                  <Button key={item.value} onClick={() => { setEventRequest({ asset: lifecycleCurrent, type: item.value }); eventForm.resetFields(); }}>{item.label}</Button>
+                ))}
+              </Space>
+            ) : <Typography.Text type="secondary">当前账号无权发起流转申请。</Typography.Text>}
+            <Typography.Title level={5} style={{ marginTop: 20 }}>流转记录</Typography.Title>
+            <Timeline
+              items={lifeEvents.map((event) => ({
+                color: eventStatusMeta[event.status]?.color === 'success' ? 'green' : event.status === 'pending' ? 'blue' : event.status === 'rejected' ? 'red' : 'gray',
+                children: (
+                  <Space direction="vertical" size={2}>
+                    <Space><Tag color={eventStatusMeta[event.status]?.color}>{eventStatusMeta[event.status]?.label || event.status}</Tag><b>{eventLabel(event.event_type)}</b></Space>
+                    <Typography.Text type="secondary">{text(event.from_status)} → {text(event.to_status)} · 申请人 {event.applicant} · {formatBusinessTime(event.applied_at)}</Typography.Text>
+                    {event.note && <Typography.Text>申请说明：{event.note}</Typography.Text>}
+                    {event.approver && <Typography.Text type="secondary">审批人 {event.approver}{event.approval_note ? ` · ${event.approval_note}` : ''}</Typography.Text>}
+                    {event.status === 'pending' && (canEdit || event.applicant === user?.username) && <Space>{canEdit && <><Button size="small" type="primary" onClick={() => setDecision({ event, action: 'approve' })}>批准</Button><Button size="small" danger onClick={() => setDecision({ event, action: 'reject' })}>驳回</Button></>}<Button size="small" onClick={() => void cancelEvent(event)}>撤销申请</Button></Space>}
+                  </Space>
+                ),
+              }))}
+            />
+            {!lifeEvents.length && <Typography.Text type="secondary">暂无流转记录</Typography.Text>}
+          </>
+        )}
+      </Drawer>
+
+      <Modal title={`${eventLabel(eventRequest?.type || '')} · ${eventRequest?.asset.name || ''}`} open={Boolean(eventRequest)} onCancel={() => setEventRequest(null)} onOk={() => void eventForm.submit()} okText="提交审批">
+        <Alert type="info" showIcon message="提交后进入待审批状态，审批通过才会变更资产状态；同一资产不能同时存在两条待审批申请。" />
+        <Form form={eventForm} layout="vertical" onFinish={requestEvent} style={{ marginTop: 16 }}>
+          <Form.Item name="note" label="申请说明"><Input.TextArea rows={3} placeholder="出库到哪个测站、送修原因、报废依据等" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title={decision?.action === 'approve' ? `批准 · ${eventLabel(decision?.event.event_type || '')}` : `驳回 · ${eventLabel(decision?.event.event_type || '')}`} open={Boolean(decision)} onCancel={() => setDecision(null)} onOk={() => void decisionForm.submit()} okText={decision?.action === 'approve' ? '确认批准' : '确认驳回'}>
+        <Form form={decisionForm} layout="vertical" onFinish={decideEvent}>
+          <Alert type={decision?.action === 'approve' ? 'warning' : 'info'} showIcon message={decision?.action === 'approve' ? '批准后将立即把资产状态更新为目标状态。' : '驳回不会变更资产状态。'} />
+          <Form.Item name="note" label="审批意见"><Input.TextArea rows={3} placeholder="可选" /></Form.Item>
         </Form>
       </Modal>
       <Modal title={maintenance ? '工单验收' : '创建维护工单'} open={maintenanceOpen} onCancel={() => { setMaintenanceOpen(false); setMaintenance(undefined); }} onOk={() => void (maintenance ? action(`/api/ops/maintenance/${maintenance.id}/complete`, maintenanceForm.getFieldsValue()).then(() => { setMaintenanceOpen(false); setMaintenance(undefined); }) : maintenanceForm.submit())} okText={maintenance ? '完成验收' : '保存'}>

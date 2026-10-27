@@ -11,7 +11,6 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
-          antd: ['antd', '@ant-design/icons', '@ant-design/pro-components'],
           charts: ['echarts', 'echarts-for-react'],
           maps: ['leaflet', 'react-leaflet'],
         },

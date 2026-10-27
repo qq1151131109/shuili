@@ -13,11 +13,15 @@ router = APIRouter(prefix="/api/audit-logs", tags=["audit"])
 
 @router.get("")
 def list_audit_logs(
+    before_id: int | None = Query(default=None, ge=1),
     limit: int = Query(default=100, ge=1, le=1000),
     _: User = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    rows = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)).all()
+    stmt = select(AuditLog).order_by(AuditLog.id.desc()).limit(limit)
+    if before_id is not None:
+        stmt = stmt.where(AuditLog.id < before_id)
+    rows = db.scalars(stmt).all()
     return [
         {
             "id": r.id,

@@ -1,12 +1,12 @@
-import { EditOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, Divider, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
+import { EditOutlined, PlusOutlined, PrinterOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, Descriptions, Divider, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
-import { enumLabel } from '../../utils/display';
+import { enumLabel, formatBusinessTime } from '../../utils/display';
 import type { Station } from '../../types/api';
 
 interface Instrument {
@@ -54,6 +54,8 @@ export function SettingsPage() {
   const [editingStation, setEditingStation] = useState<Station | null>(null);
   const [instrumentOpen, setInstrumentOpen] = useState(false);
   const [editingInstrument, setEditingInstrument] = useState<Instrument | null>(null);
+  const [ledgerStation, setLedgerStation] = useState<Station | null>(null);
+  const [ledgerForm] = Form.useForm();
 
   const instruments = useQuery({
     queryKey: ['instruments', siteId],
@@ -96,6 +98,31 @@ export function SettingsPage() {
       }
       setStationOpen(false);
       setEditingStation(null);
+      refreshSites();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存失败');
+    }
+  }
+
+  function openLedger(row: Station) {
+    setLedgerStation(row);
+    ledgerForm.resetFields();
+    ledgerForm.setFieldsValue({
+      address: row.address || '',
+      established_on: row.established_on || '',
+      datum: row.datum || '',
+      management_unit: row.management_unit || '',
+      observer: row.observer || '',
+      ledger_note: row.ledger_note || '',
+    });
+  }
+
+  async function saveLedger(values: Record<string, unknown>) {
+    if (!ledgerStation) return;
+    try {
+      const updated = await api<Station>(`/api/stations/${ledgerStation.id}`, { method: 'PATCH', body: jsonBody(values) });
+      message.success('考证表已保存');
+      setLedgerStation(updated);
       refreshSites();
     } catch (error) {
       message.error(error instanceof Error ? error.message : '保存失败');
@@ -223,7 +250,7 @@ export function SettingsPage() {
                       { title: '量程', width: 140, render: (_value: unknown, row: Station) => `${row.range_min ?? '—'} ~ ${row.range_max ?? '—'}` },
                       { title: '坐标', width: 180, render: (_value: unknown, row: Station) => row.lon && row.lat ? `${row.lon}, ${row.lat}` : '未登记' },
                       { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'online' ? 'success' : 'warning'}>{enumLabel(value)}</Tag> },
-                      canEdit ? { title: '操作', width: 100, render: (_value: unknown, row: Station) => <Button type="link" icon={<EditOutlined />} onClick={() => openStation(row)}>编辑</Button> } : {},
+                      { title: '操作', width: 180, render: (_value: unknown, row: Station) => <Space>{canEdit && <Button type="link" icon={<EditOutlined />} onClick={() => openStation(row)}>编辑</Button>}<Button type="link" onClick={() => openLedger(row)}>考证表</Button></Space> },
                     ].filter((column) => Object.keys(column).length > 0) as never}
                   />
                 </Card>
@@ -301,6 +328,58 @@ export function SettingsPage() {
           </Row>
           <Form.Item name="note" label="备注"><Input.TextArea rows={2} /></Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        className="station-ledger"
+        title={`测站考证表 · ${ledgerStation?.name || ''}`}
+        open={Boolean(ledgerStation)}
+        onCancel={() => setLedgerStation(null)}
+        width={820}
+        footer={<Space><Button icon={<PrinterOutlined />} onClick={() => window.print()}>打印考证表</Button>{canEdit && <Button type="primary" onClick={() => void ledgerForm.submit()}>保存考证信息</Button>}</Space>}
+      >
+        {ledgerStation && (
+          <>
+            <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered>
+              <Descriptions.Item label="测站编码">{ledgerStation.code}</Descriptions.Item>
+              <Descriptions.Item label="测站名称">{ledgerStation.name}</Descriptions.Item>
+              <Descriptions.Item label="监测项目">{enumLabel(ledgerStation.metric)}</Descriptions.Item>
+              <Descriptions.Item label="单位">{ledgerStation.unit || '—'}</Descriptions.Item>
+              <Descriptions.Item label="经纬度">{ledgerStation.lon && ledgerStation.lat ? `${ledgerStation.lon}, ${ledgerStation.lat}` : '未登记'}</Descriptions.Item>
+              <Descriptions.Item label="安装日期">{ledgerStation.install_date || '未登记'}</Descriptions.Item>
+              <Descriptions.Item label="考证更新时间">{ledgerStation.ledger_updated_at ? formatBusinessTime(ledgerStation.ledger_updated_at) : '未登记'}</Descriptions.Item>
+              <Descriptions.Item label="状态">{enumLabel(ledgerStation.status || 'offline')}</Descriptions.Item>
+            </Descriptions>
+            <Form form={ledgerForm} layout="vertical" onFinish={saveLedger} disabled={!canEdit} style={{ marginTop: 16 }}>
+              <Row gutter={12}>
+                <Col xs={24} md={12}><Form.Item name="address" label="测站地址"><Input placeholder="乡镇/村/坝址" /></Form.Item></Col>
+                <Col xs={12} md={6}><Form.Item name="established_on" label="设立时间"><Input type="date" /></Form.Item></Col>
+                <Col xs={12} md={6}><Form.Item name="datum" label="高程基面"><Input placeholder="1985 国家高程基准" /></Form.Item></Col>
+              </Row>
+              <Row gutter={12}>
+                <Col xs={24} md={12}><Form.Item name="management_unit" label="管理单位"><Input /></Form.Item></Col>
+                <Col xs={24} md={12}><Form.Item name="observer" label="观测/考证人"><Input /></Form.Item></Col>
+              </Row>
+              <Form.Item name="ledger_note" label="考证说明"><Input.TextArea rows={3} placeholder="埋设情况、水准点、观测方式、历史变更等" /></Form.Item>
+            </Form>
+            <Typography.Title level={5}>仪器履历与检定证书</Typography.Title>
+            <Table<Instrument>
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={(instruments.data || []).filter((item) => item.station_id === ledgerStation.id)}
+              locale={{ emptyText: '该测站暂无仪器履历' }}
+              columns={[
+                { title: '仪器', dataIndex: 'name' },
+                { title: '型号', dataIndex: 'model', render: (value: string) => value || '—' },
+                { title: '出厂编号', dataIndex: 'serial_no', render: (value: string) => value || '—' },
+                { title: '检定有效期', dataIndex: 'calibration_valid_until', render: (value: string) => value || '—' },
+                { title: '证书', dataIndex: 'certificate_url', render: (value: string) => value ? <a href={value} target="_blank" rel="noreferrer">查看</a> : '—' },
+              ]}
+            />
+            <Typography.Paragraph type="secondary" className="boundary-note">考证信息来自平台测站台账；打印后由观测人、校核人和管理单位签字盖章归档。</Typography.Paragraph>
+          </>
+        )}
       </Modal>
     </div>
   );

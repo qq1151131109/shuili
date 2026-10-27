@@ -104,6 +104,12 @@ class StationCreate(BaseModel):
     accuracy: str = ""
     expected_interval_minutes: int = 60
     status: str = "online"
+    address: str = ""
+    established_on: date | None = None
+    datum: str = ""
+    management_unit: str = ""
+    observer: str = ""
+    ledger_note: str = ""
 
 
 class StationOut(ORMModel):
@@ -126,6 +132,14 @@ class StationOut(ORMModel):
     expected_interval_minutes: int
     status: str
     last_seen_at: datetime | None
+    install_date: date | None = None
+    address: str = ""
+    established_on: date | None = None
+    datum: str = ""
+    management_unit: str = ""
+    observer: str = ""
+    ledger_note: str = ""
+    ledger_updated_at: datetime | None = None
 
 
 class StationInstrumentCreate(BaseModel):
@@ -640,6 +654,12 @@ class AssetCreate(BaseModel):
     responsible: str = ""
     phone: str = ""
     stream_url: str = ""
+    monthly_fee: float | None = None
+    sim_number: str = ""
+    fee_expires_on: date | None = None
+    doc_name: str = ""
+    doc_url: str = ""
+    manual_url: str = ""
     notes: str = ""
 
 
@@ -659,7 +679,42 @@ class AssetOut(ORMModel):
     responsible: str
     phone: str
     stream_url: str
+    monthly_fee: float | None = None
+    sim_number: str = ""
+    fee_expires_on: date | None = None
+    doc_name: str = ""
+    doc_url: str = ""
+    manual_url: str = ""
     notes: str
+
+
+class AssetEventCreate(BaseModel):
+    site_id: int
+    asset_id: int
+    event_type: str
+    note: str = ""
+
+
+class AssetEventDecision(BaseModel):
+    note: str = ""
+
+
+class AssetEventOut(ORMModel):
+    id: int
+    site_id: int
+    asset_id: int
+    event_type: str
+    from_status: str
+    to_status: str
+    status: str
+    applicant: str
+    approver: str
+    note: str
+    approval_note: str
+    applied_at: datetime
+    approved_at: datetime | None
+    asset_code: str = ""
+    asset_name: str = ""
 
 
 class MaintenanceOrderCreate(BaseModel):

@@ -1,10 +1,10 @@
 import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Table, Tag, Typography } from 'antd';
-import ReactECharts from 'echarts-for-react';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { WaterRainChart } from '../../components/WaterRainChart';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
 import type { Alarm, Overview, RainCapacity, Site, Station, TimeSeries } from '../../types/api';
@@ -135,7 +135,6 @@ export function OverviewPage() {
   const lastUpdate = data?.latest_water_level?.ts || data?.latest_rainfall?.ts;
   const waterPoints = (waterSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
   const rainPoints = (rainSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
-  const chartWaterMax = Math.max(...waterPoints.map((point) => point.value), ...(flood !== null ? [flood] : []));
   const floodConclusion = water === null
     ? '暂无有效水位'
     : flood !== null && water >= flood
@@ -146,46 +145,6 @@ export function OverviewPage() {
   const stationConclusion = offline.length ? `${offline.length} 个测站离线` : '测站全部在线';
   const alarmConclusion = data?.open_alarms ? `${data.open_alarms} 条预警未闭环` : '当前无未闭环预警';
   const unacked = (alarms.data || []).filter((alarm) => alarm.status === 'open').length;
-
-  const chartOption = {
-    animation: false,
-    tooltip: { trigger: 'axis' },
-    legend: { top: 0, right: 8, data: ['水位', '雨量'] },
-    grid: { left: 12, right: 16, top: 40, bottom: 28, containLabel: true },
-    xAxis: { type: 'time', axisLabel: { hideOverlap: true, formatter: (value: number) => dayjs(value).format('HH:mm') } },
-    yAxis: [
-      { type: 'value', name: '水位 m', scale: true, max: Number.isFinite(chartWaterMax) ? Number((chartWaterMax + 0.15).toFixed(2)) : undefined, axisLabel: { formatter: (value: number) => value.toFixed(2) }, splitLine: { lineStyle: { color: '#edf2f5' } } },
-      { type: 'value', name: '雨量 mm', min: 0, axisLabel: { formatter: (value: number) => value.toFixed(1) }, splitLine: { show: false } },
-    ],
-    series: [
-      {
-        name: '水位',
-        type: 'line',
-        yAxisIndex: 0,
-        showSymbol: waterPoints.length < 80,
-        smooth: false,
-        data: waterPoints.map((point) => [point.ts, point.value]),
-        lineStyle: { width: 2.2, color: '#0f6b87' },
-        itemStyle: { color: '#0f6b87' },
-        areaStyle: { opacity: 0.08 },
-        markLine: waterPoints.length && (flood !== null || crest !== null)
-          ? {
-            silent: true,
-            symbol: 'none',
-            data: flood !== null ? [{ yAxis: flood, lineStyle: { color: '#d98b1f', type: 'dashed' }, label: { formatter: `汛限 ${flood.toFixed(2)}`, position: 'insideEndTop' } }] : [],
-          }
-          : undefined,
-      },
-      {
-        name: '雨量',
-        type: 'bar',
-        yAxisIndex: 1,
-        barMaxWidth: 8,
-        data: rainPoints.map((point) => [point.ts, point.value]),
-        itemStyle: { color: '#55a7bd' },
-      },
-    ],
-  };
 
   return (
     <div className="page-wrap">
@@ -211,7 +170,7 @@ export function OverviewPage() {
             ) : waterPoints.length === 0 && rainPoints.length === 0 ? (
               <Empty description="最近 24 小时暂无有效观测" />
             ) : (
-              <ReactECharts option={chartOption} style={{ height: 330, width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />
+              <WaterRainChart water={waterPoints} rain={rainPoints} flood={flood} />
             )}
           </Card>
         </Col>

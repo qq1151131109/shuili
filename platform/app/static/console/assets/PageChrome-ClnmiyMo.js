@@ -1,1 +1,0 @@
-import{j as e}from"./react-CbLmfz1m.js";import{T as s,S as d}from"./antd-D6Z2eWYN.js";function p({title:i,description:r,extra:a}){return e.jsxs("div",{className:"page-header",children:[e.jsxs("div",{children:[e.jsx(s.Title,{level:2,children:i}),r&&e.jsx(s.Paragraph,{type:"secondary",children:r})]}),a&&e.jsx(d,{children:a})]})}export{p as P};

@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
-    "@ant-design/pro-components": "^2.8.9",
     "@tanstack/react-query": "^5.66.8",
     "antd": "^5.24.3",
     "echarts": "^5.6.0",
@@ -23,7 +22,8 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1",
-    "react-router-dom": "^7.1.5"
+    "react-router-dom": "^7.1.5",
+    "tslib": "^2.8.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -40,7 +40,5 @@
     "vite": "^6.1.0",
     "vitest": "^2.1.9"
   },
-  "overrides": {
-    "path-to-regexp": "^8.3.1"
-  }
+  "overrides": {}
 }

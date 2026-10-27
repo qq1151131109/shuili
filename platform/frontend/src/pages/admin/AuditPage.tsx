@@ -1,5 +1,5 @@
 import { DownloadOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Input, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api, exportCsv } from '../../api/client';
@@ -21,19 +21,34 @@ export function AuditPage() {
   const { user } = useAuth();
   const [keyword, setKeyword] = useState('');
   const [method, setMethod] = useState<string>();
+  const [older, setOlder] = useState<AuditRow[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
   const logs = useQuery({
     queryKey: ['audit-logs'],
-    queryFn: () => api<AuditRow[]>('/api/audit-logs?limit=500'),
+    queryFn: () => api<AuditRow[]>('/api/audit-logs?limit=100'),
     enabled: user?.role === 'admin',
-    refetchInterval: 60_000,
   });
-
-  const rows = useMemo(() => (logs.data || []).filter((row) => {
+  const allRows = useMemo(() => [...(logs.data || []), ...older], [logs.data, older]);
+  const rows = useMemo(() => allRows.filter((row) => {
     if (method && row.method !== method) return false;
     if (!keyword) return true;
     const text = `${row.username} ${row.path} ${row.ip}`.toLowerCase();
     return text.includes(keyword.toLowerCase());
-  }), [keyword, logs.data, method]);
+  }), [allRows, keyword, method]);
+
+  async function loadMore() {
+    const last = allRows.at(-1);
+    if (!last) return;
+    setLoadingMore(true);
+    try {
+      const page = await api<AuditRow[]>(`/api/audit-logs?before_id=${last.id}&limit=100`);
+      setOlder((current) => [...current, ...page]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '加载更多失败');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   if (user?.role !== 'admin') {
     return <div className="page-wrap"><Alert type="warning" showIcon message="仅系统管理员可查看操作日志" /></div>;
@@ -47,12 +62,13 @@ export function AuditPage() {
         extra={<Space wrap>
           <Input allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} prefix={<SearchOutlined />} placeholder="搜索账号 / 路径 / IP" style={{ width: 240 }} />
           <Select allowClear value={method} onChange={setMethod} placeholder="全部方法" style={{ width: 130 }} options={['POST', 'PUT', 'PATCH', 'DELETE'].map((value) => ({ value, label: value }))} />
-          <Button icon={<ReloadOutlined />} onClick={() => void logs.refetch()}>刷新</Button>
+          <Button icon={<ReloadOutlined />} onClick={() => { setOlder([]); void logs.refetch(); }}>刷新</Button>
+          <Button loading={loadingMore} onClick={() => void loadMore()}>加载更多</Button>
           <Button icon={<DownloadOutlined />} onClick={() => exportCsv('操作日志.csv', ['时间', '账号', '方法', '路径', '状态码', 'IP'], rows.map((row) => [formatBusinessTime(row.created_at), row.username, row.method, row.path, row.status_code, row.ip]))}>导出 CSV</Button>
         </Space>}
       />
       {logs.isError && <Alert className="section-row" type="error" showIcon message="操作日志加载失败" description={logs.error instanceof Error ? logs.error.message : '请稍后重试'} />}
-      <Card title={`最近 ${rows.length} 条写操作`} extra={<Typography.Text type="secondary">仅保留最近 500 条，长期归档请配置数据保留策略</Typography.Text>}>
+      <Card title={`已加载 ${rows.length} 条写操作`} extra={<Typography.Text type="secondary">按游标分页；长期归档请配置数据保留策略</Typography.Text>}>
         <Table<AuditRow>
           rowKey="id"
           loading={logs.isLoading}

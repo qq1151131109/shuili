@@ -17,7 +17,7 @@
 
 ## 平台后台前端
 
-- 新后台使用 React + TypeScript + Vite + Ant Design ProComponents + ECharts + React Leaflet，源码位于 `platform/frontend/`。
+- 新后台使用 React + TypeScript + Vite + Ant Design 5 + ECharts + React Leaflet，源码位于 `platform/frontend/`；首屏不要引入 ECharts/ProComponents，总览使用零依赖 SVG 过程线。
 - 构建产物发布到 `platform/app/static/console/`；React 控制台是唯一入口 `/`，旧 SPA 已移除。PWA 由 React 入口注册，离线壳缓存 `/`，业务数据始终走实时 API。
 - 页面组件按 `layouts/`、`pages/`、`components/`、`api/`、`auth/`、`sites/`、`types/` 和 `theme/` 分层；业务页面不得直接拼接全局 HTML 或复用旧式 `innerHTML` 渲染器。
 - 所有业务数据必须通过 FastAPI API 获取；不得在 React 页面伪造实时水情、预警或监测数据。未接入、示意、无数据和请求失败必须分别表达。
@@ -39,7 +39,8 @@
 
 - 访问令牌已改为内存 + HttpOnly 刷新 Cookie；`ros_upload` 为作用域附件 Cookie，不要再改回 localStorage。
 - 真实 RTU/视频/短信/企微/省市字段映射仍需现场或伙伴联调；未接入前不得对外承诺。
-- 设备全生命周期审批流、孪生回放/告警定位、视频水尺接入、游标分页、首屏 <500KB 仍未做，详见 `docs/tech/2026-10-28-剩余工作清单.md`。
+- 孪生回放/告警定位、视频水尺接入、语音电话通道仍未做；前三项需要三维插件/GB28181/运营商配合，详见 `docs/tech/2026-10-28-剩余工作清单.md`。
+- 设备全生命周期、考证表、通信费/资料库、游标分页、报表拆分和首屏优化已完成；首屏总览 381.9KB gzip，不要再把 ECharts 或 ProComponents 引入首屏。
 - 演示库数据会过期：演示前执行 `make demo-data` 刷新最近 24 小时观测与在线状态；该命令只用于演示库。
 
 ## 文档与验收

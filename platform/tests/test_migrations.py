@@ -47,6 +47,7 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "emergency_resources",
         "disposal_records",
         "assets",
+        "asset_events",
         "maintenance_orders",
         "safety_appraisals",
         "knowledge_docs",
@@ -79,6 +80,10 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         row[1] for row in connection.execute("pragma table_info(maintenance_orders)")
     }
     assert "responded_at" in order_columns
+    asset_columns = {row[1] for row in connection.execute("pragma table_info(assets)")}
+    assert {"monthly_fee", "sim_number", "fee_expires_on", "doc_url", "manual_url"} <= asset_columns
+    station_columns = {row[1] for row in connection.execute("pragma table_info(stations)")}
+    assert {"address", "datum", "management_unit", "observer", "ledger_updated_at"} <= station_columns
     rule_columns = {row[1] for row in connection.execute("pragma table_info(alarm_rules)")}
     assert {
         "rule_type",

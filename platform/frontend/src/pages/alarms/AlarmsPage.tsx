@@ -49,15 +49,53 @@ export function AlarmsPage() {
   const [editingRule, setEditingRule] = useState<AlarmRule | null>(null);
   const [ruleForm] = Form.useForm();
   const [soundOn, setSoundOn] = useState(() => localStorage.getItem('ros_alarm_sound') === '1');
+  const [olderAlarms, setOlderAlarms] = useState<Alarm[]>([]);
+  const [olderNotifications, setOlderNotifications] = useState<NotificationLog[]>([]);
+  const [loadingAlarms, setLoadingAlarms] = useState(false);
+  const [loadingNotifications, setLoadingNotifications] = useState(false);
   const lastAlertRef = useRef('');
-  const alarms = useQuery({ queryKey: ['alarms', siteId], queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
+  const alarms = useQuery({ queryKey: ['alarms', siteId], queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&limit=100`), enabled: Boolean(siteId) });
   const stats = useQuery({ queryKey: ['alarm-stats', siteId], queryFn: () => api<AlarmStats>(`/api/alarms/stats?site_id=${siteId}`), enabled: Boolean(siteId) });
   const rules = useQuery({ queryKey: ['alarm-rules', siteId], queryFn: () => api<AlarmRule[]>(`/api/alarm-rules?site_id=${siteId}`), enabled: Boolean(siteId) });
   const notifications = useQuery({ queryKey: ['notifications', siteId], queryFn: () => api<NotificationLog[]>(`/api/notifications?site_id=${siteId}&limit=20`), enabled: Boolean(siteId) });
   const channels = useQuery({ queryKey: ['notification-channels', siteId], queryFn: () => api<NotificationChannels>(`/api/notifications/channels?site_id=${siteId}`), enabled: Boolean(siteId) });
   const manageable = can(user?.role, ['admin', 'manager']);
   const canAck = can(user?.role, ['admin', 'manager', 'inspector']);
-  const rows = useMemo(() => alarms.data || [], [alarms.data]);
+  const rows = useMemo(() => [...(alarms.data || []), ...olderAlarms], [alarms.data, olderAlarms]);
+  const notificationRows = useMemo(() => [...(notifications.data || []), ...olderNotifications], [notifications.data, olderNotifications]);
+
+  useEffect(() => {
+    setOlderAlarms([]);
+    setOlderNotifications([]);
+  }, [siteId]);
+
+  async function loadMoreAlarms() {
+    const last = rows.at(-1);
+    if (!last) return;
+    setLoadingAlarms(true);
+    try {
+      const page = await api<Alarm[]>(`/api/alarms?site_id=${siteId}&before_id=${last.id}&limit=100`);
+      setOlderAlarms((current) => [...current, ...page]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '加载更多失败');
+    } finally {
+      setLoadingAlarms(false);
+    }
+  }
+
+  async function loadMoreNotifications() {
+    const last = notificationRows.at(-1);
+    if (!last) return;
+    setLoadingNotifications(true);
+    try {
+      const page = await api<NotificationLog[]>(`/api/notifications?site_id=${siteId}&before_id=${last.id}&limit=20`);
+      setOlderNotifications((current) => [...current, ...page]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '加载更多失败');
+    } finally {
+      setLoadingNotifications(false);
+    }
+  }
 
   useEffect(() => {
     if (!soundOn) return;
@@ -83,6 +121,8 @@ export function AlarmsPage() {
   }, [rows, soundOn]);
 
   async function refresh() {
+    setOlderAlarms([]);
+    setOlderNotifications([]);
     await Promise.all([
       client.invalidateQueries({ queryKey: ['alarms', siteId] }),
       client.invalidateQueries({ queryKey: ['overview', siteId] }),
@@ -190,7 +230,7 @@ export function AlarmsPage() {
       </div>
       <Card
         title={<Space>预警列表 <Tag color="red">{rows.filter((item) => item.status !== 'closed').length} 未闭环</Tag></Space>}
-        extra={manageable && <Space><Button size="small" disabled={!selectedKeys.length} onClick={() => void batch('ack')}>批量确认</Button><Button size="small" danger disabled={!selectedKeys.length} onClick={() => void batch('close')}>批量关闭</Button></Space>}
+        extra={<Space>{manageable && <><Button size="small" disabled={!selectedKeys.length} onClick={() => void batch('ack')}>批量确认</Button><Button size="small" danger disabled={!selectedKeys.length} onClick={() => void batch('close')}>批量关闭</Button></>}{rows.length >= 100 && <Button size="small" loading={loadingAlarms} onClick={() => void loadMoreAlarms()}>加载更多</Button>}</Space>}
       >
         <Table
           rowKey="id"
@@ -241,7 +281,7 @@ export function AlarmsPage() {
         </Card>
       </div>
 
-      <RowChannels channels={channels.data} notifications={notifications.data} onRetry={async (id) => { try { await api(`/api/notifications/${id}/retry`, { method: 'POST' }); message.success('已重新发送'); await refresh(); } catch (error) { message.error(error instanceof Error ? error.message : '重试失败'); } }} />
+      <RowChannels channels={channels.data} notifications={notificationRows} onLoadMore={notificationRows.length >= 20 ? () => void loadMoreNotifications() : undefined} loadingMore={loadingNotifications} onRetry={async (id) => { try { await api(`/api/notifications/${id}/retry`, { method: 'POST' }); message.success('已重新发送'); await refresh(); } catch (error) { message.error(error instanceof Error ? error.message : '重试失败'); } }} />
 
       <Drawer
         title={selected ? `预警详情 · ${selected.message}` : '预警详情'}
@@ -296,7 +336,7 @@ export function AlarmsPage() {
   );
 }
 
-function RowChannels({ channels, notifications, onRetry }: { channels?: NotificationChannels; notifications?: NotificationLog[]; onRetry: (id: number) => Promise<void> }) {
+function RowChannels({ channels, notifications, onRetry, onLoadMore, loadingMore }: { channels?: NotificationChannels; notifications?: NotificationLog[]; onRetry: (id: number) => Promise<void>; onLoadMore?: () => void; loadingMore?: boolean }) {
   return (
     <div className="section-row">
       <Card title="叫应通道">
@@ -312,6 +352,7 @@ function RowChannels({ channels, notifications, onRetry }: { channels?: Notifica
           })}
         </Space>
         <Typography.Title level={5}>最近叫应记录</Typography.Title>
+        {onLoadMore && <Button size="small" loading={loadingMore} onClick={onLoadMore} style={{ marginBottom: 8 }}>加载更早记录</Button>}
         <Table
           rowKey="id"
           size="small"
