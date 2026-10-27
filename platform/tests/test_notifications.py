@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import select
 
 from app.config import platform_now
 from app.db import SessionLocal
 from app.models import Alarm, Site, Station
-from app.services.notifications import notify_alarm
+from app.services.notifications import notify_alarm, send_voice
+
+
+@pytest.fixture(autouse=True)
+def _initialize_database(client):
+    """单独运行本文件时也触发 app lifespan 建库/种子。"""
+    yield
 
 
 class FakeResponse:
@@ -89,3 +96,80 @@ def test_notification_level_threshold(monkeypatch):
         db.commit()
         assert skipped.status == "skipped"
         assert "高于通知阈值" in skipped.error
+
+
+def test_notification_channels_expose_voice_status(client, admin_headers, site_id):
+    response = client.get(f"/api/notifications/channels?site_id={site_id}", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    voice = response.json()["voice"]
+    assert voice["configured"] is False
+    assert "未配置" in voice["reason"]
+
+
+def test_generic_voice_gateway_sends_and_logs(monkeypatch):
+    calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        calls.append({"url": url, "headers": headers, "json": json, "timeout": timeout})
+        return FakeResponse()
+
+    monkeypatch.setattr("app.services.notifications.httpx.post", fake_post)
+    with SessionLocal() as db:
+        site = db.scalars(select(Site).order_by(Site.id)).first()
+        log = send_voice(
+            db,
+            site=site,
+            text="测试语音叫应",
+            phones=["13800000000"],
+            webhook_url="http://voice.test/call",
+            api_key="voice-key",
+            caller_id="0571-12345678",
+            template_id="TPL-1",
+            timeout=2,
+        )
+        db.commit()
+        assert log.status == "sent"
+        assert log.channel == "voice:generic"
+        assert log.response_code == 200
+        assert calls and calls[0]["headers"]["Authorization"] == "Bearer voice-key"
+        assert calls[0]["json"]["phones"] == ["13800000000"]
+        assert calls[0]["json"]["caller_id"] == "0571-12345678"
+        assert calls[0]["json"]["template_id"] == "TPL-1"
+        assert "测试语音叫应" in calls[0]["json"]["text"]
+
+
+def test_generic_voice_gateway_unconfigured_is_skipped():
+    with SessionLocal() as db:
+        site = db.scalars(select(Site).order_by(Site.id)).first()
+        log = send_voice(db, site=site, text="测试", phones=["13800000000"], webhook_url="")
+        db.commit()
+        assert log.status == "skipped"
+        assert log.channel == "voice"
+        assert "未配置" in log.error
+
+
+def test_generic_voice_gateway_failure_is_not_reported_as_success(monkeypatch):
+    class FailedResponse:
+        status_code = 502
+        text = "bad gateway"
+
+        def json(self):
+            return {}
+
+    monkeypatch.setattr("app.services.notifications.httpx.post", lambda *args, **kwargs: FailedResponse())
+    with SessionLocal() as db:
+        site = db.scalars(select(Site).order_by(Site.id)).first()
+        log = send_voice(
+            db,
+            site=site,
+            text="测试",
+            phones=["13800000000"],
+            webhook_url="http://voice.test/call",
+            api_key="voice-key",
+            caller_id="0571-12345678",
+            timeout=2,
+        )
+        db.commit()
+        assert log.status == "failed"
+        assert log.response_code == 502
+        assert "bad gateway" in log.error

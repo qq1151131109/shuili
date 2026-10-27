@@ -51,7 +51,7 @@ scripts/build_console.sh
 
 - **五类规则**：阈值（gt/ge/lt/le/outside/inside）、变化率、趋势斜率、线性外推、阈值+变化率复合；窗口、趋势点数、预见期可配。
 - 四级预警、冷却、同级/低级别抑制、自动恢复、确认/关闭、审计；未确认预警按规则或全局分钟数升级叫应。
-- **叫应通道**：企业微信/钉钉/通用 Webhook；短信支持通用 HTTP 网关与阿里云短信。未配置时记 `skipped`，不伪造成功。
+- **叫应通道**：企业微信/钉钉/通用 Webhook；短信支持通用 HTTP 网关与阿里云短信；语音支持通用 HTTP 语音网关（`VOICE_*`）。未配置/失败时记 `skipped`/`failed`，不伪造成功。
 - **外推边界**：外推只按当前线性趋势提示，页面与文档均标注不等同专业洪水预报、不得作为调度依据。
 - **六项机制**：危险源清单、L×C 风险分级、研判会商、防范措施、应急队伍/物资、处置闭环、责任到人。
 - **堤防运管**：分段台账、桩号/长度/级别、风险等级、责任人、巡查计划与超期提醒、巡查点联动。
@@ -169,7 +169,7 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 ```bash
 cd platform
 ../.venv/bin/python -m pytest -q --cov=app
-# 98 passed，覆盖率 84%
+# 102 passed，覆盖率 84%
 
 # 前端检查
 cd frontend && npm run typecheck && npm run lint && npm run test
@@ -234,5 +234,5 @@ platform/
   migrations/     Alembic 基线与增量
   scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
   deploy/         Dockerfile、compose、nginx、离线安装说明
-  tests/          98 项 pytest
+  tests/          102 项 pytest
 ```

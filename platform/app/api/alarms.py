@@ -12,7 +12,16 @@ from ..models import Alarm, AlarmRule, InspectionRoute, InspectionTask, Notifica
 from ..schemas import AlarmClose, AlarmOut, AlarmRuleCreate, AlarmRuleOut, SmsTest
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services.alarm_engine import OPERATORS, RULE_TYPES, ack_alarm, alarm_stats, close_alarm
-from ..services.notifications import notify_alarm, send_sms, sms_configured, sms_provider, sms_recipients
+from ..services.notifications import (
+    notify_alarm,
+    send_sms,
+    sms_configured,
+    sms_provider,
+    sms_recipients,
+    voice_configured,
+    voice_provider,
+    voice_recipients,
+)
 
 router = APIRouter(prefix="/api", tags=["alarms"])
 
@@ -314,8 +323,11 @@ def notification_channels(
             "template_code": settings.sms_template_code,
         },
         "voice": {
-            "configured": False,
-            "reason": "未接入语音电话网关；需要运营商 SIP/语音 API 后再启用",
+            "configured": voice_configured(),
+            "provider": voice_provider() or None,
+            "min_level": settings.alarm_notify_min_level,
+            "receivers": len(voice_recipients(site)),
+            "reason": "未配置通用语音网关；配置 VOICE_WEBHOOK_URL/VOICE_API_KEY/VOICE_CALLER_ID 后启用",
         },
         "note": "未配置的通道不会伪造发送成功；短信通道支持通用 HTTP 网关与阿里云短信。",
     }

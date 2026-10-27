@@ -74,6 +74,14 @@ class Settings:
     max_upload_mb: int = _int("MAX_UPLOAD_MB", 10)
     alarm_webhook_url: str = os.getenv("ALARM_WEBHOOK_URL", "")
     alarm_webhook_type: str = os.getenv("ALARM_WEBHOOK_TYPE", "wecom")
+    # 通用语音网关：未配置时只记录“未配置”，不伪造拨打成功
+    voice_provider: str = os.getenv("VOICE_PROVIDER", "")
+    voice_webhook_url: str = os.getenv("VOICE_WEBHOOK_URL", "")
+    voice_api_key: str = os.getenv("VOICE_API_KEY", "")
+    voice_caller_id: str = os.getenv("VOICE_CALLER_ID", "")
+    voice_receivers: str = os.getenv("VOICE_RECEIVERS", "")
+    voice_template_id: str = os.getenv("VOICE_TEMPLATE_ID", "")
+    voice_timeout_seconds: int = _int("VOICE_TIMEOUT_SECONDS", 6)
     alarm_notify_min_level: int = _int("ALARM_NOTIFY_MIN_LEVEL", 2)
     alarm_notify_timeout_seconds: int = _int("ALARM_NOTIFY_TIMEOUT_SECONDS", 5)
     # 未确认预警升级叫应：0 表示关闭；规则上可单独覆盖

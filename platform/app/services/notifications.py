@@ -270,6 +270,146 @@ def send_sms(
     return log
 
 
+def voice_provider() -> str:
+    if settings.voice_provider:
+        return settings.voice_provider.strip().lower()
+    return "generic" if settings.voice_webhook_url else ""
+
+
+def voice_configured(webhook_url: str | None = None) -> bool:
+    """当前只实现通用 HTTP 语音网关；未配置地址时不声称可拨打。"""
+    url = settings.voice_webhook_url if webhook_url is None else webhook_url
+    return bool(url) and voice_provider() in {"", "generic"}
+
+
+def voice_recipients(site: Site | None) -> list[str]:
+    if settings.voice_receivers.strip():
+        return [phone.strip() for phone in settings.voice_receivers.split(",") if phone.strip()]
+    if site is None:
+        return []
+    phones = []
+    for person in (site.responsibility or {}).values():
+        phone = str((person or {}).get("phone", "")).strip()
+        if phone and phone not in phones:
+            phones.append(phone)
+    return phones
+
+
+def _generic_voice_send(
+    phones: list[str],
+    text: str,
+    *,
+    webhook_url: str,
+    api_key: str,
+    caller_id: str,
+    template_id: str,
+    timeout: float,
+) -> tuple[int | None, str, str]:
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    try:
+        response = httpx.post(
+            webhook_url,
+            headers=headers,
+            json={
+                "phones": phones,
+                "text": text,
+                "caller_id": caller_id,
+                "template_id": template_id,
+            },
+            timeout=max(1, timeout),
+        )
+        if 200 <= response.status_code < 300:
+            return response.status_code, "", ",".join(phones)
+        return response.status_code, response.text[:255], ",".join(phones)
+    except Exception as exc:
+        return None, str(exc)[:255], ",".join(phones)
+
+
+def send_voice(
+    db: Session,
+    *,
+    site: Site | None,
+    text: str,
+    phones: list[str] | None = None,
+    webhook_url: str | None = None,
+    api_key: str | None = None,
+    caller_id: str | None = None,
+    template_id: str | None = None,
+    timeout: float | None = None,
+    alarm_id: int | None = None,
+    station_id: int | None = None,
+    site_id: int | None = None,
+    level: int = 0,
+) -> NotificationLog:
+    """通过通用 HTTP 语音网关拨打并留痕；未配置/失败不伪造成功。"""
+    url = settings.voice_webhook_url if webhook_url is None else webhook_url
+    provider = voice_provider() or ("generic" if voice_configured(url) else "voice")
+    recipients = phones if phones is not None else voice_recipients(site)
+    timeout_seconds = timeout if timeout is not None else settings.voice_timeout_seconds
+    status = "skipped"
+    response_code = None
+    error = ""
+    target = ",".join(recipients)[:255]
+    if not voice_configured(url):
+        error = "未配置语音网关"
+    elif not recipients:
+        error = "未配置语音接收人"
+    else:
+        response_code, error, target = _generic_voice_send(
+            recipients,
+            text,
+            webhook_url=url,
+            api_key=settings.voice_api_key if api_key is None else api_key,
+            caller_id=settings.voice_caller_id if caller_id is None else caller_id,
+            template_id=settings.voice_template_id if template_id is None else template_id,
+            timeout=timeout_seconds,
+        )
+        status = "sent" if not error else "failed"
+    log = NotificationLog(
+        alarm_id=alarm_id,
+        site_id=site.id if site else (site_id or 0),
+        station_id=station_id,
+        level=level,
+        channel=f"voice:{provider}" if voice_configured(url) else "voice",
+        target=target,
+        status=status,
+        response_code=response_code,
+        error=error,
+    )
+    db.add(log)
+    db.flush()
+    observability.inc(
+        "ros_notifications_total",
+        {"channel": log.channel, "status": status},
+    )
+    return log
+
+
+def notify_alarm_voice(
+    db: Session,
+    alarm: Alarm,
+    station: Station,
+    site: Site | None,
+    *,
+    prefix: str = "",
+) -> NotificationLog | None:
+    if not voice_configured():
+        return None
+    if alarm.level > settings.alarm_notify_min_level:
+        return None
+    return send_voice(
+        db,
+        site=site,
+        text=_text(alarm, station, site, prefix),
+        alarm_id=alarm.id,
+        station_id=station.id,
+        site_id=station.site_id,
+        level=alarm.level,
+    )
+
+
 def notify_alarm_sms(
     db: Session,
     alarm: Alarm,
@@ -305,7 +445,7 @@ def notify_channels(
 ) -> list[NotificationLog]:
     """按已配置通道发送；任一通道失败不影响其他通道和数据入库。"""
     logs: list[NotificationLog] = []
-    for sender in (notify_alarm, notify_alarm_sms):
+    for sender in (notify_alarm, notify_alarm_sms, notify_alarm_voice):
         try:
             log = sender(db, alarm, station, site, prefix=prefix)
         except Exception:
