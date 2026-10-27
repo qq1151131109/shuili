@@ -79,6 +79,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | [`platform/README.md`](platform/README.md) | 主产品功能、配置、部署与运维 |
 | [`docs/tech/IMPLEMENTATION-STATUS.md`](docs/tech/IMPLEMENTATION-STATUS.md) | 35 项能力逐项状态与已验证证据 |
 | [`docs/tech/PERFORMANCE.md`](docs/tech/PERFORMANCE.md) | 单机接入性能基线与限制 |
+| [`docs/tech/2026-10-28-PostgreSQL与大规模数据性能报告.md`](docs/tech/2026-10-28-PostgreSQL与大规模数据性能报告.md) | PostgreSQL 4×50、1 年×100 站报表、10 万要素容量 |
 | [`docs/tech/2026-10-28-剩余工作清单.md`](docs/tech/2026-10-28-剩余工作清单.md) | 已完成/未完成/外部依赖的收口清单 |
 | [`docs/tech/2026-10-28-外部接入与证据资料清单.md`](docs/tech/2026-10-28-外部接入与证据资料清单.md) | 语音、GB28181、误报统计、浸泡与压测所需资料和交付方式 |
 | [`platform/docs/tech/DEPLOYMENT.md`](platform/docs/tech/DEPLOYMENT.md) | 生产部署与安全加固 |

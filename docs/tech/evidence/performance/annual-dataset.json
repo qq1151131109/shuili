@@ -1,0 +1,17 @@
+{
+  "site_id": 1,
+  "site_code": "QS001",
+  "site_name": "青山水库",
+  "stations": 100,
+  "days": 365,
+  "interval_minutes": 60,
+  "rows_inserted": 876100,
+  "rows_total": 876100,
+  "expected_rows": 876100,
+  "min_rows_per_station": 8761,
+  "max_rows_per_station": 8761,
+  "start": "2025-10-28T01:31:00",
+  "end": "2026-10-28T01:31:00",
+  "insert_seconds": 112.876,
+  "rows_per_second": 7761.6
+}

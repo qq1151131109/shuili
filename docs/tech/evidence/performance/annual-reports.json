@@ -1,0 +1,283 @@
+{
+  "site_code": "QS001",
+  "months": 12,
+  "reports": 49,
+  "total_seconds": 79.778,
+  "total_bytes": 2832656,
+  "slowest": [
+    {
+      "label": "safety.xlsx full-window",
+      "seconds": 5.697,
+      "bytes": 6508
+    },
+    {
+      "label": "integrity.docx 2026-09",
+      "seconds": 4.63,
+      "bytes": 114816
+    },
+    {
+      "label": "integrity.docx 2026-08",
+      "seconds": 4.369,
+      "bytes": 115464
+    },
+    {
+      "label": "integrity.docx 2026-10",
+      "seconds": 4.144,
+      "bytes": 99715
+    },
+    {
+      "label": "integrity.docx 2025-11",
+      "seconds": 3.991,
+      "bytes": 114288
+    }
+  ],
+  "results": [
+    {
+      "label": "integrity.html 2025-11",
+      "seconds": 2.259,
+      "bytes": 110276
+    },
+    {
+      "label": "integrity.docx 2025-11",
+      "seconds": 3.991,
+      "bytes": 114288
+    },
+    {
+      "label": "water.xlsx 2025-11",
+      "seconds": 0.018,
+      "bytes": 6400
+    },
+    {
+      "label": "rain.xlsx 2025-11",
+      "seconds": 0.014,
+      "bytes": 5917
+    },
+    {
+      "label": "integrity.html 2025-12",
+      "seconds": 2.169,
+      "bytes": 111656
+    },
+    {
+      "label": "integrity.docx 2025-12",
+      "seconds": 3.827,
+      "bytes": 115984
+    },
+    {
+      "label": "water.xlsx 2025-12",
+      "seconds": 0.028,
+      "bytes": 6442
+    },
+    {
+      "label": "rain.xlsx 2025-12",
+      "seconds": 0.009,
+      "bytes": 5927
+    },
+    {
+      "label": "integrity.html 2026-01",
+      "seconds": 2.128,
+      "bytes": 110398
+    },
+    {
+      "label": "integrity.docx 2026-01",
+      "seconds": 3.96,
+      "bytes": 115254
+    },
+    {
+      "label": "water.xlsx 2026-01",
+      "seconds": 0.013,
+      "bytes": 6436
+    },
+    {
+      "label": "rain.xlsx 2026-01",
+      "seconds": 0.013,
+      "bytes": 5941
+    },
+    {
+      "label": "integrity.html 2026-02",
+      "seconds": 1.854,
+      "bytes": 110928
+    },
+    {
+      "label": "integrity.docx 2026-02",
+      "seconds": 3.506,
+      "bytes": 113227
+    },
+    {
+      "label": "water.xlsx 2026-02",
+      "seconds": 0.01,
+      "bytes": 6346
+    },
+    {
+      "label": "rain.xlsx 2026-02",
+      "seconds": 0.009,
+      "bytes": 5886
+    },
+    {
+      "label": "integrity.html 2026-03",
+      "seconds": 1.957,
+      "bytes": 109365
+    },
+    {
+      "label": "integrity.docx 2026-03",
+      "seconds": 3.956,
+      "bytes": 114458
+    },
+    {
+      "label": "water.xlsx 2026-03",
+      "seconds": 0.03,
+      "bytes": 6434
+    },
+    {
+      "label": "rain.xlsx 2026-03",
+      "seconds": 0.008,
+      "bytes": 5946
+    },
+    {
+      "label": "integrity.html 2026-04",
+      "seconds": 2.049,
+      "bytes": 111284
+    },
+    {
+      "label": "integrity.docx 2026-04",
+      "seconds": 3.825,
+      "bytes": 115128
+    },
+    {
+      "label": "water.xlsx 2026-04",
+      "seconds": 0.013,
+      "bytes": 6408
+    },
+    {
+      "label": "rain.xlsx 2026-04",
+      "seconds": 0.011,
+      "bytes": 5926
+    },
+    {
+      "label": "integrity.html 2026-05",
+      "seconds": 2.146,
+      "bytes": 111425
+    },
+    {
+      "label": "integrity.docx 2026-05",
+      "seconds": 3.919,
+      "bytes": 115948
+    },
+    {
+      "label": "water.xlsx 2026-05",
+      "seconds": 0.012,
+      "bytes": 6438
+    },
+    {
+      "label": "rain.xlsx 2026-05",
+      "seconds": 0.012,
+      "bytes": 5936
+    },
+    {
+      "label": "integrity.html 2026-06",
+      "seconds": 2.119,
+      "bytes": 111157
+    },
+    {
+      "label": "integrity.docx 2026-06",
+      "seconds": 3.685,
+      "bytes": 115095
+    },
+    {
+      "label": "water.xlsx 2026-06",
+      "seconds": 0.013,
+      "bytes": 6414
+    },
+    {
+      "label": "rain.xlsx 2026-06",
+      "seconds": 0.009,
+      "bytes": 5911
+    },
+    {
+      "label": "integrity.html 2026-07",
+      "seconds": 2.11,
+      "bytes": 109921
+    },
+    {
+      "label": "integrity.docx 2026-07",
+      "seconds": 3.721,
+      "bytes": 115075
+    },
+    {
+      "label": "water.xlsx 2026-07",
+      "seconds": 0.013,
+      "bytes": 6435
+    },
+    {
+      "label": "rain.xlsx 2026-07",
+      "seconds": 0.01,
+      "bytes": 5935
+    },
+    {
+      "label": "integrity.html 2026-08",
+      "seconds": 2.364,
+      "bytes": 110898
+    },
+    {
+      "label": "integrity.docx 2026-08",
+      "seconds": 4.369,
+      "bytes": 115464
+    },
+    {
+      "label": "water.xlsx 2026-08",
+      "seconds": 0.012,
+      "bytes": 6436
+    },
+    {
+      "label": "rain.xlsx 2026-08",
+      "seconds": 0.008,
+      "bytes": 5946
+    },
+    {
+      "label": "integrity.html 2026-09",
+      "seconds": 2.61,
+      "bytes": 111001
+    },
+    {
+      "label": "integrity.docx 2026-09",
+      "seconds": 4.63,
+      "bytes": 114816
+    },
+    {
+      "label": "water.xlsx 2026-09",
+      "seconds": 0.014,
+      "bytes": 6399
+    },
+    {
+      "label": "rain.xlsx 2026-09",
+      "seconds": 0.011,
+      "bytes": 5923
+    },
+    {
+      "label": "integrity.html 2026-10",
+      "seconds": 2.471,
+      "bytes": 95387
+    },
+    {
+      "label": "integrity.docx 2026-10",
+      "seconds": 4.144,
+      "bytes": 99715
+    },
+    {
+      "label": "water.xlsx 2026-10",
+      "seconds": 0.012,
+      "bytes": 6333
+    },
+    {
+      "label": "rain.xlsx 2026-10",
+      "seconds": 0.01,
+      "bytes": 5885
+    },
+    {
+      "label": "safety.xlsx full-window",
+      "seconds": 5.697,
+      "bytes": 6508
+    }
+  ],
+  "out_dir": "/tmp/ros-annual-reports",
+  "generated_at": "2026-10-28T01:35:13"
+}

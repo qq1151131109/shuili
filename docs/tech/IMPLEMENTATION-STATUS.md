@@ -30,9 +30,10 @@
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
 | 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 304.5KB、总览累计 381.9KB gzip | 浏览器 Resource Timing + gzip 实测 |
+| PostgreSQL 与大数据 | 4 worker × 50 并发、100k 点/60 秒持续写入；1 年 × 100 站 876,100 点与 49 份报表；10 万要素 Leaflet 容量 | [性能报告](2026-10-28-PostgreSQL与大规模数据性能报告.md)、`evidence/performance/*.json` |
 | 工程化 | 102 项后端测试、84% 覆盖率、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
 
-仍未完成的是外部依赖：真实 RTU/GB28181/省级字段映射、30 天误报统计、72h 浸泡、PostgreSQL 并发压测、10 万要素、1 年报表、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。
+仍未完成的是外部依赖：真实 RTU/GB28181 现场/省级字段映射、30 天误报统计、72h 浸泡、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。PostgreSQL 4×50、10 万要素容量与 1 年报表整编已完成短时基准，不等同生产 SLA。
 
 ---
 

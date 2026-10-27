@@ -1,0 +1,12 @@
+{
+  "database": "PostgreSQL 16.13 (postgres:16-alpine, Docker/Colima)",
+  "database_name": "rosperf",
+  "uvicorn_workers": 4,
+  "client_concurrency": 50,
+  "max_connections": 100,
+  "shared_buffers": "128MB",
+  "measurements_rows": 2037284,
+  "database_size": "686 MB",
+  "machine": "Apple M4, 24 GB, macOS 25.1.0 arm64",
+  "note": "开发机短时基准；数据库大小包含压测与年度数据生成过程中的删除/重插膨胀，未执行 VACUUM FULL。"
+}

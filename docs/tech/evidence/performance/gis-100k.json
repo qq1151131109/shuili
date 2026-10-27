@@ -1,0 +1,20 @@
+{
+  "features": 100000,
+  "raw_bytes": 12044199,
+  "raw_mb": 11.49,
+  "gzip_bytes": 559528,
+  "gzip_mb": 0.53,
+  "write_seconds": 0.103,
+  "gzip_seconds": 0.037,
+  "browser": {
+    "features": 100000,
+    "parse_ms": 59,
+    "render_ms": 180,
+    "total_ms": 239,
+    "layers": 100000,
+    "heap_bytes": 122483983
+  },
+  "renderer": "Leaflet Canvas, circleMarker radius=2",
+  "note": "合成点要素，用于地图库容量测试；不是当前一张图页面真实数据，也未做聚合优化。",
+  "generated_at": "2026-10-28T01:31:30"
+}

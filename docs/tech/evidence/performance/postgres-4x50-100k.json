@@ -1,0 +1,29 @@
+{
+  "base_url": "http://127.0.0.1:8798",
+  "mode": "batch",
+  "rounds": 1,
+  "points_per_round": 100000,
+  "concurrency": 50,
+  "requests": 200,
+  "wall_seconds": 5.122,
+  "points_total": 100000,
+  "accepted": 100000,
+  "duplicates": 0,
+  "errors": 0,
+  "error_samples": [],
+  "throughput_points_per_second": 19523.9,
+  "throughput_requests_per_second": 39.0,
+  "client_latency_ms": {
+    "p50": 1166.0,
+    "p95": 1746.2,
+    "p99": 1891.2,
+    "max": 1945.2
+  },
+  "server_latency_ms": {
+    "p50": 1017.5,
+    "p95": 1725.2,
+    "p99": 1820.6,
+    "max": 1911.4
+  },
+  "started_at": "2026-10-28T01:26:13"
+}
