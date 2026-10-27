@@ -20,7 +20,7 @@ cp .env.example .env
 
 - 首次启动 `SEED_DEMO=1` 会写入青山水库演示数据；生产设 `SEED_DEMO=0`。
 - `SEED_DEMO=0` 的空库会创建管理员账号（`BOOTSTRAP_ADMIN_USERNAME` + `ADMIN_PASSWORD`）；若设置 `BOOTSTRAP_SITE_CODE`/`BOOTSTRAP_SITE_NAME`，同时创建一个空水库，否则登录后在「首次使用：登记水库」页面创建。
-- 浏览器访问 `http://<host>:8796`。
+- 浏览器访问 `http://<host>:8796`；React 控制台迁移期访问 `http://<host>:8796/console/`，旧原生后台仍保留在根路径。
 - 健康检查：`GET /api/health`（返回 `status`/`database`/`version`）。
 - 运行指标：`GET /metrics`（Prometheus 文本）；设置 `METRICS_TOKEN` 后需 `Authorization: Bearer <token>` 或 `?token=`。每个响应带 `X-Request-ID`、`X-Process-Time-Ms`；`ACCESS_LOG_JSON=1` 输出 JSON 访问日志。
 - SQLite 只适合单实例；多 worker 会锁库，保持 `--workers 1`。
@@ -63,6 +63,21 @@ docker compose -f deploy/docker-compose.yml up -d --build
 - compose 默认 PostgreSQL 16 + 应用，上传目录与备份目录使用 volume。
 - 生产必须通过环境变量覆盖 compose 中的占位密码与 `JWT_SECRET`。
 - 反向代理样例：`deploy/nginx.conf`（TLS、上传大小、安全响应头）。
+
+## 3.1 React 控制台（迁移期）
+
+后台新界面源码位于 `frontend/`，使用 React + TypeScript + Vite + Ant Design ProComponents + ECharts + React Leaflet。构建前端并发布到 FastAPI 静态目录：
+
+```bash
+cd platform
+scripts/build_console.sh
+```
+
+构建流程会先执行 TypeScript 类型检查，再将干净产物写入 `app/static/console/`。FastAPI 以同源方式提供 `/console/`，前端使用 HashRouter，因此刷新 `#/overview`、`#/alarms` 等页面不依赖服务端 history fallback。前端依赖和临时构建目录不会进入 Docker/离线交付包；`app/static/console/` 会随平台静态资源交付。
+
+React 控制台目前覆盖登录、会话恢复、水库切换、总览、预警、雨水情、安全监测和知识库；未迁移模块继续从根路径旧后台使用。迁移完成前不要删除旧 SPA、Service Worker、巡检离线队列或三维孪生授权逻辑。
+
+React 构建不引入 CDN、远程字体或外部运行时资源，API 使用同源 `/api`，附件继续使用登录后的 `/uploads` Cookie 鉴权。上线前需在真实浏览器检查 CSP、资源 404、桌面/移动布局和站点切换数据隔离。
 
 ## 4. 备份与恢复
 

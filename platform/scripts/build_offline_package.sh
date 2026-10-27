@@ -16,6 +16,9 @@ tar -cf - \
   --exclude='./platform.db-*' \
   --exclude='./uploads' \
   --exclude='./backups' \
+  --exclude='./frontend/node_modules' \
+  --exclude='./frontend/.cache' \
+  --exclude='./frontend/dist' \
   --exclude='./dist' \
   --exclude='./.env' \
   --exclude='__pycache__' \

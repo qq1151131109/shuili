@@ -1,0 +1,138 @@
+export type Role = 'admin' | 'manager' | 'inspector' | 'viewer';
+
+export interface User {
+  id: number;
+  username: string;
+  full_name: string;
+  role: Role;
+  site_ids: number[] | null;
+}
+
+export interface Site {
+  id: number;
+  code: string;
+  name: string;
+  region?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  flood_limit_level?: number | null;
+  crest_elevation?: number | null;
+}
+
+export interface Station {
+  id: number;
+  site_id: number;
+  code: string;
+  name: string;
+  metric: string;
+  metric_label?: string | null;
+  unit: string;
+  decimals?: number;
+  lat?: number | null;
+  lon?: number | null;
+  online?: boolean;
+  last_seen_at?: string | null;
+}
+
+export interface MeasurementValue {
+  value: number;
+  unit: string;
+  station_name: string;
+  ts: string;
+}
+
+export interface Overview {
+  site: Site;
+  station_count: number;
+  online_station_count: number;
+  online_rate: number;
+  measurements_today: number;
+  open_alarms: number;
+  alarms_by_level: Record<string, number>;
+  inspection_open_tasks: number;
+  inspection_overdue_tasks: number;
+  hazards_open: number;
+  latest_water_level: MeasurementValue | null;
+  latest_rainfall: MeasurementValue | null;
+}
+
+export type AlarmStatus = 'open' | 'acked' | 'closed';
+export type AlarmLevel = 1 | 2 | 3 | 4;
+
+export interface Alarm {
+  id: number;
+  site_id: number;
+  level: AlarmLevel;
+  status: AlarmStatus;
+  message: string;
+  value: number;
+  triggered_at: string;
+  trigger_kind?: string;
+  projected_value?: number | null;
+  projected_at?: string | null;
+  escalation_count?: number;
+}
+
+export interface AlarmRule {
+  id: number;
+  name: string;
+  rule_type: string;
+  metric: string;
+  operator: string;
+  threshold_a: number;
+  threshold_b?: number | null;
+  level: AlarmLevel;
+  cooldown_minutes: number;
+  escalate_minutes?: number;
+  enabled: boolean;
+  window_minutes?: number;
+  trend_points?: number;
+  lead_minutes?: number;
+  rate_operator?: string;
+  rate_threshold?: number | null;
+}
+
+export interface NotificationChannel {
+  configured: boolean;
+  type?: string;
+  provider?: string;
+  min_level?: number;
+  receivers?: number;
+}
+
+export interface NotificationChannels {
+  webhook: NotificationChannel;
+  sms: NotificationChannel;
+}
+
+export interface NotificationLog {
+  id: number;
+  created_at: string;
+  level: AlarmLevel;
+  channel: string;
+  status: string;
+  error?: string | null;
+}
+
+export interface MetricPoint {
+  ts: string;
+  value: number;
+}
+
+export interface TimeSeries {
+  station_id: number;
+  station_name: string;
+  metric: string;
+  unit: string;
+  points: MetricPoint[];
+}
+
+export interface KnowledgeDocument {
+  id: number;
+  site_id: number | null;
+  category: string;
+  title: string;
+  content: string;
+  tags: string[];
+  source?: string | null;
+}

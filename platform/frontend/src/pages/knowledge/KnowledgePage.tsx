@@ -1,0 +1,26 @@
+import { SearchOutlined } from '@ant-design/icons';
+import { Button, Card, Col, Empty, Form, Input, List, Row, Select, Space, Tag, Typography, message } from 'antd';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api, jsonBody } from '../../api/client';
+import { PageHeader } from '../../components/PageChrome';
+import { useAuth } from '../../auth/AuthProvider';
+import { useSite } from '../../sites/SiteProvider';
+import type { KnowledgeDocument } from '../../types/api';
+
+const categories = [{ value: 'regulation', label: '规范/制度' }, { value: 'system', label: '制度' }, { value: 'plan', label: '预案' }, { value: 'drill', label: '演练' }, { value: 'manual', label: '手册' }, { value: 'other', label: '其他' }];
+
+export function KnowledgePage() {
+  const { siteId } = useSite();
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const [query, setQuery] = useState('');
+  const docs = useQuery({ queryKey: ['knowledge-docs', siteId], queryFn: () => api<KnowledgeDocument[]>(`/api/knowledge/docs?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const search = useQuery({ queryKey: ['knowledge-search', siteId, query], queryFn: () => api<{ results: KnowledgeDocument[] }>(`/api/knowledge/search?site_id=${siteId}&limit=8&q=${encodeURIComponent(query)}`), enabled: Boolean(siteId && query) });
+  async function create(values: Record<string, unknown>) { await api('/api/knowledge/docs', { method: 'POST', body: jsonBody({ ...values, site_id: user?.role === 'admin' && values.global ? null : siteId, tags: String(values.tags || '').split(',').map((item) => item.trim()).filter(Boolean) }) }); message.success('文档已登记'); await client.invalidateQueries({ queryKey: ['knowledge-docs', siteId] }); }
+  return <div className="page-wrap"><PageHeader title="知识库" description="制度、预案、规范与检索增强问答" />
+    <Card title="知识检索"><Form layout="inline" onFinish={() => void client.invalidateQueries({ queryKey: ['knowledge-search', siteId, query] })}><Form.Item style={{ flex: 1, minWidth: 280 }}><Input value={query} onChange={(event) => setQuery(event.target.value)} prefix={<SearchOutlined />} placeholder="例如：汛限水位怎么控制？" /></Form.Item><Button type="primary" htmlType="submit">检索</Button><Button onClick={() => setQuery('')}>清空</Button></Form></Card>
+    {query && <Card className="section-row" title={`检索结果 “${query}”`}><List loading={search.isLoading} dataSource={search.data?.results || []} locale={{ emptyText: <Empty description="未检索到相关文档" /> }} renderItem={(item) => <List.Item><List.Item.Meta title={item.title} description={<Typography.Paragraph ellipsis={{ rows: 3 }}>{item.content}</Typography.Paragraph>} /></List.Item>} /></Card>}
+    <Row gutter={[16, 16]} className="section-row"><Col xs={24} xl={14}><Card title={`文档库 ${docs.data?.length || 0} 篇`}><List loading={docs.isLoading} dataSource={docs.data || []} locale={{ emptyText: <Empty description="知识库为空" /> }} renderItem={(item) => <List.Item extra={<Tag color={item.site_id === null ? 'blue' : 'default'}>{item.site_id === null ? '全局' : '本站'}</Tag>}><List.Item.Meta title={item.title} description={<><Tag>{categories.find((cat) => cat.value === item.category)?.label || item.category}</Tag> {item.source || '来源未登记'}<Typography.Paragraph ellipsis={{ rows: 2 }}>{item.content}</Typography.Paragraph></>} /></List.Item>} /></Card></Col><Col xs={24} xl={10}><Card title="登记文档"><Form layout="vertical" onFinish={create}><Row gutter={12}><Col span={8}><Form.Item name="category" label="类别" initialValue="regulation"><Select options={categories} /></Form.Item></Col><Col span={16}><Form.Item name="title" label="标题" rules={[{ required: true }]}><Input placeholder="青山水库调度规程" /></Form.Item></Col></Row><Form.Item name="content" label="正文" rules={[{ required: true }]}><Input.TextArea rows={8} placeholder="粘贴制度、预案或规范正文" /></Form.Item><Row gutter={12}><Col span={12}><Form.Item name="tags" label="标签"><Input placeholder="调度,汛限水位" /></Form.Item></Col><Col span={12}><Form.Item name="source" label="来源"><Input placeholder="文件号/发布单位" /></Form.Item></Col></Row>{user?.role === 'admin' && <Form.Item name="global" valuePropName="checked"><label><input type="checkbox" /> 全局文档（所有水库可用）</label></Form.Item>}<Button type="primary" htmlType="submit" block>登记</Button></Form></Card></Col></Row>
+  </div>;
+}

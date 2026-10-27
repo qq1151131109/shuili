@@ -15,8 +15,15 @@ cp .env.example .env
 ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8796
 ```
 
-打开 <http://127.0.0.1:8796>。
+打开 <http://127.0.0.1:8796> 使用旧版原生后台；迁移中的 React 控制台访问 <http://127.0.0.1:8796/console/>。
 
+React 控制台源码位于 `frontend/`，当前首批覆盖登录、应用壳、总览、预警、雨水情、安全监测和知识库。构建与发布：
+
+```bash
+scripts/build_console.sh
+```
+
+构建产物写入 `app/static/console/`，会随 FastAPI 和离线包交付；旧入口在迁移完成前保留。
 | 账号 | 密码 | 角色 |
 |---|---|---|
 | admin | admin123 | 管理员：全部权限 |
