@@ -23,6 +23,7 @@ from .models import (
     ForecastParameter,
     DispatchPlan,
     DutyShift,
+    EcologicalFlowSetting,
     EmergencyEvent,
     GateOperation,
     GaugeCalibration,
@@ -39,6 +40,7 @@ from .models import (
     Measurement,
     PlatformCheckPlan,
     PlatformCheckRun,
+    ReleaseRecord,
     RiskSource,
     SafetyAppraisal,
     ServiceContract,
@@ -46,6 +48,7 @@ from .models import (
     SparePart,
     Station,
     StationInstrument,
+    SupplyPlan,
     User,
     VideoChannel,
 )
@@ -116,6 +119,7 @@ def seed_if_empty(db: Session) -> bool:
             _seed_dispatch(db, site)
             _seed_duty(db, site)
             _seed_emergency(db, site)
+            _seed_supply(db, site)
             seed_demo_capacity_curve(db, site)
             seed_demo_forecast(db, site)
             db.commit()
@@ -1072,6 +1076,7 @@ def _seed_operations(
     _seed_dispatch(db, site)
     _seed_duty(db, site)
     _seed_emergency(db, site)
+    _seed_supply(db, site)
 
 
 def _seed_video_gauge(db: Session, site: Site) -> None:
@@ -1555,5 +1560,79 @@ def _seed_emergency(db: Session, site: Site) -> None:
                 started_by="王强",
             ),
         ]
+    )
+    db.flush()
+
+
+def _seed_supply(db: Session, site: Site) -> None:
+    """演示兴利调度：年度供水计划、放水记录与生态流量核定值。"""
+    if site.code != "QS001":
+        return
+    if db.scalars(select(SupplyPlan.id).where(SupplyPlan.site_id == site.id)).first() is not None:
+        return
+    now = platform_now()
+    year = now.year
+    db.add_all(
+        [
+            SupplyPlan(
+                site_id=site.id, plan_year=year, category="domestic",
+                planned_volume_wan_m3=320.0, note="演示计划：生活供水年度计划，按水厂需求分解。",
+            ),
+            SupplyPlan(
+                site_id=site.id, plan_year=year, category="irrigation",
+                planned_volume_wan_m3=480.0, note="演示计划：南、北干渠灌区年度灌溉计划。",
+            ),
+            SupplyPlan(
+                site_id=site.id, plan_year=year, category="industry",
+                planned_volume_wan_m3=120.0, note="演示计划：工业供水年度计划。",
+            ),
+            SupplyPlan(
+                site_id=site.id, plan_year=year, category="ecological",
+                planned_volume_wan_m3=180.0, note="演示计划：下游河道生态流量年度计划。",
+            ),
+        ]
+    )
+    db.flush()
+    db.add_all(
+        [
+            ReleaseRecord(
+                site_id=site.id, released_at=now - timedelta(days=150), purpose="irrigation",
+                target="南干渠灌区", volume_wan_m3=120.0, duration_hours=72, gate_opening_pct=42,
+                measured=True, note="演示记录：春灌第一轮放水，按渠道量水堰计量。", recorded_by="王强",
+            ),
+            ReleaseRecord(
+                site_id=site.id, released_at=now - timedelta(days=120), purpose="domestic",
+                target="青山水厂", volume_wan_m3=60.0, duration_hours=48, gate_opening_pct=35,
+                measured=True, note="演示记录：生活供水，按水厂取水计量。", recorded_by="王强",
+            ),
+            ReleaseRecord(
+                site_id=site.id, released_at=now - timedelta(days=90), purpose="irrigation",
+                target="北干渠灌区", volume_wan_m3=180.0, duration_hours=96, gate_opening_pct=48,
+                measured=False, note="演示记录：按开度和时长估算，未计量。", recorded_by="赵敏",
+            ),
+            ReleaseRecord(
+                site_id=site.id, released_at=now - timedelta(days=60), purpose="ecological",
+                target="下游河道", volume_wan_m3=45.0, duration_hours=168, gate_opening_pct=20,
+                measured=True, note="演示记录：生态流量下泄，按出库流量站统计。", recorded_by="王强",
+            ),
+            ReleaseRecord(
+                site_id=site.id, released_at=now - timedelta(days=30), purpose="domestic",
+                target="青山水厂", volume_wan_m3=80.0, duration_hours=60, gate_opening_pct=38,
+                measured=True, note="演示记录：生活供水，按水厂取水计量。", recorded_by="王强",
+            ),
+            ReleaseRecord(
+                site_id=site.id, released_at=now - timedelta(days=10), purpose="ecological",
+                target="下游河道", volume_wan_m3=50.0, duration_hours=168, gate_opening_pct=22,
+                measured=True, note="演示记录：生态流量下泄，按出库流量站统计。", recorded_by="王强",
+            ),
+        ]
+    )
+    db.add(
+        EcologicalFlowSetting(
+            site_id=site.id,
+            min_flow_m3s=0.35,
+            note="演示核定值：按批复的最小下泄流量 0.35 m³/s 登记；实际达标率按出库流量测站统计。",
+            updated_at=now,
+        )
     )
     db.flush()

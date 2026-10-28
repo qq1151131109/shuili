@@ -56,6 +56,8 @@ const DamBreakPage = lazy(() => import('./pages/forecast/ForecastExtensions').th
 const DispatchPage = lazy(() => import('./pages/dispatch/DispatchPage').then((m) => ({ default: m.DispatchPage })));
 const DutyPage = lazy(() => import('./pages/duty/DutyPage').then((m) => ({ default: m.DutyPage })));
 const EmergencyPage = lazy(() => import('./pages/emergency/EmergencyPage').then((m) => ({ default: m.EmergencyPage })));
+const SupplyPage = lazy(() => import('./pages/supply/SupplyPage').then((m) => ({ default: m.SupplyPage })));
+const PortfolioPage = lazy(() => import('./pages/portfolio/PortfolioPage').then((m) => ({ default: m.PortfolioPage })));
 const IngestPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.IngestPage })));
 
 function ProtectedRoutes() {
@@ -104,6 +106,8 @@ function ProtectedRoutes() {
             <Route path="/forecast/inversion" element={<InversionPage />} />
             <Route path="/forecast/dambreak" element={<DamBreakPage />} />
             <Route path="/dispatch" element={<DispatchPage />} />
+            <Route path="/supply" element={<SupplyPage />} />
+            <Route path="/multi-site" element={<PortfolioPage />} />
             <Route path="/knowledge" element={<KnowledgePage />} />
             <Route path="/matrix" element={<MatrixPage />} />
             <Route path="/risk" element={<RiskPage />} />

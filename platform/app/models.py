@@ -1169,3 +1169,54 @@ class EmergencyEvent(Base):
     review: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class SupplyPlan(Base):
+    """年度兴利供水计划：按用途登记计划供水量，实际放水以放水记录为准。"""
+
+    __tablename__ = "supply_plans"
+    __table_args__ = (
+        UniqueConstraint("site_id", "plan_year", "category", name="uq_supply_plan_site_year_category"),
+        Index("ix_supply_plan_site_year", "site_id", "plan_year"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    plan_year: Mapped[int] = mapped_column(Integer, default=2026)
+    category: Mapped[str] = mapped_column(String(16), default="irrigation")  # domestic/irrigation/industry/ecological/other
+    planned_volume_wan_m3: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ReleaseRecord(Base):
+    """放水记录：人工登记的供水、灌溉、生态或防洪放水，不自动由遥测推算。"""
+
+    __tablename__ = "release_records"
+    __table_args__ = (Index("ix_release_site_time", "site_id", "released_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    released_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    purpose: Mapped[str] = mapped_column(String(16), default="irrigation", index=True)  # domestic/irrigation/industry/ecological/flood/other
+    target: Mapped[str] = mapped_column(String(128), default="")
+    volume_wan_m3: Mapped[float] = mapped_column(Float, default=0.0)
+    duration_hours: Mapped[float | None] = mapped_column(Float)
+    gate_opening_pct: Mapped[float | None] = mapped_column(Float)
+    measured: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    recorded_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class EcologicalFlowSetting(Base):
+    """生态流量核定值：按批复文件登记最小下泄流量，达标率按实测出库流量统计。"""
+
+    __tablename__ = "ecological_flow_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), unique=True, index=True)
+    min_flow_m3s: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

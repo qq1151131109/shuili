@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import Alarm, EmergencyEvent, Hazard, InspectionTask, Measurement, Site, Station, User
+from ..models import Alarm, DispatchOrder, EmergencyEvent, Hazard, InspectionTask, Measurement, Site, Station, User
 from ..schemas import (
     MeasurementOut,
     OverviewOut,
@@ -305,6 +305,17 @@ def multi_site_overview(
                 InspectionTask.status.in_(["pending", "in_progress", "overdue"]),
             )
         ) or 0
+        emergency_active = db.scalar(
+            select(func.count()).select_from(EmergencyEvent).where(
+                EmergencyEvent.site_id == site.id, EmergencyEvent.status == "active"
+            )
+        ) or 0
+        dispatch_open = db.scalar(
+            select(func.count()).select_from(DispatchOrder).where(
+                DispatchOrder.site_id == site.id,
+                DispatchOrder.status.in_(["issued", "acknowledged"]),
+            )
+        ) or 0
         rows.append(
             {
                 "site_id": site.id,
@@ -321,6 +332,8 @@ def multi_site_overview(
                 "highest_alarm_level": highest_level,
                 "open_hazards": open_hazards,
                 "inspection_open": open_tasks,
+                "emergency_active": emergency_active,
+                "dispatch_open": dispatch_open,
             }
         )
     return {"sites": rows, "generated_at": platform_now().isoformat()}

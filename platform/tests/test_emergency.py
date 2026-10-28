@@ -105,3 +105,30 @@ def test_briefing_includes_duty_dispatch_and_emergency(client, admin_headers, si
     text = response.text
     for marker in ("值班一页纸", "五、值班与叫应", "六、调度与应急", "应急响应中", "近 7 天叫应率"):
         assert marker in text, marker
+
+
+def test_multi_site_includes_emergency_and_dispatch(client, admin_headers, site_id):
+    response = client.get("/api/dashboard/multi-site", headers=admin_headers)
+    assert response.status_code == 200, response.text
+    row = next(item for item in response.json()["sites"] if item["site_id"] == site_id)
+    assert row["emergency_active"] >= 1
+    assert "dispatch_open" in row
+
+
+def test_briefing_docx_export(client, admin_headers, site_id):
+    import io
+
+    from docx import Document
+
+    response = client.get(
+        f"/api/reports/briefing.docx?site_id={site_id}&hours=24", headers=admin_headers
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    document = Document(io.BytesIO(response.content))
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    assert "值班一页纸" in text
+    assert "五、值班与叫应" in text
+    assert "六、调度与应急" in text

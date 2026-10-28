@@ -1,4 +1,4 @@
-import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -29,7 +29,7 @@ const groups: NavGroup[] = [
     { path: '/forecast/watch', name: '监测预报预警' }, { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/dambreak', name: '溃坝影响' },
   ]},
   { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, children: [
-    { path: '/dispatch', name: '调度工作台' },
+    { path: '/dispatch', name: '调度工作台' }, { path: '/supply', name: '兴利调度', icon: <RiseOutlined /> },
   ]},
   { name: '安全应急', key: 'safety', icon: <SafetyCertificateOutlined />, children: [
     { path: '/emergency', name: '应急响应' }, { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' },
@@ -47,7 +47,7 @@ const groups: NavGroup[] = [
     { path: '/devices/ingest', name: '数据接入' }, { path: '/monitoring/quality', name: '数据质量' }, { path: '/operations', name: '管护运维' },
   ]},
   { name: '综合展现', key: 'visual', icon: <AppstoreOutlined />, children: [
-    { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> },
+    { path: '/multi-site', name: '多库总览', icon: <ApartmentOutlined /> }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> },
   ]},
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },

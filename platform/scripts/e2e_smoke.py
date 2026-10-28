@@ -45,6 +45,8 @@ VIEWS = {
     "monitoring/weather": "接入清单",
     "emergency": "预案与演练资料",
     "duty/briefing": "值班一页纸",
+    "supply": "生态流量核定",
+    "multi-site": "多库总览",
 }
 
 

@@ -161,3 +161,20 @@ def hydrology_briefing(
     """水情简报/汛情专报：一页纸值班会商材料，可直接打印或归档。"""
     site = _get_site(db, user, site_id)
     return HTMLResponse(content=reports.briefing_html(db, site, hours=hours))
+
+
+@router.get("/briefing.docx")
+def hydrology_briefing_docx(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=72),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """值班一页纸 Word 归档，与 HTML 版使用同一份事实数据。"""
+    site = _get_site(db, user, site_id)
+    buffer = reports.briefing_docx(db, site, hours=hours)
+    return StreamingResponse(
+        buffer,
+        media_type=DOCX,
+        headers={"Content-Disposition": 'attachment; filename="duty-briefing.docx"'},
+    )

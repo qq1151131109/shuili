@@ -1,4 +1,4 @@
-import { DownloadOutlined, PrinterOutlined, ReloadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, FileWordOutlined, PrinterOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Segmented, Space, Spin, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -31,6 +31,7 @@ export function BriefingPage() {
             <Button icon={<ReloadOutlined />} onClick={() => void qc.invalidateQueries({ queryKey: ['briefing', siteId, hours] })}>刷新</Button>
             <Button icon={<PrinterOutlined />} disabled={!html.data} onClick={() => frameRef.current?.contentWindow?.print()}>打印 / 另存 PDF</Button>
             <Button icon={<DownloadOutlined />} disabled={!siteId} onClick={() => void download(`/api/reports/briefing.html?site_id=${siteId}&hours=${hours}`, `值班一页纸_${hours}h.html`)}>下载 HTML</Button>
+            <Button icon={<FileWordOutlined />} disabled={!siteId} onClick={() => void download(`/api/reports/briefing.docx?site_id=${siteId}&hours=${hours}`, `值班一页纸_${hours}h.docx`)}>下载 Word</Button>
           </Space>
         }
       />

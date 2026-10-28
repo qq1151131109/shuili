@@ -55,6 +55,7 @@ from .api import (
     reports,
     risk,
     stations,
+    supply,
     twin,
     video_gauge,
 )
@@ -286,6 +287,7 @@ def create_app() -> FastAPI:
         dispatch.router,
         duty.router,
         emergency.router,
+        supply.router,
         quality.router,
         stations.router,
         knowledge.router,

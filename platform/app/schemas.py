@@ -1538,3 +1538,60 @@ class EmergencyEventOut(ORMModel):
     review: str
     created_at: datetime
     updated_at: datetime
+
+
+# ---------- 兴利调度与生态流量 ----------
+class SupplyPlanCreate(BaseModel):
+    site_id: int
+    plan_year: int = Field(default=2026, ge=2000, le=2100)
+    category: str = Field(default="irrigation", pattern="^(domestic|irrigation|industry|ecological|other)$")
+    planned_volume_wan_m3: float = Field(default=0.0, ge=0)
+    note: str = Field(default="", max_length=500)
+
+
+class SupplyPlanUpdate(BaseModel):
+    planned_volume_wan_m3: float | None = Field(default=None, ge=0)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class SupplyPlanOut(ORMModel):
+    id: int
+    site_id: int
+    plan_year: int
+    category: str
+    planned_volume_wan_m3: float
+    note: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReleaseRecordCreate(BaseModel):
+    site_id: int
+    released_at: datetime | None = None
+    purpose: str = Field(default="irrigation", pattern="^(domestic|irrigation|industry|ecological|flood|other)$")
+    target: str = Field(default="", max_length=128)
+    volume_wan_m3: float = Field(default=0.0, ge=0)
+    duration_hours: float | None = Field(default=None, ge=0)
+    gate_opening_pct: float | None = Field(default=None, ge=0, le=100)
+    measured: bool = False
+    note: str = Field(default="", max_length=500)
+
+
+class ReleaseRecordOut(ORMModel):
+    id: int
+    site_id: int
+    released_at: datetime
+    purpose: str
+    target: str
+    volume_wan_m3: float
+    duration_hours: float | None
+    gate_opening_pct: float | None
+    measured: bool
+    note: str
+    recorded_by: str
+    created_at: datetime
+
+
+class EcologicalFlowSettingIn(BaseModel):
+    min_flow_m3s: float = Field(ge=0)
+    note: str = Field(default="", max_length=500)
