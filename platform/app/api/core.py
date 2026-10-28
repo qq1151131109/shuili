@@ -379,6 +379,7 @@ def overview(
 
     latest_water = _latest_measurement(db, site_id, ["water_level", "water_level_up"], visible)
     latest_rain = _latest_measurement(db, site_id, ["rainfall", "rainfall_1h"], visible)
+    rainfall_24h = _rainfall_24h(db, site_id, visible)
 
     return OverviewOut(
         site_count=site_count,
@@ -393,7 +394,22 @@ def overview(
         hazards_open=hazards_open,
         latest_water_level=latest_water,
         latest_rainfall=latest_rain,
+        rainfall_24h=rainfall_24h,
     )
+
+
+def _rainfall_24h(db: Session, site_id: int | None, visible: list[int] | None) -> float:
+    cutoff = platform_now() - timedelta(hours=24)
+    stmt = select(func.sum(Measurement.value)).where(
+        Measurement.metric == "rainfall",
+        Measurement.quality == "ok",
+        Measurement.ts >= cutoff,
+    )
+    if site_id is not None:
+        stmt = stmt.where(Measurement.site_id == site_id)
+    elif visible is not None:
+        stmt = stmt.where(Measurement.site_id.in_(visible))
+    return round(float(db.scalar(stmt) or 0.0), 1)
 
 
 def _latest_measurement(

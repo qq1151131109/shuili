@@ -23,7 +23,7 @@ function levelTag(level: number) {
 
 function WaterLevelLadder({ site, current }: { site: Site | null; current: number | null }) {
   if (!site) return <Empty description="请先选择水库" />;
-  const marks = [
+  const marksSource = [
     { key: 'dead', label: '死水位', value: site.dead_level, color: '#8aa0ad' },
     { key: 'normal', label: '正常蓄水位', value: site.normal_level, color: '#1684a5' },
     { key: 'flood', label: '汛限水位', value: site.flood_limit_level, color: '#d98b1f' },
@@ -31,6 +31,18 @@ function WaterLevelLadder({ site, current }: { site: Site | null; current: numbe
     { key: 'check', label: '校核洪水位', value: site.check_flood_level, color: '#8f2f2b' },
     { key: 'crest', label: '坝顶高程', value: site.crest_elevation, color: '#3a3f45' },
   ].filter((item): item is { key: string; label: string; value: number; color: string } => typeof item.value === 'number');
+  const byValue = new Map<number, { labels: string[]; color: string }>();
+  marksSource.forEach((item) => {
+    const existing = byValue.get(item.value);
+    if (existing) existing.labels.push(item.label);
+    else byValue.set(item.value, { labels: [item.label], color: item.color });
+  });
+  const marks = Array.from(byValue.entries()).map(([value, meta], index) => ({
+    key: `mark-${index}`,
+    label: meta.labels.join(' / '),
+    value,
+    color: meta.color,
+  }));
   if (!marks.length && current === null) return <Empty description="特征水位未登记" />;
   const values = marks.map((item) => item.value);
   if (current !== null) values.push(current);
@@ -168,8 +180,15 @@ export function OverviewPage() {
         extra={<Space wrap><Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text><Button onClick={() => navigate('/meeting')}>会商模式</Button></Space>}
       />
       <div className="overview-kpis">
-        <div className="overview-kpi"><span>当前水位</span><strong style={{ color: water !== null && flood !== null && water >= flood ? '#bd3d39' : undefined }}>{statValue(water, 'm')}</strong><small>{floodConclusion}</small></div>
-        <div className="overview-kpi"><span>最新雨量</span><strong>{statValue(rain, 'mm', 1)}</strong><small>{data?.latest_rainfall?.station_name || '暂无雨量站'}</small></div>
+        <div
+          className="overview-kpi kpi-clickable"
+          role="link"
+          title="查看水位过程线"
+          onClick={() => navigate('/monitoring/rain')}
+        >
+          <span>当前水位</span><strong style={{ color: water !== null && flood !== null && water >= flood ? '#bd3d39' : undefined }}>{statValue(water, 'm')}</strong><small>{floodConclusion}</small>
+        </div>
+        <div className="overview-kpi"><span>24 小时雨量</span><strong>{statValue(data?.rainfall_24h, 'mm', 1)}</strong><small>最新 {statValue(rain, 'mm', 1)} · {data?.latest_rainfall?.station_name || '暂无雨量站'}</small></div>
         <div className="overview-kpi"><span>距汛限</span><strong>{floodDiff === null ? '暂无数据' : floodDiff < 0 ? `超限 ${Math.abs(floodDiff).toFixed(2)} m` : `${floodDiff.toFixed(2)} m`}</strong><small>{floodDiff !== null && floodDiff < 0 ? '已超限' : '余量'}</small></div>
         <div className="overview-kpi"><span>距坝顶</span><strong>{crestDiff === null ? '暂无数据' : crestDiff < 0 ? `超顶 ${Math.abs(crestDiff).toFixed(2)} m` : `${crestDiff.toFixed(2)} m`}</strong><small>{crestDiff !== null && crestDiff < 0 ? '已超坝顶' : '余量'}</small></div>
         <div
@@ -198,10 +217,22 @@ export function OverviewPage() {
           </Card>
         </Col>
         <Col xs={24} xl={8}>
-          <Card title="水位安全阶梯" extra={<Tag color={water !== null && flood !== null && water >= flood ? 'error' : 'success'}>{floodConclusion}</Tag>}>
+          <Card
+            className="kpi-clickable"
+            title="水位安全阶梯"
+            hoverable
+            onClick={() => navigate('/monitoring/rain')}
+            extra={<Space><Tag color={water !== null && flood !== null && water >= flood ? 'error' : 'success'}>{floodConclusion}</Tag><Typography.Link>查看过程线</Typography.Link></Space>}
+          >
             <WaterLevelLadder site={site} current={water} />
           </Card>
-          <Card className="section-row rain-capacity" title="纳雨能力（估算）" extra={<Tag color="gold">非调度依据</Tag>}>
+          <Card
+            className="section-row rain-capacity kpi-clickable"
+            hoverable
+            title="纳雨能力（估算）"
+            onClick={() => navigate('/forecast')}
+            extra={<Tag color="gold">非调度依据</Tag>}
+          >
             {rainCapacity.data?.available ? (
               <>
                 <div className="rain-capacity-value">

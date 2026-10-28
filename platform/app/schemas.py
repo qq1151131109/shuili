@@ -462,6 +462,7 @@ class OverviewOut(BaseModel):
     hazards_open: int
     latest_water_level: dict[str, Any] | None
     latest_rainfall: dict[str, Any] | None
+    rainfall_24h: float
 
 
 class TimeseriesPoint(BaseModel):

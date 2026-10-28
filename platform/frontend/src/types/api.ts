@@ -88,6 +88,7 @@ export interface Overview {
   hazards_open: number;
   latest_water_level: MeasurementValue | null;
   latest_rainfall: MeasurementValue | null;
+  rainfall_24h?: number;
 }
 
 export type AlarmStatus = 'open' | 'acked' | 'closed';

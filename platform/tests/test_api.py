@@ -45,7 +45,7 @@ def test_sl651_ingest_triggers_level1_alarm(client, admin_headers, ingest_header
     assert any(a["level"] == 1 for a in body["alarms"])
 
     alarms = client.get("/api/alarms?status=open&limit=50", headers=admin_headers).json()
-    assert any(a["level"] == 1 and "接近坝顶" in a["message"] for a in alarms)
+    assert any(a["level"] == 1 and "已超警戒值" in a["message"] for a in alarms)
 
 
 def test_alarm_ack_and_close(client, admin_headers, manager_headers, ingest_headers):
@@ -461,6 +461,8 @@ def test_overview_uses_rain_station_and_counts_overdue(client, admin_headers, si
     assert body["latest_rainfall"]["unit"] == "mm"
     assert "雨量" in body["latest_rainfall"]["station_name"]
     assert body["inspection_open_tasks"] >= body["inspection_overdue_tasks"]
+    assert isinstance(body["rainfall_24h"], (int, float))
+    assert body["rainfall_24h"] >= 0
 
 
 def test_rain_capacity_estimate(client, admin_headers, site_id):

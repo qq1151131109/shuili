@@ -188,8 +188,8 @@ def _seed(db: Session) -> None:
     db.flush()
 
     rules = [
-        AlarmRule(site_id=site.id, station_id=stations["QS-WL-UP"].id, metric="water_level", operator="ge", threshold_a=185.0, level=2, name="水位达到汛限", message_template="{station} 水位 {value}m 达到汛限 {threshold}m", cooldown_minutes=30),
-        AlarmRule(site_id=site.id, station_id=stations["QS-WL-UP"].id, metric="water_level", operator="ge", threshold_a=185.6, level=1, name="水位接近坝顶", message_template="{station} 水位 {value}m 接近坝顶，请立即处置", cooldown_minutes=30),
+        AlarmRule(site_id=site.id, station_id=stations["QS-WL-UP"].id, metric="water_level", operator="ge", threshold_a=185.0, level=2, name="水位超汛限", message_template="{station} 水位 {value}m，已超汛限水位 {threshold}m", cooldown_minutes=30),
+        AlarmRule(site_id=site.id, station_id=stations["QS-WL-UP"].id, metric="water_level", operator="ge", threshold_a=185.6, level=1, name="水位超汛限较多", message_template="{station} 水位 {value}m，已超警戒值 {threshold}m，请立即处置", cooldown_minutes=30),
         AlarmRule(site_id=site.id, station_id=stations["QS-RG"].id, metric="rainfall", operator="ge", threshold_a=50.0, level=2, name="短时强降雨", message_template="{station} 雨量 {value}mm 超过 50mm 阈值", cooldown_minutes=60),
         AlarmRule(site_id=site.id, station_id=stations["QS-PZ-01"].id, metric="pore_pressure", operator="ge", threshold_a=120.0, level=2, name="渗压异常", message_template="{station} 渗压 {value}kPa 超过 120kPa", cooldown_minutes=60),
         AlarmRule(site_id=site.id, station_id=stations["QS-GNSS-01"].id, metric="displacement", operator="ge", threshold_a=10.0, level=2, name="坝体位移异常", message_template="{station} 位移 {value}mm 超过 10mm", cooldown_minutes=120),
@@ -226,7 +226,7 @@ def _seed(db: Session) -> None:
             operator="ge",
             threshold_a=185.6,
             level=2,
-            name="外推接近坝顶",
+            name="水位外推超警戒",
             message_template="{station} 水位 {value}m，按当前趋势预计 {projected_at} 达到 {projected}m",
             cooldown_minutes=120,
             rule_type="forecast",
