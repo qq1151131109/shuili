@@ -1,4 +1,4 @@
-import { ApartmentOutlined, AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -22,14 +22,14 @@ const groups: NavGroup[] = [
   ]},
   { name: '水情感知', key: 'monitoring', icon: <CloudOutlined />, subtitle: '现在的状态', children: [
     { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/safety', name: '大坝安全' }, { path: '/monitoring/gate', name: '闸门工情' },
-    { path: '/video-gauge', name: '视频水位复核', icon: <VideoCameraOutlined /> }, { path: '/monitoring/weather', name: '气象信息' },
+    { path: '/video-gauge', name: '视频水位复核' }, { path: '/monitoring/weather', name: '气象信息' },
   ]},
   { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, subtitle: '未来会怎样', children: [
     { path: '/forecast', name: '水情预报' }, { path: '/forecast/capacity', name: '纳雨能力' },
     { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/watch', name: '监测预报预警' },
   ]},
   { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, subtitle: '怎么办', children: [
-    { path: '/dispatch', name: '防汛调度' }, { path: '/supply', name: '兴利调度', icon: <RiseOutlined /> },
+    { path: '/dispatch', name: '防汛调度' }, { path: '/supply', name: '兴利调度' },
   ]},
   { name: '安全与应急', key: 'safety', icon: <SafetyCertificateOutlined />, subtitle: '坝况与突发', children: [
     { path: '/emergency', name: '应急响应' }, { path: '/safety-archive', name: '大坝安全档案' },
@@ -47,7 +47,7 @@ const groups: NavGroup[] = [
     { path: '/matrix', name: '运行管理矩阵' }, { path: '/registry', name: '水库名录' },
   ]},
   { name: '态势展现', key: 'visual', icon: <AppstoreOutlined />, subtitle: '一屏总揽', children: [
-    { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/multi-site', name: '多库总览', icon: <ApartmentOutlined /> },
+    { path: '/gis', name: '一张图' }, { path: '/twin', name: '数字孪生' }, { path: '/multi-site', name: '多库总览' },
   ]},
   { name: '建设中', key: 'wip', icon: <ToolOutlined />, subtitle: '规划接入', children: [
     { path: '/monitoring/termite', name: '白蚁危害监测', wip: true }, { path: '/monitoring/intrusion', name: '入侵检测告警', wip: true },
@@ -58,7 +58,7 @@ const groups: NavGroup[] = [
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },
     { path: '/ai-extensions', name: 'Agent 扩展', roles: ['admin'] },
-    { path: '/users', name: '用户管理', icon: <UserOutlined />, roles: ['admin'] },
+    { path: '/users', name: '用户管理', roles: ['admin'] },
     { path: '/audit', name: '操作日志', roles: ['admin'] },
     { path: '/system', name: '系统状态' },
   ]},
