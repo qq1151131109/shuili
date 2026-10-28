@@ -1,4 +1,4 @@
-import { AppstoreOutlined, BookOutlined, CloudOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -19,14 +19,26 @@ const groups: NavGroup[] = [
   { name: '值班台', key: 'duty', icon: <DashboardOutlined />, children: [
     { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
   ]},
-  { name: '雨水情', key: 'hydrology', icon: <CloudOutlined />, children: [
-    { path: '/monitoring/rain', name: '实况监测' }, { path: '/forecast', name: '水情预报' },
+  { name: '综合监测', key: 'monitoring', icon: <CloudOutlined />, children: [
+    { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/gate', name: '工情监测' }, { path: '/monitoring/safety', name: '安全监测' },
+    { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' }, { path: '/monitoring/weather', name: '气象监测' }, { path: '/monitoring/quality', name: '数据质量' },
   ]},
-  { name: '工程对象', key: 'engineering-objects', icon: <AppstoreOutlined />, children: [
-    { path: '/profile', name: '一库一档' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/safety', name: '安全监测' },
+  { name: '综合展现', key: 'visual', icon: <AppstoreOutlined />, children: [
+    { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> },
   ]},
   { name: '运行管理', key: 'operations', icon: <ToolOutlined />, children: [
-    { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' }, { path: '/matrix', name: '运行管理矩阵' },
+    { path: '/profile', name: '一库一档' }, { path: '/registry', name: '水库名录' }, { path: '/capacity', name: '库容曲线' },
+    { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' }, { path: '/decommission', name: '降等报废' },
+    { path: '/supervision', name: '运行管理督查' }, { path: '/assessment', name: '考核评价' },
+    { path: '/operations', name: '管护运维' }, { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/matrix', name: '运行管理矩阵' },
+  ]},
+  { name: '设备管理', key: 'devices', icon: <ClusterOutlined />, children: [
+    { path: '/devices', name: '设备运行监控' }, { path: '/devices/stations', name: '测站管理' }, { path: '/devices/video', name: '视频通道' },
+    { path: '/devices/reporting', name: '监测信息报送' }, { path: '/devices/rejected', name: '拦截数据' },
+  ]},
+  { name: '预测预报', key: 'forecast', icon: <LineChartOutlined />, children: [
+    { path: '/forecast', name: '水情预报' }, { path: '/forecast/capacity', name: '纳雨能力' }, { path: '/forecast/watch', name: '监测预报预警' },
+    { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/dambreak', name: '溃坝影响' },
   ]},
   { name: '资料协同', key: 'collaboration', icon: <BookOutlined />, children: [
     { path: '/reports', name: '报表' }, { path: '/management', name: '管理台账' }, { path: '/knowledge', name: '知识库' },
@@ -86,6 +98,12 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
   const currentItem = visibleGroups
     .flatMap((group) => group.children.map((item) => ({ ...item, group: group.name })))
     .find((item) => item.path === pathname);
+  const currentGroupKey = visibleGroups.find((group) => group.children.some((item) => item.path === pathname))?.key;
+  const [openKeys, setOpenKeys] = useState<string[]>(() => currentGroupKey ? [currentGroupKey] : []);
+  useEffect(() => {
+    if (!currentGroupKey) return;
+    setOpenKeys((keys) => keys.includes(currentGroupKey) ? keys : [...keys, currentGroupKey]);
+  }, [currentGroupKey]);
   const pageTitle = currentItem ? `${currentItem.name} · 水库管理平台` : '水库管理平台';
   useEffect(() => { document.title = pageTitle; }, [pageTitle]);
   const menuItems = [
@@ -117,7 +135,8 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
           mode="inline"
           theme="dark"
           selectedKeys={[pathname]}
-          defaultOpenKeys={visibleGroups.map((group) => group.key)}
+          openKeys={openKeys}
+          onOpenChange={(keys) => setOpenKeys(keys as string[])}
           items={visibleGroups.map((group) => ({
             key: group.key,
             icon: group.icon,

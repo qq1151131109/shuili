@@ -22,17 +22,17 @@ import httpx
 PLATFORM_DIR = Path(__file__).resolve().parents[1]
 VIEWS = {
     "overview": "当前水位",
-    "gis": "本地矢量参考背景",
+    "gis": "工程一张图",
     "risk": "危险源",
     "dike": "堤防",
     "operations": "运维健康分",
-    "profile": "工程档案",
+    "profile": "一库一档",
     "forecast": "预报",
     "alarms": "预警列表",
     "reports": "整编报告",
     "inspection": "巡检工作台",
-    "twin": "数字孪生",
-    "video-gauge": "不是 GB28181 直播",
+    "twin": "定位测点",
+    "video-gauge": "水尺点位",
 }
 
 

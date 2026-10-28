@@ -28,6 +28,7 @@
 | 多库与面雨量 | 多库横向概览、面雨量算术平均估算 | `/api/dashboard/multi-site`、`/api/dashboard/areal-rainfall` |
 | 孪生回放与定位 | 240 点快照时间轴、播放/倍速/回到实时、平台告警点击定位三维测点 | `demos/reservoir-twin/common/replay.js`、`ReplayPanel.vue`、`AlarmList.vue`；浏览器实测 + `checks/replay.mjs` |
 | 视频水尺值守（第 1 期） | 4 个水尺点位、识别记录、读数诊断、人工复核留痕、水尺标定台账、样图/上传识别（经独立 gauge 服务）；样图多帧合成演示视频与模拟演示图均明确标注；实时视频未接入时不展示直播画面 | `api/video_gauge.py`、`video_channels`/`gauge_calibrations`/`gauge_readings`、`pages/video-gauge/VideoGaugePage.tsx`、`gauge/scripts/make_demo_assets.py`；桌面 1280×720 实测；GB28181/云台/切片仍为外部依赖 |
+| 信息架构（2026-10-28） | 按四川水库管理系统对齐一级模块；新增综合监测扩展、运行管理扩展、设备管理、预测预报扩展共 22 个页面：工情、气象、白蚁、入侵、数据质量、水库名录、库容曲线、安全鉴定、病险、除险加固、降等报废、督查、考核、设备监控、测站、视频通道、报送、拦截、纳雨、监测预警、正反演、溃坝影响；有接口的 10 个页面直连现有 API，其余 12 个只登记接入清单，不展示示意数据 | `layouts/AppLayout.tsx`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/devices/DevicesPages.tsx`、`pages/forecast/ForecastExtensions.tsx`、`components/ModulePlaceholder.tsx`；浏览器逐页实测 + `scripts/e2e_smoke.py` |
 | 体验 | 中文 locale、打印样式、演示数据角标、移动端全页 390×844 无横向溢出 | 浏览器实测（见 §2） |
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
