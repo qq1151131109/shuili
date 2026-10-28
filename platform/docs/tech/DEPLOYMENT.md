@@ -44,7 +44,7 @@ export DATABASE_URL='postgresql+psycopg://ros:password@127.0.0.1:5432/ros'
 USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8796 --workers 2
 ```
 
-迁移链（共 16 个版本，49 张业务表，SQLite/PostgreSQL 兼容）：
+迁移链（共 17 个版本，50 张业务表，SQLite/PostgreSQL 兼容）：
 
 1. `e28aebe024e3` 初始 16 表
 2. `9b2fc3db650d` 堤防/危险源/应急资源/处置/资产/管护/档案/知识库/上报/流量曲线
@@ -62,6 +62,7 @@ USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.
 14. `b2c3d4e5f6a8` 气象拉取状态
 15. `c9d0e1f2a3b4` 调度指令、值班交接与档案附件
 16. `d0e1f2a3b4c5` 应急响应事件
+17. `e1f2a3b4c5d6` 预报参数与率定曲线（`forecast_parameters` 表、泄流曲线闸门站与点列）
 
 已有 SQLite 库升级：
 

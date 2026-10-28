@@ -1,6 +1,6 @@
 # 水库管理平台
 
-面向水利局/水库管理单位的水库管理平台，覆盖**雨水情、安全监测、预警叫应、智能巡检、堤防运管、六项机制、物业化管护、档案鉴定、水情预报与预演、报表整编、知识库问答、省市上报**。
+面向水利局/水库管理单位的水库管理平台，覆盖**雨水情、安全监测、预警叫应、智能巡检、堤防运管、六项机制、物业化管护、档案鉴定、水情预报与预演、调度运用、值班交接、应急响应、报表整编、知识库问答、省市上报**。
 
 当前版本 **0.3.0**：功能级已可运行、可演示、可部署、可迁移、可备份，并补了单机接入性能基线与 `/metrics` 运行指标；真实设备/摄像头/短信/省市接口未配置时明确标注“未接入”，不伪造数据。完整能力状态见 [`docs/tech/IMPLEMENTATION-STATUS.md`](../docs/tech/IMPLEMENTATION-STATUS.md)，性能条件与限制见 [`docs/tech/PERFORMANCE.md`](../docs/tech/PERFORMANCE.md)，部署与安全加固见 [`docs/tech/DEPLOYMENT.md`](docs/tech/DEPLOYMENT.md)。
 
@@ -17,7 +17,7 @@ cp .env.example .env
 
 打开 <http://127.0.0.1:8796> 即为 React 控制台。
 
-React 控制台源码位于 `frontend/`，已覆盖总览、雨水情、安全监测、预警、巡检、风险、堤防、管护、预报、报表、矩阵、一张图、孪生、知识库与助手；巡检含扫码、定位、离线照片与队列同步。构建与发布：
+React 控制台源码位于 `frontend/`，已覆盖总览、雨水情、安全监测、视频识别复核、气象监测、数据质量、预警、巡检、风险、堤防、管护、预报、调度运用、值班交接、应急响应、报表、矩阵、一张图、孪生、知识库与助手；巡检含扫码、定位、离线照片与队列同步。构建与发布：
 
 ```bash
 scripts/build_console.sh
@@ -47,7 +47,7 @@ scripts/build_console.sh
 - **到报率与数据可信度**：按测站登记间隔计算应有/实际/缺报/完整率；水情监测页把最新跳变点从“最新值”和过程线剔除并提示，数据超时明确告警，视频水尺/视频监控不计入遥测到报率。
 - **多站面雨量与降雨分布**：支持 1/3/24 小时面雨量按算术平均或格网近似泰森多边形计算，展示站点权重与反距离加权插值分布图；无有效观测的站点不计入均值，站点不足时明确回退算术平均并提示方法边界。
 - **实测出库流量**：有 `flow` 测站时优先用实测出库参与入库反推和水位预报，页面展示实测与水位—流量曲线的均值差异；实测缺失或过旧时回退曲线并明确标注。
-- **预报面雨量与水情预报**：支持导入外部预报面雨量（省/市平台、气象服务或人工整理，按站点+来源+发布时间幂等替换）；按预报雨量计算库水位涨势、预计超汛限/坝顶时间，并可生成、更新或关闭“预报雨量预警”，进入统一预警列表并留痕；无预报源时明确显示未接入，演示库使用标注清楚的演示预报。省报包（`version=1.1`）新增面雨量、降雨预报、预报结论、误差和纳雨能力块，全部带 available/source 标记。产汇流支持线性径流系数与 SCS-CN（含前期影响雨量 Pa），可用历史日水量平衡率定参数；气象源按 3×3 格网面积加权生成面雨量预报；精度统计包含合格率、NSE、洪峰水位/峰现时间与径流深误差；泄流曲线支持实测点幂函数拟合、多闸孔开度折算与涨落经验修正，库容曲线支持实测点复核和淤积量估算。
+- **预报面雨量与水情预报**：支持导入外部预报面雨量（省/市平台、气象服务或人工整理，按站点+来源+发布时间幂等替换）；按预报雨量计算库水位涨势、预计超汛限/坝顶时间，并可生成、更新或关闭“预报雨量预警”，进入统一预警列表并留痕；无预报源时明确显示未接入，演示库使用标注清楚的演示预报。省报包（`version=1.1`）新增面雨量、降雨预报、预报结论、误差和纳雨能力块，全部带 available/source 标记。
 - **气象预报联调源**：演示库默认启用 Open-Meteo 免费源，服务端按水库坐标拉取未来 72 小时逐小时降水（30 分钟缓存），拉取失败明确报错、不回退演示数据；生产默认关闭（`WEATHER_PROVIDER=none`），open-meteo 为境外免费源、仅限联调/演示，商用必须替换为气象部门或授权服务。
 - **库容曲线与入库反推**：水位—库容曲线录入/更新（未录入时回退到库面面积），水量平衡、纳雨能力、入库流量反推和“目标水位→平均出库”反向推演共用同一套曲线；泄流曲线可录入并标注率定状态，观测跳变会从入库统计中剔除并单独标记。
 - **预报留痕与误差**：每次预报可留痕，按预见期与随后实测对比统计 MAE/RMSE/偏差；没有留痕或尚无到期实测时明确显示，不生成虚假精度。
@@ -58,6 +58,7 @@ scripts/build_console.sh
 - **库容曲线与正反演**：水位—库容曲线可人工录入或使用明确标注的演示概化曲线；纳雨能力、入库流量反推、目标水位反推统一按曲线计算，未率定曲线标注“未率定”，回退到库面面积估算时说明口径；页面提供 CSV 导入、与特征水位/总库容校核，以及泄流曲线录入与出库流量试算。
 - **调度运用与值班交接**：按“监测→预报→预警→调度决策→闸门操作→记录复盘→报表”主线补齐中间环节。调度计划登记年度/汛期/兴利/应急计划与特征水位、最大下泄；调度指令按拟令→下达→回令→关闭/取消留痕，可关联闸门操作票；操作票从工情监测迁入调度运用，仍先批准后执行、执行结果人工填写。值班交接记录带班领导、值班人员、交接事项与下一班注意事项；叫应台账登记通知对象和是否应答，叫应率按人工应答口径计算，通知发送成功不计为应答。知识库和管理台账支持上传制度、预案、鉴定报告原件。
 - **应急响应**：预案与演练资料从管理台账和知识库汇总，显示已登记数量和原件份数；已登记未上传原件的列为应急准备缺口。响应事件按启动→更新措施→结束→复盘留痕，进行中的响应数量进入总览值班结论；平台不自动判断是否达到响应条件、不自动启动或终止响应。
+- **兴利调度与多库总览**：年度供水计划按生活/灌溉/工业/生态/其他登记，放水记录人工登记并区分是否计量；生态流量登记核定最小下泄流量，达标率按出库流量站实测值统计，没有流量站或数据时明确显示无法核定。多库总览按账号权限横向比较各库水位/汛限、雨量、预警、应急、调度、巡检、隐患和在线率，可一键切换当前水库。
 
 ### 预警与处置
 
@@ -99,9 +100,9 @@ scripts/build_console.sh
 
 ## 页面
 
-侧边栏：值班台（总览、预警、值班交接、值班一页纸、巡检、巡检配置）、监测感知（水情监测、工情监测、安全监测、视频识别复核、气象监测、白蚁危害监测、入侵检测告警）、预报预警（水情预报、纳雨能力、监测预报预警、正反演分析、溃坝影响）、调度运用（调度工作台：计划、指令、闸门操作票）、安全应急（应急响应、安全鉴定、病险水库、除险加固、降等报废、风险防控、堤防运管）、监督考核（运行管理督查、考核评价、运行管理矩阵）、档案与资料（一库一档、水库名录、库容曲线、管理台账、报表、知识库）、设备与管护（设备运行监控、测站管理、视频通道、数据接入、数据质量、管护运维）、综合展现（一张图、数字孪生）、系统管理（系统设置、Agent 扩展、用户管理、操作日志、系统状态）；顶栏「Agent 助手」全局抽屉（Ctrl/⌘+K）。
+侧边栏：值班台（总览、预警、值班交接、值班一页纸、巡检、巡检配置）、监测感知（水情监测、工情监测、安全监测、视频识别复核、气象监测、白蚁危害监测、入侵检测告警）、预报预警（水情预报、纳雨能力、监测预报预警、正反演分析、溃坝影响）、调度运用（调度工作台：计划、指令、闸门操作票；兴利调度：供水计划、放水台账、生态流量）、安全应急（应急响应、安全鉴定、病险水库、除险加固、降等报废、风险防控、堤防运管）、监督考核（运行管理督查、考核评价、运行管理矩阵）、档案与资料（一库一档、水库名录、库容曲线、管理台账、报表、知识库）、设备与管护（设备运行监控、测站管理、视频通道、数据接入、数据质量、管护运维）、综合展现（多库总览、一张图、数字孪生）、系统管理（系统设置、Agent 扩展、用户管理、操作日志、系统状态）；顶栏「Agent 助手」全局抽屉（Ctrl/⌘+K）。
 
-没有数据源的模块（白蚁、入侵、病险、降等报废、督查、考核、溃坝影响）只展示接入清单和状态，不展示示意数据；有接口的模块（水情、工情、安全、气象、视频识别复核、数据质量、水库名录、库容曲线、安全鉴定、除险加固、设备、测站、视频通道、数据接入、纳雨能力、正反演、监测预报预警、调度运用、值班交接、值班一页纸、应急响应、附件）直接读真实 API。
+没有数据源的模块（白蚁、入侵、病险、降等报废、督查、考核、溃坝影响）只展示接入清单和状态，不展示示意数据；有接口的模块（水情、工情、安全、气象、视频识别复核、数据质量、水库名录、库容曲线、安全鉴定、除险加固、设备、测站、视频通道、数据接入、纳雨能力、正反演、监测预报预警、调度运用、兴利调度、多库总览、值班交接、值班一页纸、应急响应、附件）直接读真实 API。
 
 ## SL651 设备模拟
 
@@ -176,7 +177,16 @@ docker compose -f deploy/docker-compose.yml up -d --build
 - 测点台账/质量/平台巡检：`migrations/versions/82eaee10a565_station_instruments_quality_and_.py`
 - 高级预警模型/唯一索引：`migrations/versions/a1b2c3d4e5f6_alarm_models_and_ingest_scale.py`
 - 后台任务租约/用户站点范围回填：`migrations/versions/b2c3d4e5f6a7_service_leases_and_user_scope.py`
-- Agent 会话/技能包/MCP 服务：`migrations/versions/d4e5f6a7b8c9_agent_conversations_skills_mcp.py`，当前共 35 张业务表（含 agent 会话/消息/技能包/MCP 服务）
+- 资产全生命周期/测站台账/资产文档：`migrations/versions/c3d4e5f6a7b8_asset_lifecycle_station_ledger_docs.py`
+- Agent 会话/技能包/MCP 服务：`migrations/versions/d4e5f6a7b8c9_agent_conversations_skills_mcp.py`
+- 视频水尺通道/标定/读数：`migrations/versions/cf1257bbbae6_video_gauge_channels_calibrations_.py`（含通道离线预览 `b7c1d2e3f4a5`）
+- 降雨预报：`migrations/versions/d5e6f7a8b9c0_rainfall_forecasts.py`
+- 库容曲线/预报运行：`migrations/versions/e6f7a8b9c0d1_capacity_curves_forecast_runs.py`
+- 闸门启闭与视频测量关联：`migrations/versions/f8a9b0c1d2e3_gate_operations_measurement_link.py`
+- 气象拉取状态：`migrations/versions/b2c3d4e5f6a8_weather_fetch_status.py`
+- 调度指令/值班交接/档案附件：`migrations/versions/c9d0e1f2a3b4_dispatch_duty_attachments.py`
+- 应急响应事件：`migrations/versions/d0e1f2a3b4c5_emergency_events.py`
+- 预报参数与率定曲线：`migrations/versions/e1f2a3b4c5d6_forecast_parameters_rating.py`，当前共 50 张业务表
 
 ```bash
 DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alembic upgrade head
@@ -189,7 +199,7 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 ```bash
 cd platform
 ../.venv/bin/python -m pytest -q --cov=app
-# 102 passed，覆盖率 84%
+# 248 passed，覆盖率 85%（2026-10-29 实测）
 
 # 前端检查
 cd frontend && npm run typecheck && npm run lint && npm run test
@@ -201,7 +211,7 @@ cd frontend && npm run typecheck && npm run lint && npm run test
 scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
 ```
 
-覆盖：SL651 编解码/切帧、HTTP/TCP 入库、批量去重/唯一索引、补传/质量、阈值/变化率/趋势/外推/复合预警、抑制/升级叫应、巡检/照片/离线幂等、地图/孪生、矩阵、管理台账、堤防、六项机制、资产/管护/鉴定、流量、预报预演、知识库/RAG、省市上报签名与重试、登录锁定/改密、报表/迁移、时区、`/metrics`。
+覆盖：SL651 编解码/切帧、HTTP/TCP 入库、批量去重/唯一索引、补传/质量、阈值/变化率/趋势/外推/复合预警、抑制/升级叫应、巡检/照片/离线幂等、地图/孪生、矩阵、管理台账、堤防、六项机制、资产/管护/鉴定、流量、预报预演、库容曲线/降雨预报/气象拉取、调度指令/值班交接、应急响应、视频水尺复核、知识库/RAG、省市上报签名与重试、登录锁定/改密、报表/迁移、时区、`/metrics`。
 
 ## API 速览
 
@@ -216,15 +226,22 @@ scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
 | GET/POST/PATCH | `/api/alarm-rules`、`/alarms`、`/notifications/*` | 五类规则、预警、叫应通道/短信测试/失败重试 |
 | GET | `/metrics`、`/api/metrics` | Prometheus 文本指标（可设 `METRICS_TOKEN`） |
 | GET/POST | `/api/inspection/*` | 点位/路线/任务/记录/照片/隐患/二维码 |
+| GET | `/api/monitoring/completeness` | 按测站登记间隔的到报率/完整率 |
+| GET/POST/PATCH | `/api/dispatch/*` | 调度计划、调度指令（拟令/下达/回令/关闭/取消）、闸门操作票、汇总 |
+| GET/POST | `/api/duty/*` | 值班安排、交接班、叫应台账与叫应率 |
+| GET/POST/PATCH | `/api/emergency/*` | 应急响应事件（启动/更新措施/结束/复盘）、预案演练汇总 |
+| GET/POST/PATCH/PUT | `/api/video-gauge/*` | 视频通道、水尺标定、识别读数与人工复核、平台接入状态 |
+| GET | `/api/twin/snapshot` | 孪生快照（scoped token） |
+| GET/POST/PATCH | `/api/management-records/*` | 管理台账登记与附件上传 |
 | GET/POST | `/api/dike/*` | 堤防分段与汇总 |
 | GET/POST | `/api/risk/*` | 危险源、风险分级、资源、处置、六项机制看板 |
 | GET/POST | `/api/ops/*` | 资产与全生命周期审批、管护工单、档案鉴定、备件、SLA 合同、平台巡检、流量、闸门、运维体检 |
 | GET/POST | `/api/stations/import`、`/api/instruments` | 测点 CSV 导入、仪器履历、检定证书 |
 | POST/PATCH | `/api/quality/scan`、`/api/measurements/{id}/quality` | 异常值扫描、质量标记 |
-| GET | `/api/forecast/*` | 简化预报、闸门预演 |
-| GET/POST | `/api/knowledge/*` | 知识库文档与检索 |
+| GET/POST/PUT | `/api/forecast/*` | 简化预报、闸门预演、库容/泄流曲线、降雨预报导入与拉取、入库反推、预报预警、历史相似过程、预报精度 |
+| GET/POST | `/api/knowledge/*` | 知识库文档、检索与附件上传 |
 | GET/POST | `/api/reporting/*` | 省市上报状态/推送/重试/日志 |
-| GET | `/api/reports/*.xlsx`、`/integrity.html`、`/integrity.docx` | 报表 |
+| GET | `/api/reports/*.xlsx`、`/integrity.*`、`/hydrology.*`、`/briefing.html` | 报表、整编报告、水情月报、值班一页纸 |
 | GET | `/api/matrix/overview`、`/api/assistant/ask` | 矩阵、助手（旧问答） |
 | POST | `/api/assistant/chat` | Agent 助手 SSE 流式（事件：message_start/tool_call/tool_result/text_delta/message_end） |
 | GET/DELETE | `/api/assistant/conversations*` | 会话列表、消息回放、删除 |
@@ -235,7 +252,7 @@ OpenAPI：<http://127.0.0.1:8796/docs>
 
 ## 当前边界（必须向客户说明）
 
-- **视频监控/GB28181/水尺识别叠加**：未接入，需摄像头、WVP-GB28181-pro、ZLMediaKit。
+- **视频监控/GB28181**：平台侧已支持通道台账、离线样例预览、识别留痕与复核；实时视频、云台、切片仍需摄像头、WVP-GB28181-pro、ZLMediaKit 现场联调。视频水尺识别由独立 gauge 服务承担，真实画面与比测需现场样本。
 - **真实 RTU**：SL651 已模拟验证，仍需现场联调字段偏移、时区、北斗链路。
 - **洪水预报/联合调度**：当前为简化水量平衡外推，不是专业模型；不得作为调度依据。
 - **短信/企微/省市上报**：代码与留痕已实现，需客户提供网关、密钥、接口字段。
@@ -251,12 +268,13 @@ OpenAPI：<http://127.0.0.1:8796/docs>
 platform/
   app/
     api/          auth/core/ingest/alarms/inspections/reports/twin/matrix/
-                  dike/risk/operations/forecast/knowledge/reporting/assistant
+                  dike/risk/operations/forecast/knowledge/reporting/assistant/
+                  quality/audit/stations/dispatch/duty/emergency/video_gauge
     services/     sl651/alarm_engine/notifications/rag/forecast/reporting/reports/observability
-    static/       离线 SPA、Leaflet 底图、PWA
-    models.py     35 张业务表
-  migrations/     Alembic 基线与增量
-  scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包
-  deploy/         Dockerfile、compose、nginx、离线安装说明
-  tests/          102 项 pytest
+    static/       React 控制台、孪生产物、Leaflet 底图、PWA、视频水尺样例
+    models.py     50 张业务表
+  migrations/     Alembic 基线与增量（17 个版本）
+  scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包、数据保留
+  deploy/         Dockerfile、compose（db/app/sl651/backup）、nginx、离线安装说明
+  tests/          248 项 pytest
 ```

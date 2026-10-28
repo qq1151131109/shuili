@@ -82,6 +82,14 @@ scripts/run_benchmark.sh --points 100000 --json-out /tmp/bench.json
 
 脚本会自行启动临时服务和临时库，结束自动清理；`KEEP_DB=1` 可保留数据库用于分析。原始 JSON 记录在 `/tmp/ros-bench-*.json`，未纳入仓库。
 
+> **复现口径变化（2026-10-29 注）**：脚本固定 `SEED_DEMO=1`，而 9d284ab 之后演示模式默认启用 Open-Meteo 气象拉取与自动预报后台任务（启动约 20 秒后首轮运行）。本文数字测量于该任务引入之前（代码版本 `f9536bf`）；当前复现若想得到同口径的纯接入数字，请显式禁用：
+>
+> ```bash
+> WEATHER_PROVIDER=none FORECAST_JOB_ENABLED=0 scripts/run_benchmark.sh --points 100000 ...
+> ```
+>
+> 不禁用时，2 分钟持续写入基准会在第 20 秒左右叠加一次气象外呼（`api.open-meteo.com`）与预报计算，离线环境下该步会失败重试，属预期行为而非基准脚本缺陷。
+
 ---
 
 ## 4. 这组数据能说明什么
