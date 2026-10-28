@@ -137,3 +137,7 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
     assert "uq_measurement_station_metric_ts" in measurement_indexes
     curve_columns = {row[1] for row in connection.execute("pragma table_info(discharge_curves)")}
     assert {"gate_station_id", "opening_reference_pct"} <= curve_columns
+    release_columns = {row[1] for row in connection.execute("pragma table_info(release_records)")}
+    assert {"measure_method", "evidence_url", "evidence_name"} <= release_columns
+    eco_columns = {row[1] for row in connection.execute("pragma table_info(ecological_flow_settings)")}
+    assert {"approval_no", "approved_on", "file_url", "file_name"} <= eco_columns

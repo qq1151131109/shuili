@@ -34,7 +34,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 
 ## 常用命令
 
-演示前先执行 `make demo-data`，把演示库刷到当前时刻；该命令会清空并重建最近 24 小时观测，只能用于演示库。
+演示前先执行 `make demo-data`，把演示库刷到当前时刻；该命令会清空并重建最近 24 小时观测，只能用于演示库。需要演示县市多库场景时，先执行 `make demo-multi-site` 增加 2 座演示水库；管理员可在“多库总览”看到全部演示水库。
 
 | 命令 | 作用 |
 |---|---|
@@ -47,6 +47,7 @@ React 控制台是唯一入口；旧 SPA 已移除。PWA 由 React 入口注册�
 | `make test` | 运行后端 pytest（248 项，覆盖率 85%） |
 | `make test-frontend` | 运行前端 Vitest |
 | `make demo-data` | 刷新演示库的水位、雨量、在线状态（仅演示库） |
+| `make demo-multi-site` | 增加 2 座演示水库，用于县市多库总览（仅演示库） |
 | `make demo` | 启动网页三维演示（8795） |
 | `make gauge` | 启动水尺识别 Demo（8765） |
 | `make backup` | 备份数据库与附件，默认清理 14 天前旧包 |

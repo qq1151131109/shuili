@@ -1,5 +1,5 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, message } from 'antd';
+import { DeleteOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -19,6 +19,9 @@ type ReleaseRecord = {
   duration_hours: number | null;
   gate_opening_pct: number | null;
   measured: boolean;
+  measure_method: string;
+  evidence_url: string;
+  evidence_name: string;
   note: string;
   recorded_by: string;
 };
@@ -34,6 +37,10 @@ type Ecological = {
   compliant_count: number;
   rate: number | null;
   data_status: string;
+  approval_no: string;
+  approved_on: string | null;
+  file_url: string;
+  file_name: string;
   note: string;
   days: number;
 };
@@ -52,6 +59,7 @@ type Summary = {
 
 const CATEGORIES: Record<string, string> = { domestic: '生活供水', irrigation: '灌溉', industry: '工业', ecological: '生态', other: '其他' };
 const PURPOSES: Record<string, string> = { ...CATEGORIES, flood: '防洪' };
+const MEASURE_METHODS: Record<string, string> = { weir: '量水堰', meter: '水表', electric: '以电折水', velocity: '流速仪', estimate: '估算', other: '其他' };
 const STATUS_META: Record<string, { text: string; color: string }> = {
   ok: { text: '实测统计', color: 'success' },
   demo: { text: '演示遥测', color: 'warning' },
@@ -131,8 +139,35 @@ export function SupplyPage() {
     onError: (error) => message.error(error instanceof Error ? error.message : '删除失败'),
   });
 
+  async function uploadEvidence(record: ReleaseRecord, file: File) {
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      await api(`/api/supply/releases/${record.id}/attachment`, { method: 'POST', body });
+      message.success('计量凭证已上传');
+      await refresh();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '上传失败');
+    }
+  }
+
+  async function uploadApproval(file: File) {
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      await api(`/api/supply/ecological/attachment?site_id=${siteId}`, { method: 'POST', body });
+      message.success('批复文件已上传');
+      await refresh();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '上传失败');
+    }
+  }
+
   const saveEcological = useMutation({
-    mutationFn: (values: Record<string, unknown>) => api(`/api/supply/ecological?site_id=${siteId}`, { method: 'PUT', body: jsonBody(values) }),
+    mutationFn: (values: Record<string, unknown>) => api(`/api/supply/ecological?site_id=${siteId}`, {
+      method: 'PUT',
+      body: jsonBody({ ...values, approved_on: values.approved_on ? (values.approved_on as Dayjs).format('YYYY-MM-DD') : null }),
+    }),
     onSuccess: async () => {
       message.success('生态流量核定值已保存');
       setEcologicalOpen(false);
@@ -157,12 +192,17 @@ export function SupplyPage() {
 
   function openRelease() {
     releaseForm.resetFields();
-    releaseForm.setFieldsValue({ released_at: dayjs(), purpose: 'irrigation', measured: false });
+    releaseForm.setFieldsValue({ released_at: dayjs(), purpose: 'irrigation', measured: false, measure_method: 'estimate' });
     setReleaseOpen(true);
   }
 
   function openEcological() {
-    ecologicalForm.setFieldsValue({ min_flow_m3s: ecological?.min_flow_m3s ?? 0, note: '' });
+    ecologicalForm.setFieldsValue({
+      min_flow_m3s: ecological?.min_flow_m3s ?? 0,
+      approval_no: ecological?.approval_no ?? '',
+      approved_on: ecological?.approved_on ? dayjs(ecological.approved_on) : null,
+      note: '',
+    });
     setEcologicalOpen(true);
   }
 
@@ -243,12 +283,23 @@ export function SupplyPage() {
                           { title: '时长（h）', dataIndex: 'duration_hours', width: 100, render: (value) => value == null ? '—' : formatValue(value, 1) },
                           { title: '开度（%）', dataIndex: 'gate_opening_pct', width: 100, render: (value) => value == null ? '—' : formatValue(value, 1) },
                           { title: '计量', dataIndex: 'measured', width: 90, render: (value) => <Tag color={value ? 'success' : 'warning'}>{value ? '已计量' : '未计量'}</Tag> },
+                          { title: '计量方式', dataIndex: 'measure_method', width: 100, render: (value) => MEASURE_METHODS[value] || value },
                           { title: '登记人', dataIndex: 'recorded_by', width: 100, render: (value) => value || '—' },
                           ...(canManage ? [{
                             title: '操作', width: 90, render: (_v: unknown, row: ReleaseRecord) => <Button type="link" size="small" danger onClick={() => Modal.confirm({ title: '删除放水记录', content: '删除后统计会同步变化。', okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: () => deleteRelease.mutate(row.id) })}>删除</Button>,
                           }] : []),
                         ]}
-                        expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary">{row.note || '未填写备注'}</Typography.Paragraph> }}
+                        expandable={{
+                          expandedRowRender: (row) => (
+                            <Space direction="vertical" size={4}>
+                              <Typography.Text type="secondary">{row.note || '未填写备注'}</Typography.Text>
+                              <Space wrap>
+                                <Typography.Text>计量凭证：{row.evidence_url ? <Typography.Link href={row.evidence_url} target="_blank" rel="noreferrer">{row.evidence_name || '查看'}</Typography.Link> : '未上传'}</Typography.Text>
+                                {canRecord && <Upload showUploadList={false} beforeUpload={(file) => { void uploadEvidence(row, file); return false; }}><Button size="small" icon={<UploadOutlined />}>上传凭证</Button></Upload>}
+                              </Space>
+                            </Space>
+                          ),
+                        }}
                         locale={{ emptyText: '尚未登记放水记录' }}
                       />
                     </>
@@ -264,13 +315,16 @@ export function SupplyPage() {
                         <Descriptions.Item label="流量测站">{ecological.station_name || '未接入'}</Descriptions.Item>
                         <Descriptions.Item label="最新出库流量">{ecological.latest_flow_m3s == null ? '暂无' : `${formatValue(ecological.latest_flow_m3s, 2)} m³/s`}</Descriptions.Item>
                         <Descriptions.Item label="数据状态"><Tag color={status?.color}>{status?.text || '—'}</Tag></Descriptions.Item>
+                        <Descriptions.Item label="批复文号">{ecological.approval_no || '未登记'}</Descriptions.Item>
+                        <Descriptions.Item label="批准日期">{ecological.approved_on || '未登记'}</Descriptions.Item>
+                        <Descriptions.Item label="批复文件">{ecological.file_url ? <Typography.Link href={ecological.file_url} target="_blank" rel="noreferrer">{ecological.file_name || '查看'}</Typography.Link> : '未上传'}</Descriptions.Item>
                         <Descriptions.Item label={`近 ${ecological.days} 天样本`}>{ecological.sample_count} 条</Descriptions.Item>
                         <Descriptions.Item label="达标样本">{ecological.compliant_count} 条</Descriptions.Item>
                         <Descriptions.Item label="达标率">{ecological.rate == null ? '—' : `${(ecological.rate * 100).toFixed(1)}%`}</Descriptions.Item>
                         <Descriptions.Item label="最新时间">{ecological.latest_ts ? formatBusinessTime(ecological.latest_ts) : '—'}</Descriptions.Item>
                       </Descriptions>
                       <Alert className="section-row" type={ecological.data_status === 'ok' ? 'success' : ecological.data_status === 'demo' ? 'warning' : 'info'} showIcon message={ecological.note} />
-                      {canManage && <Button className="section-row" onClick={openEcological}>登记/修改核定值</Button>}
+                      {canManage && <Space className="section-row"><Button onClick={openEcological}>登记/修改核定值</Button><Upload showUploadList={false} beforeUpload={(file) => { void uploadApproval(file); return false; }}><Button icon={<UploadOutlined />}>上传批复文件</Button></Upload></Space>}
                       <Typography.Paragraph type="secondary" className="boundary-note">
                         达标率按出库流量测站质量正常的观测统计，未用闸门开度或水位—流量曲线推算替代；没有流量站或数据时明确显示无法核定。
                       </Typography.Paragraph>
@@ -299,10 +353,11 @@ export function SupplyPage() {
             <Col span={7}><Form.Item name="volume_wan_m3" label="放水量（万m³）" rules={[{ required: true, message: '请填写放水量' }]}><InputNumber style={{ width: '100%' }} min={0} step={1} /></Form.Item></Col>
           </Row>
           <Form.Item name="target" label="供水对象"><Input placeholder="例如：南干渠灌区、青山水厂、下游河道" /></Form.Item>
+          <Form.Item name="measure_method" label="计量方式" tooltip="已计量请选择量水堰/水表/以电折水/流速仪；未计量请选择估算"><Select options={Object.entries(MEASURE_METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Row gutter={12}>
             <Col span={8}><Form.Item name="duration_hours" label="时长（小时）"><InputNumber style={{ width: '100%' }} min={0} step={1} /></Form.Item></Col>
             <Col span={8}><Form.Item name="gate_opening_pct" label="闸门开度（%）"><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.5} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="measured" label="是否计量" valuePropName="checked"><Switch checkedChildren="已计量" unCheckedChildren="未计量" /></Form.Item></Col>
+            <Col span={8}><Form.Item name="measured" label="是否计量" valuePropName="checked"><Switch checkedChildren="已计量" unCheckedChildren="未计量" onChange={(checked) => releaseForm.setFieldValue('measure_method', checked ? 'weir' : 'estimate')} /></Form.Item></Col>
           </Row>
           <Form.Item name="note" label="备注"><Input.TextArea rows={3} placeholder="计量方式、渠道或需要说明的情况" /></Form.Item>
         </Form>
@@ -312,7 +367,11 @@ export function SupplyPage() {
         <Alert type="info" showIcon className="section-row" message="按批复文件登记最小下泄流量；平台只按出库流量站实测值统计达标率，不代替主管部门核定。" />
         <Form form={ecologicalForm} layout="vertical" onFinish={(values) => saveEcological.mutate(values)}>
           <Form.Item name="min_flow_m3s" label="最小下泄流量（m³/s）" rules={[{ required: true, message: '请填写核定值' }]}><InputNumber style={{ width: '100%' }} min={0} step={0.01} /></Form.Item>
-          <Form.Item name="note" label="依据说明"><Input.TextArea rows={3} placeholder="批复文件名称/文号、核定日期或适用时段" /></Form.Item>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="approval_no" label="批复文号"><Input placeholder="例如：临水〔2026〕12号" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="approved_on" label="批准日期"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="note" label="依据说明"><Input.TextArea rows={3} placeholder="批复文件名称、适用时段或需要说明的边界" /></Form.Item>
         </Form>
       </Modal>
     </div>

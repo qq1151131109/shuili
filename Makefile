@@ -18,6 +18,7 @@ help:
 	@echo "  make test       运行后端 pytest"
 	@echo "  make test-frontend 运行前端 Vitest"
 	@echo "  make demo-data  刷新演示库的水位/雨量/在线状态（仅演示）"
+	@echo "  make demo-multi-site 增加 2 座演示水库，用于多库总览（仅演示）"
 	@echo "  make demo       启动网页演示 demos/web-demo（8795）"
 	@echo "  make gauge      启动水尺识别 Demo（8765）"
 	@echo "  make backup     备份平台数据库与上传附件"
@@ -57,6 +58,9 @@ test-frontend:
 
 demo-data:
 	cd platform && $(PY) scripts/refresh_demo.py
+
+demo-multi-site:
+	cd platform && $(PY) scripts/seed_multi_site_demo.py
 
 demo:
 	python3 -m http.server 8795 --bind 127.0.0.1 --directory demos/web-demo

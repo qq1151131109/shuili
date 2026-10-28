@@ -1574,6 +1574,7 @@ class ReleaseRecordCreate(BaseModel):
     duration_hours: float | None = Field(default=None, ge=0)
     gate_opening_pct: float | None = Field(default=None, ge=0, le=100)
     measured: bool = False
+    measure_method: str = Field(default="estimate", pattern="^(weir|meter|electric|velocity|estimate|other)$")
     note: str = Field(default="", max_length=500)
 
 
@@ -1587,6 +1588,9 @@ class ReleaseRecordOut(ORMModel):
     duration_hours: float | None
     gate_opening_pct: float | None
     measured: bool
+    measure_method: str = "estimate"
+    evidence_url: str = ""
+    evidence_name: str = ""
     note: str
     recorded_by: str
     created_at: datetime
@@ -1594,4 +1598,6 @@ class ReleaseRecordOut(ORMModel):
 
 class EcologicalFlowSettingIn(BaseModel):
     min_flow_m3s: float = Field(ge=0)
+    approval_no: str = Field(default="", max_length=128)
+    approved_on: date | None = None
     note: str = Field(default="", max_length=500)

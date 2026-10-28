@@ -115,3 +115,69 @@ def test_ecological_setting_updates(client, manager_headers, site_id):
     assert body["configured"] is True
     assert body["sample_count"] > 0
     assert body["rate"] is not None
+
+
+def test_release_measure_evidence_and_ecological_approval(client, manager_headers, site_id):
+    created = client.post(
+        "/api/supply/releases",
+        headers=manager_headers,
+        json={
+            "site_id": site_id,
+            "purpose": "irrigation",
+            "target": "计量测试渠段",
+            "volume_wan_m3": 8.0,
+            "measured": True,
+            "measure_method": "weir",
+            "note": "量水堰计量",
+        },
+    )
+    assert created.status_code == 201, created.text
+    release_id = created.json()["id"]
+    assert created.json()["measure_method"] == "weir"
+
+    evidence = client.post(
+        f"/api/supply/releases/{release_id}/attachment",
+        headers=manager_headers,
+        files={"file": ("量水堰记录.pdf", b"%PDF-1.4 release-evidence", "application/pdf")},
+    )
+    assert evidence.status_code == 200, evidence.text
+    rows = client.get(f"/api/supply/releases?site_id={site_id}", headers=manager_headers).json()
+    row = next(item for item in rows if item["id"] == release_id)
+    assert row["evidence_name"] == "量水堰记录.pdf"
+
+    inconsistent = client.post(
+        "/api/supply/releases",
+        headers=manager_headers,
+        json={
+            "site_id": site_id,
+            "purpose": "irrigation",
+            "volume_wan_m3": 1,
+            "measured": True,
+            "measure_method": "estimate",
+        },
+    )
+    assert inconsistent.status_code == 422
+
+    updated = client.put(
+        f"/api/supply/ecological?site_id={site_id}",
+        headers=manager_headers,
+        json={
+            "min_flow_m3s": 0.35,
+            "approval_no": "临水〔2026〕12号",
+            "approved_on": "2026-06-01",
+            "note": "批复文件",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["approval_no"] == "临水〔2026〕12号"
+    assert updated.json()["approved_on"] == "2026-06-01"
+
+    approval = client.post(
+        f"/api/supply/ecological/attachment?site_id={site_id}",
+        headers=manager_headers,
+        files={"file": ("生态流量批复.pdf", b"%PDF-1.4 eco-approval", "application/pdf")},
+    )
+    assert approval.status_code == 200, approval.text
+    status = client.get(f"/api/supply/ecological?site_id={site_id}", headers=manager_headers).json()
+    assert status["file_name"] == "生态流量批复.pdf"
+    assert status["approval_no"] == "临水〔2026〕12号"

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ from ..schemas import (
     SupplyPlanUpdate,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.attachments import save_attachment
 
 router = APIRouter(prefix="/api/supply", tags=["supply"])
 
@@ -167,6 +168,10 @@ def create_release(
         raise HTTPException(status_code=422, detail="放水用途不合法")
     if payload.volume_wan_m3 <= 0:
         raise HTTPException(status_code=422, detail="放水量必须大于 0")
+    if payload.measured and payload.measure_method == "estimate":
+        raise HTTPException(status_code=422, detail="已计量记录请选择量水堰、水表、以电折水或流速仪等计量方式")
+    if not payload.measured and payload.measure_method != "estimate":
+        raise HTTPException(status_code=422, detail="未计量记录请将计量方式设为估算")
     now = platform_now()
     record = ReleaseRecord(
         **payload.model_dump(exclude={"released_at"}),
@@ -250,6 +255,10 @@ def _ecological_status(db: Session, site_id: int, days: int) -> dict:
     return {
         "configured": setting is not None,
         "min_flow_m3s": round(min_flow, 3) if min_flow is not None else None,
+        "approval_no": setting.approval_no if setting else "",
+        "approved_on": setting.approved_on.isoformat() if setting and setting.approved_on else None,
+        "file_url": setting.file_url if setting else "",
+        "file_name": setting.file_name if setting else "",
         "station_id": station.id,
         "station_name": station.name,
         "latest_flow_m3s": round(latest.value, 3) if latest else None,
@@ -285,14 +294,61 @@ def save_ecological_setting(
         select(EcologicalFlowSetting).where(EcologicalFlowSetting.site_id == site_id)
     ).first()
     if setting is None:
-        setting = EcologicalFlowSetting(site_id=site_id, min_flow_m3s=payload.min_flow_m3s, note=payload.note)
+        setting = EcologicalFlowSetting(
+            site_id=site_id,
+            min_flow_m3s=payload.min_flow_m3s,
+            approval_no=payload.approval_no,
+            approved_on=payload.approved_on,
+            note=payload.note,
+        )
         db.add(setting)
     else:
         setting.min_flow_m3s = payload.min_flow_m3s
+        setting.approval_no = payload.approval_no
+        setting.approved_on = payload.approved_on
         setting.note = payload.note
         setting.updated_at = platform_now()
     db.commit()
     return {**_ecological_status(db, site_id, 7), "days": 7}
+
+
+@router.post("/releases/{release_id}/attachment")
+async def upload_release_evidence(
+    release_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+):
+    record = db.get(ReleaseRecord, release_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="放水记录不存在")
+    ensure_site_access(user, record.site_id)
+    saved = await save_attachment(file, "supply", record.site_id)
+    record.evidence_url = saved["url"]
+    record.evidence_name = saved["name"]
+    db.commit()
+    return saved
+
+
+@router.post("/ecological/attachment")
+async def upload_ecological_approval(
+    site_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+):
+    _site(db, user, site_id)
+    setting = db.scalars(
+        select(EcologicalFlowSetting).where(EcologicalFlowSetting.site_id == site_id)
+    ).first()
+    if setting is None:
+        raise HTTPException(status_code=404, detail="请先登记生态流量核定值，再上传批复文件")
+    saved = await save_attachment(file, "supply", site_id)
+    setting.file_url = saved["url"]
+    setting.file_name = saved["name"]
+    setting.updated_at = platform_now()
+    db.commit()
+    return saved
 
 
 @router.get("/summary")
