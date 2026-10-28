@@ -47,6 +47,7 @@ CHANNEL_SOURCES = {"gb28181", "onvif", "rtsp", "sample", "not_configured"}
 CHANNEL_STATUSES = {"not_configured", "online", "offline", "frozen"}
 REVIEW_DECISIONS = {"confirmed": "confirmed", "corrected": "corrected", "rejected": "rejected"}
 SAMPLE_IDS = {"camera", "pillars"}
+SAMPLE_STATIONS = {"camera": "QS-WL-UP", "pillars": "QS-WL-DOWN"}
 
 
 def _station_or_404(db: Session, site_id: int, station_id: int) -> Station:
@@ -594,12 +595,18 @@ def recognize_sample(
     db: Session = Depends(get_db),
 ):
     ensure_site_access(user, payload.site_id)
-    _station_or_404(db, payload.site_id, payload.station_id)
+    station = _station_or_404(db, payload.site_id, payload.station_id)
     calibration = _calibration_for(db, payload.site_id, payload.station_id)
     if calibration is None:
         raise HTTPException(status_code=422, detail="该测站尚未配置视频水尺标定")
     if payload.sample_id not in SAMPLE_IDS:
         raise HTTPException(status_code=422, detail="样图编号不合法")
+    expected_station = SAMPLE_STATIONS.get(payload.sample_id)
+    if expected_station and station.code != expected_station:
+        raise HTTPException(
+            status_code=422,
+            detail=f"该样图属于 {expected_station}，不能写入当前点位；请上传当前点位现场照片",
+        )
     if not 0 <= payload.threshold <= 100:
         raise HTTPException(status_code=422, detail="阈值必须是 0～100 之间的数值")
     result = _gauge_request(f"/api/analyze-sample/{payload.sample_id}", {"threshold": payload.threshold})

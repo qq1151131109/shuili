@@ -705,6 +705,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .vg-point-name{font-weight:600;color:#172b3a}
 .vg-point-meta{margin-top:2px;font-size:12px;color:#7b8b96;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vg-point-value{margin-top:4px;font-size:22px;font-weight:600;color:#0f4c5c;font-variant-numeric:tabular-nums}
+.vg-point-value.is-empty{font-size:14px;font-weight:500;color:#9aa9b3}
 .vg-point-value small{margin-left:4px;font-size:12px;font-weight:400;color:#7b8b96}
 .vg-point-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .vg-point-tags .ant-tag{margin-inline-end:0}

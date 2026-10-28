@@ -817,7 +817,7 @@ export function GisPage() {
               onClearSelection={clearStation}
               onOpenAlarms={() => navigate('/alarms')}
               onOpenRisk={() => navigate('/risk')}
-              onOpenCamera={() => navigate('/video-gauge')}
+              onOpenCamera={() => navigate(selectedStationId ? `/video-gauge?station=${selectedStationId}` : '/video-gauge')}
               onOpenInspection={() => navigate('/inspection')}
             />
           </Card>

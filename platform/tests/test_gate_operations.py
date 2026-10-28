@@ -79,3 +79,34 @@ def test_operation_ticket_workflow(client, admin_headers, manager_headers, inspe
     ).status_code == 422
     pending = _operations(client, admin_headers, site_id, status="pending")
     assert all(row["status"] == "pending" for row in pending)
+
+
+def test_non_admin_cannot_approve_own_ticket(client, admin_headers, manager_headers, site_id):
+    gate = _gate_station(client, admin_headers, site_id)
+    created = client.post(
+        "/api/ops/gate/operations",
+        json={
+            "site_id": site_id,
+            "station_id": gate["id"],
+            "operation_type": "adjust",
+            "target_opening_pct": 48,
+            "reason": "自批校验",
+        },
+        headers=manager_headers,
+    )
+    assert created.status_code == 201, created.text
+    operation_id = created.json()["id"]
+    own = client.post(
+        f"/api/ops/gate/operations/{operation_id}/approve",
+        json={"note": "自己批准"},
+        headers=manager_headers,
+    )
+    assert own.status_code == 403
+    assert "自己提交" in own.json()["detail"]
+    admin = client.post(
+        f"/api/ops/gate/operations/{operation_id}/approve",
+        json={"note": "管理员批准"},
+        headers=admin_headers,
+    )
+    assert admin.status_code == 200, admin.text
+    assert admin.json()["status"] == "approved"

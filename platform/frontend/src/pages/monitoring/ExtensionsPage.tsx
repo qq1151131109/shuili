@@ -76,6 +76,7 @@ export function GatePage() {
   const qc = useQueryClient();
   const canOperate = user?.role !== 'viewer';
   const canApprove = user?.role === 'admin' || user?.role === 'manager';
+  const actorName = user?.full_name || user?.username || '';
   const [createOpen, setCreateOpen] = useState(false);
   const [approving, setApproving] = useState<GateOperation | null>(null);
   const [executing, setExecuting] = useState<GateOperation | null>(null);
@@ -218,7 +219,7 @@ export function GatePage() {
                   {
                     title: '操作', key: 'actions', width: 150, render: (_v, row) => (
                       <Space size={4} wrap>
-                        {canApprove && row.status === 'pending' && <Button type="link" size="small" onClick={() => openApprove(row)}>批准</Button>}
+                        {canApprove && row.status === 'pending' && !(row.applicant === actorName && user?.role !== 'admin') && <Button type="link" size="small" onClick={() => openApprove(row)}>批准</Button>}
                         {canOperate && row.status === 'approved' && <Button type="link" size="small" onClick={() => openExecute(row)}>登记执行</Button>}
                         {canApprove && ['pending', 'approved'].includes(row.status) && (
                           <Button type="link" size="small" danger onClick={() => Modal.confirm({ title: '取消操作票', content: '取消后不能恢复。', okText: '取消操作票', cancelText: '返回', onOk: () => cancel.mutate(row.id) })}>取消</Button>

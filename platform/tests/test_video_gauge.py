@@ -255,3 +255,14 @@ def test_video_platform_status_reports_configuration_without_secrets(client, adm
     body = client.get("/api/video-gauge/platform", headers=admin_headers).json()
     assert body["configured"] is True
     assert "wvp.internal" not in str(body)
+
+
+def test_sample_recognition_is_bound_to_its_station(client, admin_headers, site_id):
+    spillway = _station(client, admin_headers, site_id, "QS-VIDEO-SPILL")
+    res = client.post(
+        "/api/video-gauge/recognize/sample",
+        json={"site_id": site_id, "station_id": spillway["id"], "sample_id": "camera", "threshold": 0.5},
+        headers=admin_headers,
+    )
+    assert res.status_code == 422
+    assert "QS-WL-UP" in res.json()["detail"]

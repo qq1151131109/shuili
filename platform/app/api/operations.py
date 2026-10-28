@@ -925,8 +925,11 @@ def approve_gate_operation(
     record = _operation_or_404(db, operation_id, user)
     if record.status != "pending":
         raise HTTPException(status_code=409, detail="只有待批准的操作票可以批准")
+    actor = user.full_name or user.username
+    if record.applicant == actor and user.role != "admin":
+        raise HTTPException(status_code=403, detail="不能批准自己提交的操作票，请由其他管理员批准")
     record.status = "approved"
-    record.approver = user.full_name or user.username
+    record.approver = actor
     record.approval_note = payload.note
     record.approved_at = platform_now()
     record.updated_at = record.approved_at

@@ -1,7 +1,8 @@
 import { CameraOutlined, CloudUploadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Descriptions, Empty, Form, Image, Input, InputNumber, List, Modal, Radio, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
@@ -175,6 +176,45 @@ const SOURCE_LABEL: Record<string, { text: string; color: string }> = {
 
 const DIAGNOSTIC_COLOR: Record<string, string> = { error: 'red', warn: 'orange', info: 'blue' };
 
+const SAMPLE_CATALOG = [
+  { value: 'camera', label: '摄像头样图（小数 E 形尺）', stationCode: 'QS-WL-UP' },
+  { value: 'pillars', label: '多柱样图（整数刻度，应拒绝读数）', stationCode: 'QS-WL-DOWN' },
+];
+
+type GroupedDiagnostic = {
+  code: string;
+  level: Diagnostic['level'];
+  label: string;
+  detail: string;
+  stations: string[];
+  station_id: number | null;
+};
+
+const LEVEL_ORDER: Record<Diagnostic['level'], number> = { error: 0, warn: 1, info: 2 };
+
+function groupDiagnostics(items: Diagnostic[]): GroupedDiagnostic[] {
+  const grouped = new Map<string, GroupedDiagnostic>();
+  for (const item of items) {
+    const [first, ...rest] = item.title.split('：');
+    const stationName = rest.length ? first : '全站';
+    const label = rest.length ? rest.join('：') : item.title;
+    const existing = grouped.get(item.code);
+    if (existing) {
+      if (!existing.stations.includes(stationName)) existing.stations.push(stationName);
+    } else {
+      grouped.set(item.code, {
+        code: item.code,
+        level: item.level,
+        label,
+        detail: item.detail,
+        stations: [stationName],
+        station_id: item.station_id,
+      });
+    }
+  }
+  return [...grouped.values()].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || b.stations.length - a.stations.length);
+}
+
 function levelText(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(3) : '未出数';
 }
@@ -193,7 +233,9 @@ export function VideoGaugePage() {
   const qc = useQueryClient();
   const canReview = user?.role === 'admin' || user?.role === 'manager';
   const canRecognize = user?.role !== 'viewer';
-  const [selected, setSelected] = useState<number | null>(null);
+  const [searchParams] = useSearchParams();
+  const stationParam = Number(searchParams.get('station'));
+  const [selected, setSelected] = useState<number | null>(Number.isFinite(stationParam) && stationParam > 0 ? stationParam : null);
   const [activeTab, setActiveTab] = useState('points');
   const [imageMode, setImageMode] = useState<'video' | 'annotated' | 'original'>('video');
   const [recognizeOpen, setRecognizeOpen] = useState(false);
@@ -225,6 +267,19 @@ export function VideoGaugePage() {
     enabled: Boolean(siteId && activeId),
   });
 
+  const lastSite = useRef(siteId);
+  useEffect(() => {
+    if (lastSite.current === siteId) return;
+    lastSite.current = siteId;
+    setSelected(null);
+    setImageMode('video');
+  }, [siteId]);
+  useEffect(() => {
+    if (selected != null && points.data && !points.data.some((item) => item.station_id === selected)) {
+      setSelected(null);
+    }
+  }, [points.data, selected]);
+
   async function refresh() {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ['video-gauge-points', siteId] }),
@@ -235,10 +290,10 @@ export function VideoGaugePage() {
   }
 
   const recognize = useMutation({
-    mutationFn: (values: { sample_id: string; threshold: number }) =>
+    mutationFn: (values: { sample_id: string }) =>
       api<GaugeReading>('/api/video-gauge/recognize/sample', {
         method: 'POST',
-        body: jsonBody({ site_id: siteId, station_id: activeId, ...values }),
+        body: jsonBody({ site_id: siteId, station_id: activeId, threshold: 0.5, ...values }),
       }),
     onSuccess: async (row) => {
       message.success(row.status === 'estimated' ? `识别完成：${levelText(row.level_m)} m` : `识别完成：${READING_STATUS[row.status]?.text || row.status}`);
@@ -291,10 +346,12 @@ export function VideoGaugePage() {
 
   const point = detail.data?.point;
   const calibration = detail.data?.calibration;
+  const sampleOptions = SAMPLE_CATALOG.filter((option) => option.stationCode === point?.station_code);
   const latest = point?.latest;
   const readings = detail.data?.readings || [];
   const pointDiagnostics = detail.data?.diagnostics || [];
   const allDiagnostics = diagnostics.data || [];
+  const groupedDiagnostics = groupDiagnostics(allDiagnostics);
   const totalReadings = (points.data || []).reduce((sum, item) => sum + item.readings_24h, 0);
   const failedReadings = (points.data || []).reduce((sum, item) => sum + item.failed_24h, 0);
   const pendingReviews = (points.data || []).reduce((sum, item) => sum + item.pending_reviews, 0);
@@ -319,7 +376,12 @@ export function VideoGaugePage() {
         extra={
           <Space wrap>
             <Tag color={onlineChannels > 0 ? 'success' : 'default'}>{onlineChannels > 0 ? '视频已接入' : '实时视频未接入'}</Tag>
-            <Button icon={<CameraOutlined />} onClick={() => { recognizeForm.setFieldsValue({ sample_id: 'camera', threshold: 0.5 }); setRecognizeOpen(true); }} disabled={!canRecognize || !activeId}>识别样图</Button>
+            <Button
+              icon={<CameraOutlined />}
+              title={sampleOptions.length ? undefined : '该点位没有离线样图，请上传现场照片'}
+              onClick={() => { recognizeForm.setFieldsValue({ sample_id: sampleOptions[0]?.value }); setRecognizeOpen(true); }}
+              disabled={!canRecognize || !activeId || sampleOptions.length === 0}
+            >识别样图</Button>
             <Upload accept="image/*" showUploadList={false} beforeUpload={(file) => { void upload.mutate(file); return false; }}>
               <Button icon={<CloudUploadOutlined />} loading={upload.isPending} disabled={!canRecognize || !activeId}>上传识别</Button>
             </Upload>
@@ -330,10 +392,10 @@ export function VideoGaugePage() {
       <Row gutter={[12, 12]} className="section-row">
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="水尺点位" value={points.data?.length || 0} /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="在线视频通道" value={`${onlineChannels}/${channels.data?.length || 0}`} /></Card></Col>
-        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="24h 识别成功率" value={totalReadings ? Math.round(((totalReadings - failedReadings) / totalReadings) * 100) : 0} suffix="%" /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="24h 识别" value={totalReadings} suffix="条" /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="24h 未出数" value={failedReadings} suffix="条" valueStyle={failedReadings ? { color: '#cf1322' } : undefined} /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="待复核" value={pendingReviews} /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="异常" value={problemItems.length} /></Card></Col>
-        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="最近识别" value={latest ? formatBusinessTime(latest.captured_at).slice(5) : '暂无'} valueStyle={{ fontSize: 18, whiteSpace: 'nowrap' }} /></Card></Col>
       </Row>
 
       <Tabs
@@ -359,7 +421,9 @@ export function VideoGaugePage() {
                                 <Tag color={state.color}>{state.text}</Tag>
                               </div>
                               <div className="vg-point-meta" title={`${item.station_code} · ${item.channel_name || '未登记通道'}`}>{item.station_code} · {item.channel_name || '未登记通道'}</div>
-                              <div className="vg-point-value">{levelText(item.latest?.level_m)}<small>m</small></div>
+                              <div className={`vg-point-value${item.latest?.level_m == null ? ' is-empty' : ''}`}>
+                                {item.latest?.level_m != null ? <>{levelText(item.latest.level_m)}<small>m 尺面</small></> : item.latest ? '未出数' : '—'}
+                              </div>
                               <div className="vg-point-tags">
                                 {item.latest?.source && SOURCE_LABEL[item.latest.source] && <Tag color={SOURCE_LABEL[item.latest.source].color}>{SOURCE_LABEL[item.latest.source].text}</Tag>}
                                 {item.channel_status !== 'online' && <Tag>视频未接入</Tag>}
@@ -400,7 +464,9 @@ export function VideoGaugePage() {
                         <Col xl={11} span={24}>
                           <div className="vg-reading">
                             <div className="vg-reading-label">尺面读数</div>
-                            <div className={`vg-reading-value${latest?.level_m == null ? ' is-empty' : ''}`}>{levelText(latest?.level_m)}<span>m</span></div>
+                            <div className={`vg-reading-value${latest?.level_m == null ? ' is-empty' : ''}`}>
+                              {latest?.level_m != null ? <>{levelText(latest.level_m)}<span>m</span></> : latest ? '未出数' : '无记录'}
+                            </div>
                             <Space wrap size={6}>
                               {latest && <Tag color={READING_STATUS[latest.status]?.color}>{READING_STATUS[latest.status]?.text || latest.status}</Tag>}
                               {latest?.source && SOURCE_LABEL[latest.source] && <Tag color={SOURCE_LABEL[latest.source].color}>{SOURCE_LABEL[latest.source].text}</Tag>}
@@ -434,6 +500,9 @@ export function VideoGaugePage() {
                         <Col xl={12} span={24}>
                           <Card size="small" title="与本站水位对比">
                             {detail.data?.compare ? (
+                              detail.data.compare.video_converted == null && !detail.data.compare.comparable ? (
+                                <Alert type="info" showIcon message="水尺未标定，暂不与雷达/人工水位比较" description="填写水位基值并完成现场比测后再比较。" />
+                              ) : (
                               <Descriptions column={1} size="small">
                                 <Descriptions.Item label="雷达/人工参考值">{levelText(detail.data.compare.reference_value)} {detail.data.compare.reference_unit}<Typography.Text type="secondary">（{formatBusinessTime(detail.data.compare.reference_ts)}）</Typography.Text></Descriptions.Item>
                                 <Descriptions.Item label="视频读数">{levelText(detail.data.compare.video_value)} m{detail.data.compare.video_converted != null ? `（换算 ${levelText(detail.data.compare.video_converted)} m）` : ''}</Descriptions.Item>
@@ -441,8 +510,11 @@ export function VideoGaugePage() {
                                 <Descriptions.Item label="偏差">{detail.data.compare.deviation != null ? `${detail.data.compare.deviation.toFixed(3)} m` : '—'}</Descriptions.Item>
                                 <Descriptions.Item label="可比性"><Tag color={detail.data.compare.comparable ? 'success' : 'gold'}>{detail.data.compare.comparable ? '同基准可比' : detail.data.compare.video_converted == null ? '基准未标定' : '仅参考'}</Tag></Descriptions.Item>
                               </Descriptions>
+                              )
                             ) : <Empty description={point?.comparable ? '本站暂无雷达/人工水位观测' : '暂无本站水位可比数据'} image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-                            <Typography.Paragraph type="secondary" className="vg-note">{detail.data?.compare?.note || (point?.comparable ? '水尺已标定，但本站没有可比的雷达/人工水位观测。' : '填写水位基值与修正值并完成现场比测后，才能与雷达/人工水位同基准比较。')}</Typography.Paragraph>
+                            {!(detail.data?.compare && detail.data.compare.video_converted == null && !detail.data.compare.comparable) && (
+                              <Typography.Paragraph type="secondary" className="vg-note">{detail.data?.compare?.note || (point?.comparable ? '水尺已标定，但本站没有可比的雷达/人工水位观测。' : '填写水位基值与修正值并完成现场比测后，才能与雷达/人工水位同基准比较。')}</Typography.Paragraph>
+                            )}
                           </Card>
                         </Col>
                         <Col xl={12} span={24}>
@@ -470,7 +542,7 @@ export function VideoGaugePage() {
                           columns={[
                             { title: '识别时间', dataIndex: 'captured_at', width: 150, render: (value) => formatBusinessTime(value) },
                             { title: '读数', dataIndex: 'level_m', width: 110, render: (value, row) => (
-                              <Space size={4}><span>{levelText(value)} m</span>{row.source === 'sample' && <Tag color="orange">样例</Tag>}</Space>
+                              <Space size={4}><span>{value == null ? '未出数' : `${levelText(value)} m`}</span>{row.source === 'sample' && <Tag color="orange">样例</Tag>}</Space>
                             ) },
                             { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={READING_STATUS[value]?.color}>{READING_STATUS[value]?.text || value}</Tag> },
                             { title: '锚点 / 残差', width: 120, render: (_: unknown, row: GaugeReading) => `${row.anchors_count} / ${row.residual_m != null ? `${(row.residual_m * 1000).toFixed(1)}mm` : '—'}` },
@@ -514,7 +586,7 @@ export function VideoGaugePage() {
                   </Card>
                 </Col>
                 <Col xl={10} span={24}>
-                  <Card title="水尺标定" size="small" loading={detail.isLoading}>
+                  <Card title={`水尺标定${point ? ` · ${point.station_name}` : ''}`} size="small" loading={detail.isLoading}>
                     {!calibration ? <Empty description="尚未配置水尺标定" /> : (
                       <>
                         <Space wrap className="section-row">
@@ -555,19 +627,30 @@ export function VideoGaugePage() {
           },
           {
             key: 'diagnostics',
-            label: `异常排查${problemItems.length ? `（${problemItems.length}）` : ''}`,
+            label: `异常排查${allDiagnostics.length ? `（${allDiagnostics.length}）` : ''}`,
             children: (
               <Card size="small" title="识别与接入诊断">
                 <Table
-                  rowKey={(row: Diagnostic) => `${row.code}-${row.station_id || 0}-${row.reading_id || 0}`}
+                  rowKey="code"
                   size="small"
                   pagination={false}
-                  dataSource={allDiagnostics}
+                  dataSource={groupedDiagnostics}
                   columns={[
                     { title: '级别', dataIndex: 'level', width: 90, render: (value) => <Tag color={DIAGNOSTIC_COLOR[value]}>{value === 'error' ? '异常' : value === 'warn' ? '注意' : '说明'}</Tag> },
-                    { title: '诊断项', dataIndex: 'title' },
+                    { title: '诊断项', dataIndex: 'label', width: 240 },
+                    { title: '涉及点位', dataIndex: 'stations', width: 240, render: (value: string[]) => value.join('、') },
                     { title: '处理建议', dataIndex: 'detail' },
-                    { title: '操作', key: 'actions', width: 90, render: (_: unknown, row: Diagnostic) => row.station_id ? <Button type="link" size="small" onClick={() => { setSelected(row.station_id); setActiveTab('points'); setImageMode('annotated'); }}>查看点位</Button> : <Typography.Text type="secondary">—</Typography.Text> },
+                    {
+                      title: '操作', key: 'actions', width: 130, render: (_: unknown, row: GroupedDiagnostic) => {
+                        if (row.code.startsWith('channel_') || row.code === 'calibration_pending') {
+                          return <Button type="link" size="small" onClick={() => setActiveTab('devices')}>去设备与标定</Button>;
+                        }
+                        if (row.stations.length === 1 && row.station_id) {
+                          return <Button type="link" size="small" onClick={() => { setSelected(row.station_id); setActiveTab('points'); setImageMode('annotated'); }}>查看点位</Button>;
+                        }
+                        return <Button type="link" size="small" onClick={() => setActiveTab('points')}>去点位值守</Button>;
+                      },
+                    },
                   ]}
                   locale={{ emptyText: '当前没有诊断项' }}
                 />
@@ -577,13 +660,11 @@ export function VideoGaugePage() {
         ]}
       />
 
-      <Modal title="识别样图" open={recognizeOpen} onCancel={() => setRecognizeOpen(false)} onOk={() => void recognizeForm.submit()} okText="开始识别" confirmLoading={recognize.isPending} destroyOnClose>
-        <Alert type="warning" showIcon message="单帧识别，不是实时视频" description="识别结果会作为样例记录留痕；多柱样图预期返回“未出数”。" />
-        <Form name="gauge-recognize" form={recognizeForm} layout="vertical" className="section-row" onFinish={(values) => recognize.mutate(values)}>
+      <Modal title={`识别样图${point ? ` · ${point.station_name}` : ''}`} open={recognizeOpen} onCancel={() => setRecognizeOpen(false)} onOk={() => void recognizeForm.submit()} okText="开始识别" confirmLoading={recognize.isPending} destroyOnClose>
+        <Form name="gauge-recognize" form={recognizeForm} layout="vertical" onFinish={(values) => recognize.mutate(values)}>
           <Form.Item name="sample_id" label="样图" rules={[{ required: true }]}>
-            <Select options={[{ value: 'camera', label: '摄像头样图（小数 E 形尺）' }, { value: 'pillars', label: '多柱样图（整数刻度，应拒绝读数）' }]} />
+            <Select options={sampleOptions.map((option) => ({ value: option.value, label: option.label }))} />
           </Form.Item>
-          <Form.Item name="threshold" label="演示阈值（m）" initialValue={0.5}><InputNumber min={0} max={100} step={0.01} style={{ width: '100%' }} /></Form.Item>
         </Form>
       </Modal>
 
