@@ -338,6 +338,7 @@ def evaluate_readings(
                     previous = "已确认" if open_alarm.status == "acked" else "未确认"
                     open_alarm.status = "closed"
                     open_alarm.closed_at = ts
+                    open_alarm.closed_by = "系统自动"
                     open_alarm.close_note = f"监测值恢复正常，系统自动关闭（原状态：{previous}）"
                     open_by_rule.pop(rule.id, None)
                     db.flush()
@@ -434,10 +435,11 @@ def ack_alarm(db: Session, alarm: Alarm, username: str) -> Alarm:
     return alarm
 
 
-def close_alarm(db: Session, alarm: Alarm, note: str = "") -> Alarm:
+def close_alarm(db: Session, alarm: Alarm, note: str = "", closed_by: str = "") -> Alarm:
     if alarm.status != "closed":
         alarm.status = "closed"
         alarm.closed_at = platform_now()
+        alarm.closed_by = closed_by
         alarm.close_note = note
         db.flush()
     return alarm
@@ -543,3 +545,51 @@ def alarm_stats(
             "unclosed_statuses": ["open", "acked"],
         },
     }
+
+
+def reconcile_with_current(db: Session, site_id: int) -> list[int]:
+    """按当前最新实测复核未闭环的阈值类预警。
+
+    条件已经不满足的自动关闭并写明依据；趋势/外推/复合类规则不在这里处理，
+    仍由规则引擎在下一次上报时判断。返回被关闭的预警 ID。
+    """
+    now = platform_now()
+    closed: list[int] = []
+    rows = db.execute(
+        select(Alarm, AlarmRule)
+        .join(AlarmRule, AlarmRule.id == Alarm.rule_id)
+        .where(
+            Alarm.site_id == site_id,
+            Alarm.status.in_(["open", "acked"]),
+        )
+    ).all()
+    for alarm, rule in rows:
+        if (rule.rule_type or "threshold") != "threshold":
+            continue
+        latest = db.execute(
+            select(Measurement.value)
+            .where(
+                Measurement.site_id == site_id,
+                Measurement.station_id == alarm.station_id,
+                Measurement.metric == alarm.metric,
+                Measurement.quality == "ok",
+            )
+            .order_by(Measurement.ts.desc())
+            .limit(1)
+        ).first()
+        if latest is None:
+            continue
+        value = float(latest[0])
+        if condition_match(rule, value):
+            continue
+        previous = "已确认" if alarm.status == "acked" else "未确认"
+        alarm.status = "closed"
+        alarm.closed_at = now
+        alarm.closed_by = "系统自动"
+        alarm.close_note = (
+            f"按当前实测 {value:g} 复核，已不满足规则“{rule.name}”，系统自动关闭（原状态：{previous}）"
+        )
+        closed.append(alarm.id)
+    if closed:
+        db.flush()
+    return closed

@@ -19,6 +19,7 @@ import {
   useMap,
 } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import './gis-visual.css';
 import type { DikeSegment, Hazard, InspectionPoint, InspectionTrackPoint, RiskSource, Site } from '../../types/api';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
 import { twinStationIdForMetric } from '../twin/stationMap';
@@ -248,9 +249,8 @@ export function GisMap({
   const [boxResult, setBoxResult] = useState<BoxResult | null>(null);
   const [boxBounds, setBoxBounds] = useState<GeoBounds | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const [legendOpen, setLegendOpen] = useState(() => (
-    typeof window === 'undefined' ? false : window.innerWidth > 600 && window.innerHeight >= 900
-  ));
+  const [legendOpen, setLegendOpen] = useState(false);
+  const attentionCount = stations.filter((station) => !isCameraStation(station) && stationState(station) !== 'normal').length;
 
   const located = useMemo(
     () => stations.filter((station) => hasCoordinate(station.lat) && hasCoordinate(station.lon)),
@@ -473,24 +473,27 @@ export function GisMap({
       {!showStationCard && !measurePanel && !boxResult && (
         <div className={`gis-legend${legendOpen ? ' is-open' : ''}`} aria-label="一张图图例">
           <button type="button" className="gis-legend-toggle" aria-expanded={legendOpen} onClick={() => setLegendOpen((open) => !open)}>
-            <b>图例</b><span>{legendOpen ? '收起' : '展开'}</span>
+            <b>图例 · {attentionCount} 个异常/关注点</b><span>{legendOpen ? '收起' : '展开'}</span>
           </button>
           {legendOpen && (
             <div className="gis-legend-body">
-              <span><i style={{ background: STATE_META.normal.color }} />正常</span>
-              <span><i style={{ background: STATE_META.warn.color }} />关注</span>
-              <span><i style={{ background: STATE_META.danger.color }} />预警</span>
-              <span className="is-secondary"><i style={{ background: STATE_META.quality.color }} />数据质量</span>
-              <span><i style={{ background: STATE_META.offline.color }} />离线</span>
-              <span className="is-secondary"><i style={{ background: STATE_META.stale.color }} />超时</span>
-              <span><i style={{ background: STATE_META.no_data.color }} />无数据</span>
-              <span><i className="gis-legend-camera" />视频点</span>
-              <span><i className="gis-legend-diamond" />危险源</span>
-              <span><i className="gis-legend-hazard" />隐患</span>
-              <span><i className="gis-legend-dike" />堤防</span>
-              <span><i className="gis-legend-inspection" />巡查点</span>
-              <span className="is-secondary"><i className="gis-legend-track" />巡查轨迹</span>
-              <span className="is-secondary"><i className="gis-legend-cluster" />聚合对象</span>
+              <section className="gis-legend-group" aria-label="监测状态">
+                <b>监测状态 · 实心点</b>
+                {(['danger', 'warn', 'quality', 'offline', 'stale', 'no_data', 'normal'] as const).map((state) => (
+                  <span key={state}><i style={{ background: STATE_META[state].color }} />{STATE_META[state].label}</span>
+                ))}
+                <span><i className="gis-legend-selected" />选中点双环</span>
+              </section>
+              <details className="gis-legend-group">
+                <summary>工程对象与巡查 · 空心点 / 轨迹</summary>
+                <span><i className="gis-legend-camera" />视频点</span>
+                <span><i className="gis-legend-diamond" />危险源</span>
+                <span><i className="gis-legend-hazard" />隐患</span>
+                <span><i className="gis-legend-dike" />堤防</span>
+                <span><i className="gis-legend-inspection" />巡查点</span>
+                <span><i className="gis-legend-track" />巡查轨迹</span>
+                <span><i className="gis-legend-cluster" />聚合对象</span>
+              </details>
               <small>{basemapName}{basemapAttribution ? ` · ${basemapAttribution}` : ''} · 非测绘成果</small>
             </div>
           )}
@@ -651,12 +654,40 @@ function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOp
 }) {
   const map = useMap();
   const [zoom, setZoom] = useState(map.getZoom());
+  const [viewport, setViewport] = useState(() => ({ size: map.getSize(), bounds: map.getBounds() }));
   useEffect(() => {
-    const handleZoom = () => setZoom(map.getZoom());
-    map.on('zoomend', handleZoom);
-    return () => { map.off('zoomend', handleZoom); };
+    const handleView = () => { setZoom(map.getZoom()); setViewport({ size: map.getSize(), bounds: map.getBounds() }); };
+    map.on('moveend resize', handleView);
+    return () => { map.off('moveend resize', handleView); };
   }, [map]);
-  const clusters = useMemo(() => clusterObjects(objects, zoom), [objects, zoom]);
+  const clusters = useMemo(() => {
+    // 选中点始终独立显示，保留真实坐标，不被坝址聚合吞掉。
+    const selected = objects.filter((object) => object.kind === 'station' && object.id === selectedStationId);
+    const rest = objects.filter((object) => object.kind !== 'station' || object.id !== selectedStationId);
+    return [...clusterObjects(rest, zoom), ...clusterObjects(selected, 18)];
+  }, [objects, zoom, selectedStationId]);
+  const visibleLabelIds = useMemo(() => {
+    const size = viewport.size;
+    const candidates = clusters.flatMap((cluster) => cluster.objects.length === 1 ? cluster.objects : [])
+      .filter((object) => object.kind === 'station' && (object.id === selectedStationId || stationState(object.station) !== 'normal'))
+      .sort((a, b) => {
+        const rank = (object: MapObject) => object.id === selectedStationId ? -1 : object.kind === 'station'
+          ? ['danger', 'warn', 'quality', 'offline', 'stale', 'no_data'].indexOf(stationState(object.station)) : 9;
+        return rank(a) - rank(b) || a.id - b.id;
+      });
+    const boxes: Array<{ x: number; y: number }> = [];
+    const ids = new Set<number>();
+    for (const object of candidates) {
+      if (!viewport.bounds.contains([object.lat, object.lon])) continue;
+      const point = map.latLngToContainerPoint([object.lat, object.lon]);
+      if (point.x < 20 || point.x > size.x - 20 || point.y < 35 || point.y > size.y - 20) continue;
+      if (boxes.some((box) => Math.abs(box.x - point.x) < 210 && Math.abs(box.y - point.y) < 58)) continue;
+      ids.add(object.id);
+      boxes.push(point);
+      if (ids.size >= 4) break;
+    }
+    return ids;
+  }, [clusters, map, selectedStationId, viewport]);
 
   return (
     <>
@@ -683,6 +714,7 @@ function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOp
           <ObjectMarker
             key={`${object.kind}-${object.id}`}
             object={object}
+            permanentLabel={visibleLabelIds.has(object.id) && object.kind === 'station'}
             alarms={alarms}
             selectedStationId={selectedStationId}
             onSelectStation={onSelectStation}
@@ -696,8 +728,9 @@ function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOp
   );
 }
 
-function ObjectMarker({ object, alarms, selectedStationId, onSelectStation, onOpenRisk, onOpenCamera, onOpenInspection }: {
+function ObjectMarker({ object, permanentLabel, alarms, selectedStationId, onSelectStation, onOpenRisk, onOpenCamera, onOpenInspection }: {
   object: MapObject;
+  permanentLabel: boolean;
   alarms: SnapshotAlarm[];
   selectedStationId: number | null;
   onSelectStation: (stationId: number) => void;
@@ -711,16 +744,22 @@ function ObjectMarker({ object, alarms, selectedStationId, onSelectStation, onOp
     const selected = object.id === selectedStationId;
     const alarmCount = alarmsForStation(alarms, object.id).length;
     return (
-      <CircleMarker
-        center={[object.lat, object.lon]}
-        radius={selected ? 13 : alarmCount > 0 ? 10 : 8}
-        pathOptions={{ color: '#ffffff', weight: 2.5, fillColor: meta.color, fillOpacity: 0.94, bubblingMouseEvents: false }}
-        eventHandlers={{ click: () => onSelectStation(object.id) }}
-      >
-        <Tooltip permanent={state === 'danger' && !selected} direction="top" offset={[0, -8]} className="gis-station-label">
-          {stationLabel(object.station)}
-        </Tooltip>
-      </CircleMarker>
+      <>
+        {(selected || state !== 'normal') && (
+          <CircleMarker center={[object.lat, object.lon]} radius={selected ? 17 : 13}
+            pathOptions={{ className: selected ? 'gis-point-halo is-selected' : 'gis-point-halo', color: selected ? '#123f57' : meta.color, weight: selected ? 3 : 2, fillOpacity: 0, opacity: 0.9, interactive: false }} />
+        )}
+        <CircleMarker
+          center={[object.lat, object.lon]}
+          radius={selected ? 10 : alarmCount > 0 || state !== 'normal' ? 9 : 6}
+          pathOptions={{ className: `gis-monitor-point is-${state}`, color: '#ffffff', weight: 2.5, fillColor: meta.color, fillOpacity: 1, bubblingMouseEvents: false }}
+          eventHandlers={{ click: () => onSelectStation(object.id) }}
+        >
+          <Tooltip permanent={permanentLabel} direction="top" offset={[0, -15]} className={`gis-station-label${permanentLabel ? ' is-priority' : ''}`}>
+            <b>{meta.label}</b> · {stationLabel(object.station)}
+          </Tooltip>
+        </CircleMarker>
+      </>
     );
   }
 

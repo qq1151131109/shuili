@@ -2,7 +2,8 @@ import { CheckCircleOutlined, PhoneOutlined, PlusOutlined } from '@ant-design/ic
 import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
@@ -33,6 +34,7 @@ type Callout = {
   notified_at: string;
   answered: boolean;
   answered_at: string | null;
+  answer_method: string;
   note: string;
   recorded_by: string;
 };
@@ -56,6 +58,7 @@ const SHIFT_STATUS: Record<string, { text: string; color: string }> = {
   handed_over: { text: '已交接', color: 'success' },
 };
 const CHANNELS: Record<string, string> = { phone: '电话', sms: '短信', voice: '语音电话', wecom: '企业微信' };
+const ANSWER_METHODS: Record<string, string> = { callback: '电话回拨', sms_reply: '短信回复', in_person: '当面确认', wecom_reply: '企业微信回复', other: '其他方式' };
 
 export function DutyPage() {
   const { siteId } = useSite();
@@ -66,14 +69,39 @@ export function DutyPage() {
   const [shiftOpen, setShiftOpen] = useState(false);
   const [handover, setHandover] = useState<Shift | null>(null);
   const [calloutOpen, setCalloutOpen] = useState(false);
+  const [answering, setAnswering] = useState<Callout | null>(null);
+  const [params, setParams] = useSearchParams();
   const [shiftForm] = Form.useForm();
   const [handoverForm] = Form.useForm();
   const [calloutForm] = Form.useForm();
+  const [answerForm] = Form.useForm();
+  const linkedAlarmId = Number(params.get('callout_alarm') || 0) || null;
 
   const summary = useQuery({ queryKey: ['duty-summary', siteId], queryFn: () => api<DutySummary>(`/api/duty/summary?site_id=${siteId}`), enabled: Boolean(siteId) });
   const shifts = useQuery({ queryKey: ['duty-shifts', siteId], queryFn: () => api<Shift[]>(`/api/duty/shifts?site_id=${siteId}&limit=60`), enabled: Boolean(siteId) });
   const callouts = useQuery({ queryKey: ['duty-callouts', siteId], queryFn: () => api<Callout[]>(`/api/duty/callouts?site_id=${siteId}&days=30`), enabled: Boolean(siteId) });
   const alarms = useQuery({ queryKey: ['duty-alarms', siteId], queryFn: () => api<AlarmRow[]>(`/api/alarms?site_id=${siteId}&status=open,acked&limit=20`), enabled: Boolean(siteId) });
+  const linkedAlarm = useQuery({ queryKey: ['duty-linked-alarm', siteId, linkedAlarmId], enabled: Boolean(siteId && linkedAlarmId), queryFn: () => api<AlarmRow>(`/api/alarms/${linkedAlarmId}`) });
+
+  // 从预警页“登记叫应”跳转过来时，直接带出关联预警并打开登记框。
+  useEffect(() => {
+    if (!linkedAlarmId || !linkedAlarm.data) return;
+    calloutForm.resetFields();
+    calloutForm.setFieldsValue({ channel: 'phone', alarm_id: linkedAlarmId });
+    setCalloutOpen(true);
+    const next = new URLSearchParams(params);
+    next.delete('callout_alarm');
+    setParams(next, { replace: true });
+  }, [linkedAlarmId, linkedAlarm.data, calloutForm, params, setParams]);
+
+  const alarmOptions = useMemo(() => {
+    const options = (alarms.data || []).map((item) => ({ value: item.id, label: `#${item.id} ${item.message}` }));
+    const linked = linkedAlarm.data;
+    if (linked && !options.some((item) => item.value === linked.id)) {
+      options.unshift({ value: linked.id, label: `#${linked.id} ${linked.message}` });
+    }
+    return options;
+  }, [alarms.data, linkedAlarm.data]);
 
   async function refresh() {
     await Promise.all([
@@ -124,9 +152,12 @@ export function DutyPage() {
   });
 
   const answerCallout = useMutation({
-    mutationFn: (id: number) => api(`/api/duty/callouts/${id}/answer`, { method: 'POST', body: jsonBody({ note: '已应答' }) }),
+    mutationFn: ({ id, ...values }: { id: number; note: string; answer_method: string; answered_at: string }) =>
+      api(`/api/duty/callouts/${id}/answer`, { method: 'POST', body: jsonBody(values) }),
     onSuccess: async () => {
-      message.success('已登记应答');
+      message.success('应答已登记');
+      setAnswering(null);
+      answerForm.resetFields();
       await refresh();
     },
     onError: (error) => message.error(error instanceof Error ? error.message : '登记失败'),
@@ -159,6 +190,9 @@ export function DutyPage() {
         </Row>
       )}
 
+      {onDuty.length > 1 && (
+        <Alert className="section-row" type="error" showIcon message={`存在 ${onDuty.length} 个在岗班次`} description="同一水库只能有一个在岗班次。请对历史班次点“交接班”补登交接事项。" />
+      )}
       {onDuty.length > 0 && (
         <Card size="small" className="section-row" title="当前在岗">
           <Space wrap>
@@ -217,12 +251,12 @@ export function DutyPage() {
             { title: '电话', dataIndex: 'phone', width: 130, render: (value) => value || '—' },
             { title: '渠道', dataIndex: 'channel', width: 100, render: (value) => CHANNELS[value] || value },
             { title: '关联预警', dataIndex: 'alarm_id', width: 100, render: (value) => value ? `#${value}` : '—' },
-            { title: '应答', dataIndex: 'answered', width: 150, render: (value, row) => value ? <Tag color="success">已应答 {row.answered_at ? formatBusinessTime(row.answered_at) : ''}</Tag> : <Tag color="error">未应答</Tag> },
+            { title: '应答', dataIndex: 'answered', width: 190, render: (value, row) => value ? <Tag color="success">已应答 {row.answered_at ? formatBusinessTime(row.answered_at) : ''}{row.answer_method ? ` · ${ANSWER_METHODS[row.answer_method] || row.answer_method}` : ''}</Tag> : <Tag color="error">未应答</Tag> },
             { title: '登记人', dataIndex: 'recorded_by', width: 100, render: (value) => value || '—' },
             ...(canCallout ? [{
               title: '操作', width: 100, render: (_v: unknown, row: Callout) => row.answered
                 ? <Typography.Text type="secondary">—</Typography.Text>
-                : <Button type="link" size="small" icon={<CheckCircleOutlined />} onClick={() => answerCallout.mutate(row.id)}>登记应答</Button>,
+                : <Button type="link" size="small" icon={<CheckCircleOutlined />} onClick={() => { answerForm.setFieldsValue({ answered_at: dayjs(), answer_method: 'callback', note: '' }); setAnswering(row); }}>登记应答</Button>,
             }] : []),
           ]}
           expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary">{row.note || '未填写备注'}</Typography.Paragraph> }}
@@ -269,9 +303,20 @@ export function DutyPage() {
             <Col span={12}><Form.Item name="channel" label="渠道" rules={[{ required: true }]}><Select options={Object.entries(CHANNELS).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
           </Row>
           <Form.Item name="alarm_id" label="关联预警（可选）">
-            <Select allowClear showSearch optionFilterProp="label" placeholder="选择本次叫应对应的预警" options={(alarms.data || []).map((item) => ({ value: item.id, label: `#${item.id} ${item.message}` }))} />
+            <Select allowClear showSearch optionFilterProp="label" placeholder="选择本次叫应对应的预警" options={alarmOptions} />
           </Form.Item>
           <Form.Item name="note" label="备注"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="登记应答" open={Boolean(answering)} onCancel={() => setAnswering(null)} onOk={() => void answerForm.submit()} okText="保存应答" confirmLoading={answerCallout.isPending} destroyOnClose>
+        <Typography.Paragraph type="secondary">{answering ? `${answering.person_name}${answering.phone ? ` · ${answering.phone}` : ''}；请如实登记对方答复方式和时间，不能只写“已应答”。` : ''}</Typography.Paragraph>
+        <Form form={answerForm} layout="vertical" onFinish={(values) => answering && answerCallout.mutate({ id: answering.id, note: values.note || '', answer_method: values.answer_method, answered_at: (values.answered_at as Dayjs).format('YYYY-MM-DDTHH:mm:ss') })}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="answer_method" label="应答方式" rules={[{ required: true, message: '请选择应答方式' }]}><Select options={Object.entries(ANSWER_METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="answered_at" label="应答时间" rules={[{ required: true, message: '请填写应答时间' }]}><DatePicker showTime style={{ width: '100%' }} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="note" label="应答内容"><Input.TextArea rows={3} placeholder="例如：已收到，马上到岗；或：正在外地，请联络副值班。" /></Form.Item>
         </Form>
       </Modal>
     </div>

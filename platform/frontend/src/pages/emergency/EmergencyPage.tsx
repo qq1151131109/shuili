@@ -1,7 +1,8 @@
 import { AlertOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
@@ -17,6 +18,7 @@ type EmergencyEvent = {
   status: string;
   source: string;
   alarm_id: number | null;
+  alarm_message: string | null;
   command_lead: string;
   measures: string;
   started_at: string;
@@ -77,6 +79,8 @@ export function EmergencyPage() {
   const [editing, setEditing] = useState<EmergencyEvent | null>(null);
   const [closing, setClosing] = useState<EmergencyEvent | null>(null);
   const [startForm] = Form.useForm();
+  const [params, setParams] = useSearchParams();
+  const linkedAlarmId = Number(params.get('start_alarm') || 0) || null;
   const [editForm] = Form.useForm();
   const [closeForm] = Form.useForm();
 
@@ -85,6 +89,30 @@ export function EmergencyPage() {
   const records = useQuery({ queryKey: ['emergency-records', siteId], queryFn: () => api<ManagementRecord[]>(`/api/management-records?site_id=${siteId}`), enabled: Boolean(siteId) });
   const docs = useQuery({ queryKey: ['emergency-docs', siteId], queryFn: () => api<KnowledgeDocument[]>(`/api/knowledge/docs?site_id=${siteId}`), enabled: Boolean(siteId) });
   const alarms = useQuery({ queryKey: ['emergency-alarms', siteId], queryFn: () => api<AlarmRow[]>(`/api/alarms?site_id=${siteId}&status=open,acked&limit=20`), enabled: Boolean(siteId) });
+  const linkedAlarm = useQuery({ queryKey: ['emergency-linked-alarm', siteId, linkedAlarmId], enabled: Boolean(siteId && linkedAlarmId), queryFn: () => api<AlarmRow>(`/api/alarms/${linkedAlarmId}`) });
+
+  // 从预警页“启动应急响应”跳转过来：带出关联预警，但标题和级别仍需人工确认。
+  useEffect(() => {
+    if (!linkedAlarmId || !linkedAlarm.data) return;
+    startForm.resetFields();
+    startForm.setFieldsValue({
+      event_type: 'flood', level: 'IV', command_lead: '', measures: '',
+      alarm_id: linkedAlarmId,
+      title: linkedAlarm.data.message.slice(0, 60),
+    });
+    setStartOpen(true);
+    const next = new URLSearchParams(params);
+    next.delete('start_alarm');
+    setParams(next, { replace: true });
+  }, [linkedAlarmId, linkedAlarm.data, startForm, params, setParams]);
+
+  const alarmOptions = (() => {
+    const options = (alarms.data || []).map((item) => ({ value: item.id, label: `#${item.id} ${item.message}` }));
+    if (linkedAlarm.data && !options.some((item) => item.value === linkedAlarm.data!.id)) {
+      options.unshift({ value: linkedAlarm.data.id, label: `#${linkedAlarm.data.id} ${linkedAlarm.data.message}` });
+    }
+    return options;
+  })();
 
   async function refresh() {
     await Promise.all([
@@ -95,7 +123,10 @@ export function EmergencyPage() {
   }
 
   const start = useMutation({
-    mutationFn: (values: Record<string, unknown>) => api('/api/emergency/events', { method: 'POST', body: jsonBody({ site_id: siteId, ...values }) }),
+    mutationFn: (values: Record<string, unknown>) => api('/api/emergency/events', {
+      method: 'POST',
+      body: jsonBody({ site_id: siteId, ...values, source: values.alarm_id ? 'alarm' : values.source || 'manual' }),
+    }),
     onSuccess: async () => {
       message.success('应急响应已启动并留痕');
       setStartOpen(false);
@@ -140,7 +171,8 @@ export function EmergencyPage() {
         source: '管理台账',
         title: item.title,
         date: item.occurred_on,
-        status: item.status,
+        // 已登记但没有原件时按“缺失”显示，避免状态与附件列互相矛盾。
+        status: item.file_url || item.status !== 'registered' ? item.status : 'missing',
         fileUrl: item.file_url,
         fileName: item.file_name,
       })),
@@ -151,8 +183,9 @@ export function EmergencyPage() {
         kind: item.category === 'plan' ? '预案' : '演练',
         source: '知识库',
         title: item.title,
-        date: (item as KnowledgeDocument & { updated_at?: string }).updated_at?.slice(0, 10) || null,
-        status: 'registered',
+        // 知识库文档没有单独的发布日期，用登记时间作“登记日期”，不要用更新时间冒充。
+        date: item.created_at?.slice(0, 10) || null,
+        status: item.file_url ? 'registered' : 'missing',
         fileUrl: item.file_url || '',
         fileName: item.file_name,
       })),
@@ -196,7 +229,7 @@ export function EmergencyPage() {
                       <Descriptions.Item label="指挥人员">{item.command_lead || '未填写'}</Descriptions.Item>
                       <Descriptions.Item label="启动时间">{formatBusinessTime(item.started_at)}</Descriptions.Item>
                       <Descriptions.Item label="启动人">{item.started_by || '—'}</Descriptions.Item>
-                      <Descriptions.Item label="关联预警" span={4}>{item.alarm_id ? `#${item.alarm_id}` : '未关联'}</Descriptions.Item>
+                      <Descriptions.Item label="关联预警" span={4}>{item.alarm_id ? <span>#{item.alarm_id} {item.alarm_message || '（预警内容未提供）'}</span> : '未关联'}</Descriptions.Item>
                       <Descriptions.Item label="处置措施" span={4}>{item.measures || '未填写'}</Descriptions.Item>
                     </Descriptions>
                   </Card>
@@ -283,7 +316,7 @@ export function EmergencyPage() {
             <Col span={8}><Form.Item name="command_lead" label="指挥人员"><Input /></Form.Item></Col>
           </Row>
           <Form.Item name="alarm_id" label="关联预警（可选）">
-            <Select allowClear showSearch optionFilterProp="label" placeholder="选择触发本次响应的预警" options={(alarms.data || []).map((item) => ({ value: item.id, label: `#${item.id} ${item.message}` }))} />
+            <Select allowClear showSearch optionFilterProp="label" placeholder="选择触发本次响应的预警" options={alarmOptions} />
           </Form.Item>
           <Form.Item name="measures" label="处置措施"><Input.TextArea rows={3} placeholder="值班加密、巡查、闸门操作、下游通知等" /></Form.Item>
         </Form>

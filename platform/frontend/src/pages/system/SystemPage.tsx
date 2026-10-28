@@ -22,6 +22,65 @@ interface Meta {
   pending: string[];
 }
 
+const CAPABILITY_LABELS: Record<string, string> = {
+  auth_rbac: '登录与权限',
+  audit_log: '操作留痕',
+  sites: '水库台账',
+  stations: '测站台账',
+  measurements: '监测数据',
+  sl651_ingest: 'SL651 报文接入',
+  bulk_ingest: '批量补传',
+  alarm_engine: '预警规则引擎',
+  alarm_advanced_models: '趋势/外推/复合预警',
+  alarm_escalation: '预警升级叫应',
+  observability_metrics: '运行指标',
+  load_test_toolkit: '压力测试工具',
+  secure_uploads: '附件权限控制',
+  tenant_scope: '水库可见范围',
+  service_leases: '任务租约',
+  twin_scoped_token: '孪生临时令牌',
+  sms_notification: '短信通道',
+  inspection: '巡检闭环',
+  inspection_offline_idempotency: '离线巡检幂等',
+  station_batch_import: '测站批量导入',
+  station_instruments: '仪器检定台账',
+  data_quality: '数据质量',
+  platform_checks: '平台自检',
+  gis_layer_search: '一张图检索',
+  reports: '报表导出',
+  dashboard: '总览驾驶舱',
+  gis_one_map: '工程一张图',
+  matrix_topics: '运行管理矩阵',
+  six_mechanisms: '六项机制',
+  dike_topic: '堤防运管',
+  asset_maintenance: '资产与管护',
+  safety_appraisal: '安全鉴定',
+  discharge_curve: '水位流量曲线',
+  forecast_rehearsal: '闸门预演',
+  knowledge_rag: '知识库检索',
+  province_reporting: '省市平台上报',
+  security_hardening: '安全加固',
+  agent_ask_data: 'AI 问数',
+  agent_skills: 'Agent 技能包',
+  agent_mcp_extensions: 'Agent 扩展',
+  gb28181_video: 'GB28181 视频',
+  rtu_field_integration: '现场 RTU 联调',
+  iotdb_timeseries: 'IoTDB 时序库',
+  security_assessment: '等保测评',
+  xinchuang_adaptation: '信创适配',
+  ha_monitoring: '高可用监控',
+  professional_flood_model: '专业洪水模型',
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  admin: '系统管理员',
+  manager: '水库管理员',
+  inspector: '巡检员',
+  viewer: '查看员',
+};
+
+const capabilityLabel = (key: string) => CAPABILITY_LABELS[key] || key;
+
 export function SystemPage() {
   const { user } = useAuth();
   const { site, stations, sites } = useSite();
@@ -65,17 +124,17 @@ export function SystemPage() {
         <Descriptions column={{ xs: 1, md: 2 }} size="small" bordered>
           <Descriptions.Item label="平台名称">{health.data?.app || meta.data?.app || '—'}</Descriptions.Item>
           <Descriptions.Item label="版本">{health.data?.version || meta.data?.version || '—'}</Descriptions.Item>
-          <Descriptions.Item label="当前账号">{user?.full_name || user?.username || '—'}（{user?.role || '—'}）</Descriptions.Item>
+          <Descriptions.Item label="当前账号">{user?.full_name || user?.username || '—'}{(() => { const roleLabel = ROLE_LABELS[user?.role || ''] || user?.role || ''; return roleLabel && roleLabel !== user?.full_name ? `（${roleLabel}）` : ''; })()}</Descriptions.Item>
           <Descriptions.Item label="当前水库">{site?.name || '未选择'}</Descriptions.Item>
           <Descriptions.Item label="检查时间">{health.dataUpdatedAt ? formatBusinessTime(new Date(health.dataUpdatedAt).toISOString()) : '—'}</Descriptions.Item>
           <Descriptions.Item label="数据库类型">{health.data?.database === 'ok' ? '连接正常' : '连接异常'}</Descriptions.Item>
         </Descriptions>
       </Card>
       <Card className="section-row" title="已接入能力" extra={<Tag color="success">{meta.data?.implemented?.length || 0} 项</Tag>}>
-        <Space wrap>{(meta.data?.implemented || []).map((item) => <Tag key={item}>{item}</Tag>)}</Space>
+        <Space wrap>{(meta.data?.implemented || []).map((item) => <Tag key={item} title={item}>{capabilityLabel(item)}</Tag>)}</Space>
       </Card>
       <Card className="section-row" title="待外部依赖能力" extra={<Tag color="warning">{meta.data?.pending?.length || 0} 项</Tag>}>
-        <Space wrap>{(meta.data?.pending || []).map((item) => <Tag key={item} color="orange">{item}</Tag>)}</Space>
+        <Space wrap>{(meta.data?.pending || []).map((item) => <Tag key={item} color="orange" title={item}>{capabilityLabel(item)}</Tag>)}</Space>
       </Card>
       <Card className="section-row" title="关键运行指标">
         {metricsError && <Alert type="warning" showIcon message={metricsError} />}

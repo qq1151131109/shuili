@@ -1,5 +1,5 @@
 <template>
-    <main class="rt-root" :class="{ 'rt-embedded': embedded }" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset" :data-standalone="standalone">
+    <main class="rt-root" :class="{ 'rt-embedded': embedded, 'rt-has-alarm': status.tone !== 'normal' }" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset" :data-standalone="standalone">
         <div v-if="platformMode && platformError" class="rt-platform-badge" data-testid="platform-badge">
             <b>平台取数异常</b>
             <em>{{ platformError }}</em>
@@ -106,6 +106,12 @@
             @toggle-play="togglePlay"
             @reset="resetScenario"
         />
+        <div class="rt-view-light" role="group" aria-label="视图曝光">
+            <span>视图曝光</span>
+            <button v-for="option in exposureOptions" :key="option.value" type="button" :aria-pressed="viewExposure === option.value" @click="viewExposure = option.value">{{ option.label }}</button>
+            <small>{{ timeLabel }} · {{ daylight.phaseLabel || '时间光照' }} · {{ timeMode === 'live' ? '跟随当前' : '演示时间' }}</small>
+            <small>{{ viewExposure === 'original' ? '原始曝光' : '仅提亮视图' }} · 不改变时间与测值</small>
+        </div>
         <EnvironmentPanel
             :weather="sceneWeather" :mode="hydroWeather ? 'manual' : weatherMode" :status="hydroWeather ? '水文情景正在控制降雨特效；手动选择天气可独立覆盖特效。' : weatherStatus" :error="hydroWeather ? '' : weatherError"
             :can-follow="canFollow" :quality="quality"
@@ -166,6 +172,18 @@ const canvasState = reactive({
     toneMappingExposure: 0.98,
     shadowMapType: PCFSoftShadowMap,
 })
+
+const viewExposure = ref('auto')
+const exposureOptions = [
+    { value: 'auto', label: '自动' },
+    { value: 'bright', label: '明亮' },
+    { value: 'original', label: '原始' },
+]
+// 只调渲染曝光，不改太阳、天气、相机、现场读数或回放时间。
+watch(() => [viewExposure.value, daylight.value?.daylightFactor], ([mode, day]) => {
+    const daylightFactor = Number.isFinite(day) ? Math.max(0, Math.min(1, day)) : 1
+    canvasState.toneMappingExposure = mode === 'original' ? 0.98 : mode === 'bright' ? 1.7 : 0.98 + (1 - daylightFactor) * 0.52
+}, { immediate: true })
 
 const BASE_RAIN = 0
 const scenario = reactive({ ...SCENARIO_DEFAULTS })

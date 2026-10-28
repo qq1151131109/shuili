@@ -437,13 +437,13 @@ def create_app() -> FastAPI:
         parts = Path(path).parts
         if (
             len(parts) >= 2
-            and parts[0] in {"inspections", "certificates", "video-gauge", "knowledge", "management", "supply"}
+            and parts[0] in {"inspections", "certificates", "video-gauge", "knowledge", "management", "supply", "dispatch"}
             and parts[1] == "global"
             and parts[0] == "knowledge"
         ):
             # 全局制度/规范对所有登录用户可见，与知识库列表口径一致
             pass
-        elif len(parts) >= 2 and parts[0] in {"inspections", "certificates", "video-gauge", "knowledge", "management", "supply"}:
+        elif len(parts) >= 2 and parts[0] in {"inspections", "certificates", "video-gauge", "knowledge", "management", "supply", "dispatch"}:
             try:
                 site_id = int(parts[1])
             except ValueError as exc:

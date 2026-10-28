@@ -1,8 +1,9 @@
-import { CheckOutlined, PlayCircleOutlined, QrcodeOutlined, SyncOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Empty, Image, Input, List, Modal, Progress, Select, Space, Table, Tag, Typography, message } from 'antd';
+import { CheckOutlined, PlayCircleOutlined, QrcodeOutlined, SyncOutlined, ToolOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Checkbox, Collapse, DatePicker, Descriptions, Empty, Form, Image, Input, List, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import dayjs, { type Dayjs } from 'dayjs';
 import { api, jsonBody } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { PageHeader } from '../../components/PageChrome';
@@ -20,6 +21,7 @@ import {
 } from './offline';
 import type { InspectionCache, InspectionScope } from './offline';
 import { syncInspectionQueue } from './sync';
+import '../../styles/workbench.css';
 
 const typeLabel = (type: string) => ({ daily: '日常巡查', annual: '年度检查', flood: '汛期特别检查', alarm: '预警转派', data: '数据质量巡检' }[type] || enumLabel(type));
 const errorText = (error: unknown) => error instanceof Error ? error.message : '请求失败，请重试';
@@ -80,6 +82,8 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   const [closingHazard, setClosingHazard] = useState<Hazard | null>(null);
   const [closeNote, setCloseNote] = useState('');
   const [closeError, setCloseError] = useState('');
+  const [rectifying, setRectifying] = useState<Hazard | null>(null);
+  const [rectifyForm] = Form.useForm();
   const [closing, setClosing] = useState(false);
   const closeLock = useRef(false);
   const [claiming, setClaiming] = useState(false);
@@ -283,6 +287,42 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     finally { startLock.current = false; if (!signal.aborted) setStarting(false); }
   }
 
+  async function saveRectification(values: { responsible?: string; due_at?: Dayjs | null; rectification?: string }) {
+    if (!rectifying) return;
+    try {
+      await api(`/api/inspection/hazards/${rectifying.id}`, {
+        method: 'PATCH',
+        body: jsonBody({
+          responsible: values.responsible || '',
+          due_at: values.due_at ? values.due_at.format('YYYY-MM-DDTHH:mm:ss') : null,
+          rectification: values.rectification || '',
+        }),
+      });
+      message.success('整改信息已保存');
+      setRectifying(null);
+      await refresh();
+    } catch (error) { message.error(errorText(error)); }
+  }
+
+  async function uploadHazardEvidence(file: File) {
+    if (!rectifying) return;
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      await api(`/api/inspection/hazards/${rectifying.id}/evidence`, { method: 'POST', body });
+      message.success('整改照片或凭证已上传');
+      await refresh();
+    } catch (error) { message.error(errorText(error)); }
+  }
+
+  async function toWorkOrder(item: Hazard) {
+    try {
+      await api(`/api/inspection/hazards/${item.id}/maintenance-order`, { method: 'POST' });
+      message.success('已转为管护工单，可在管护运维页跟踪');
+      await refresh();
+    } catch (error) { message.error(errorText(error)); }
+  }
+
   async function closeHazard() {
     if (!closingHazard || closeLock.current || signal.aborted) return;
     const note = closeNote.trim();
@@ -324,7 +364,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   const savedDraftRead = safeRead(() => selectedTask ? readDraft(scope, selectedTask.id) : null, null);
   const savedDraft = savedDraftRead.value;
   return (
-    <div className="page-wrap inspection-workbench">
+    <div className="page-wrap inspection-workbench inspection-density">
       <PageHeader title="巡检工作台" description="按任务巡查点位，记录照片与定位，跟进异常和隐患闭环" extra={<Space wrap><Tag color={online ? 'success' : 'warning'}>{online ? '在线' : '离线'}</Tag><Button icon={<SyncOutlined />} loading={syncing} disabled={!canOperate || !queue.length || !online || Boolean(storageReadError)} onClick={() => void sync()}>同步我的记录（{queue.length}）</Button></Space>} />
       {!online && <Alert className="section-row" type="warning" showIcon message="当前离线；仅展示当前账号、当前水库可确认归属的本机缓存。待同步不计入完成进度。" />}
       {(storageReadError || savedDraftRead.error) && <Alert className="section-row" type="error" showIcon message={`本机数据读取失败：${storageReadError || savedDraftRead.error}。原始数据已保留，未重置或覆盖。`} action={<Button size="small" onClick={bumpQueue}>重试读取</Button>} />}
@@ -334,7 +374,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
           <QueryNotice error={detailQuery.error} cachedAt={detailQuery.data?.cachedAt} retry={detailQuery.refetch} />
           {taskParam && !requestedId && <Alert type="error" showIcon message="任务链接无效，请检查 task_id；未替换为其他任务" />}
           {!selectedTask ? !detailQuery.isError && <Empty description={taskParam ? '无法打开指定任务，未切换到其他任务' : tasksQuery.isLoading ? '正在加载任务' : '请从任务列表选择任务'} /> : <>
-            <Descriptions size="small" column={1}>
+            <Descriptions className="inspection-task-meta" size="small" column={{ xs: 1, sm: 2 }}>
               <Descriptions.Item label="路线">{route?.name || `路线 #${selectedTask.route_id}`}</Descriptions.Item><Descriptions.Item label="类型">{typeLabel(selectedTask.type)}</Descriptions.Item>
               <Descriptions.Item label="负责人">{selectedTask.assignee || '未分配'}</Descriptions.Item><Descriptions.Item label="截止">{formatBusinessTime(selectedTask.due_at)}</Descriptions.Item>
               {selectedTask.notes && <Descriptions.Item label="任务说明">{selectedTask.notes}</Descriptions.Item>}
@@ -391,7 +431,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
         </Card>
         <Card title={`隐患台账 · ${hazardsQuery.isError ? '—' : hazards.length} 项`} extra={<Select aria-label="隐患筛选" size="small" value={hazardsOpen ? 'open' : 'all'} options={[{ value: 'open', label: '未闭环' }, { value: 'all', label: '全部' }]} onChange={(value) => changeUrl((next) => next.set('hazard', value))} />} loading={hazardsQuery.isLoading}>
           <QueryNotice error={hazardsQuery.error} cachedAt={hazardsQuery.data?.cachedAt} retry={hazardsQuery.refetch} />
-          <List dataSource={hazards} locale={{ emptyText: hazardsQuery.isError ? '隐患获取失败，请重试' : '此筛选下暂无隐患' }} renderItem={(item) => <List.Item><div className="inspection-hazard-content"><Button type="link" onClick={() => setHazard(item)}>{item.title}</Button><p>{enumLabel(item.severity)} · {formatBusinessTime(item.created_at)}</p><p>{item.description || '未填写详情'}</p><Space wrap><Tag color={item.status === 'closed' ? 'success' : 'error'}>{enumLabel(item.status)}</Tag><Button size="small" onClick={() => setHazard(item)}>详情 / 原记录</Button>{canManage && item.status !== 'closed' && <Button size="small" icon={<CheckOutlined />} onClick={() => { setClosingHazard(item); setCloseNote(''); setCloseError(''); }}>销号</Button>}</Space></div></List.Item>} />
+          <List dataSource={hazards} locale={{ emptyText: hazardsQuery.isError ? '隐患获取失败，请重试' : '此筛选下暂无隐患' }} renderItem={(item) => <List.Item><div className="inspection-hazard-content"><Button type="link" onClick={() => setHazard(item)}>{item.title}</Button><p>{enumLabel(item.severity)} · {formatBusinessTime(item.created_at)}</p><p>{item.description || '未填写详情'}</p><p className="hazard-rectify-line">整改：{item.rectification || '未填写'} 责任人：{item.responsible || '未指定'} 期限：{item.due_at ? formatBusinessTime(item.due_at) : '未指定'}{item.maintenance_order_id ? ` 工单 #${item.maintenance_order_id}` : ''}</p><Space wrap><Tag color={item.status === 'closed' ? 'success' : 'error'}>{enumLabel(item.status)}</Tag><Button size="small" onClick={() => setHazard(item)}>详情 / 原记录</Button>{canManage && item.status !== 'closed' && <><Button size="small" icon={<ToolOutlined />} onClick={() => { setRectifying(item); rectifyForm.setFieldsValue({ responsible: item.responsible, due_at: item.due_at ? dayjs(item.due_at) : null, rectification: item.rectification }); }}>整改</Button>{!item.maintenance_order_id && <Button size="small" onClick={() => void toWorkOrder(item)}>转工单</Button>}<Button size="small" icon={<CheckOutlined />} onClick={() => { setClosingHazard(item); setCloseNote(''); setCloseError(''); }}>销号</Button></>}</Space></div></List.Item>} />
         </Card>
       </div>
       <Card className="section-row" title={`巡查轨迹 · ${recordsQuery.isError ? '—' : records.filter((record) => record.lon != null && record.lat != null).length} 个定位点`}><QueryNotice error={recordsQuery.error} cachedAt={recordsQuery.data?.cachedAt} retry={recordsQuery.refetch} />{!recordsQuery.isError && <InspectionTrack records={records} points={points} />}</Card>
@@ -399,9 +439,25 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
       {editor && <RecordEditor key={`${editor.taskId}:${editor.initial?.client_uuid || 'new'}`} taskId={editor.taskId} initial={editor.initial} initialPointId={editor.pointId} points={routePoints} controller={editorController} persist={persistDraft} signal={signal} onSubmit={submitDraft} onClose={() => setEditor(null)} onScan={() => setScanOpen(true)} />}
       <QrScannerModal open={scanOpen} siteCode={site?.code} routePoints={routePoints} onClose={() => setScanOpen(false)} onResolved={(point) => { setScanOpen(false); if (editorController.current) editorController.current.selectPoint(point.id); else openRecord(point.id, true); message.success(`已定位：${point.name}`); }} />
       <Modal title={hazard?.title || '隐患详情'} open={Boolean(hazard)} onCancel={() => setHazard(null)} footer={<Button onClick={() => setHazard(null)}>关闭</Button>}>
-        {hazard && <><Descriptions size="small" column={1}><Descriptions.Item label="详情">{hazard.description || '未填写'}</Descriptions.Item><Descriptions.Item label="关联任务">{hazard.task_id ? <Button type="link" onClick={() => { changeUrl((next) => next.set('task_id', String(hazard.task_id)), true); setHazard(null); }}>任务 #{hazard.task_id}</Button> : '未关联'}</Descriptions.Item><Descriptions.Item label="关联点位">{points.find((point) => point.id === hazard.point_id)?.name || (hazard.point_id ? `点位 #${hazard.point_id}` : '未关联')}</Descriptions.Item><Descriptions.Item label="销号说明">{hazard.close_note || '尚未销号'}</Descriptions.Item></Descriptions>
+        {hazard && <><Descriptions size="small" column={1}><Descriptions.Item label="详情">{hazard.description || '未填写'}</Descriptions.Item><Descriptions.Item label="关联任务">{hazard.task_id ? <Button type="link" onClick={() => { changeUrl((next) => next.set('task_id', String(hazard.task_id)), true); setHazard(null); }}>任务 #{hazard.task_id}</Button> : '未关联'}</Descriptions.Item><Descriptions.Item label="关联点位">{points.find((point) => point.id === hazard.point_id)?.name || (hazard.point_id ? `点位 #${hazard.point_id}` : '未关联')}</Descriptions.Item><Descriptions.Item label="整改措施">{hazard.rectification || '未填写'}</Descriptions.Item><Descriptions.Item label="责任人 / 期限">{`${hazard.responsible || '未指定'} · ${hazard.due_at ? formatBusinessTime(hazard.due_at) : '未指定'}`}</Descriptions.Item><Descriptions.Item label="整改凭证">{hazard.evidence_url ? <a href={hazard.evidence_url} target="_blank" rel="noreferrer">{hazard.evidence_name || '查看凭证'}</a> : '未上传'}</Descriptions.Item><Descriptions.Item label="销号说明">{hazard.close_note || '尚未销号'}{hazard.closed_by ? `（${hazard.closed_by}）` : ''}</Descriptions.Item></Descriptions>
           <QueryNotice error={hazardRecordsQuery.error} cachedAt={hazardRecordsQuery.data?.cachedAt} retry={hazardRecordsQuery.refetch} />
           <List loading={hazardRecordsQuery.isLoading && Boolean(hazard.task_id)} header="关联点位原记录" dataSource={(hazardRecordsQuery.data?.value || []).filter((record) => record.point_id === hazard.point_id)} locale={{ emptyText: hazardRecordsQuery.isError ? '原记录获取失败，请重试' : '无可用关联记录' }} renderItem={(record) => <List.Item><div><p>{formatBusinessTime(record.recorded_at)} · {record.recorded_by}</p><p>{record.note || '无说明'}</p>{safePhotoUrl(record.photo_url) && <><Image src={safePhotoUrl(record.photo_url)} width={100} alt="隐患关联原记录照片" /><div><a href={safePhotoUrl(record.photo_url)} target="_blank" rel="noreferrer">查看原记录照片</a></div></>}</div></List.Item>} /></>}
+      </Modal>
+      <Modal title={`整改 · ${rectifying?.title || ''}`} open={Boolean(rectifying)} onCancel={() => setRectifying(null)} onOk={() => void rectifyForm.submit()} okText="保存整改信息" destroyOnClose>
+        <Typography.Paragraph type="secondary">登记整改措施、责任人和完成期限；销号前必须填写整改措施。</Typography.Paragraph>
+        <Form form={rectifyForm} layout="vertical" onFinish={saveRectification}>
+          <Space.Compact block>
+            <Form.Item name="responsible" label="责任人" style={{ flex: 1, marginRight: 12 }}><Input placeholder="姓名 / 班组" /></Form.Item>
+            <Form.Item name="due_at" label="整改期限" style={{ flex: 1 }}><DatePicker showTime style={{ width: '100%' }} /></Form.Item>
+          </Space.Compact>
+          <Form.Item name="rectification" label="整改措施" rules={[{ required: true, message: '请填写整改措施' }]}><Input.TextArea rows={4} maxLength={2000} showCount placeholder="处理方式、完成情况、复测结果" /></Form.Item>
+          <Form.Item label="整改凭证">
+            <Upload showUploadList={false} beforeUpload={(file) => { void uploadHazardEvidence(file); return false; }}>
+              <Button icon={<UploadOutlined />}>{rectifying?.evidence_url ? '重新上传' : '上传照片或凭证'}</Button>
+            </Upload>
+            <Typography.Text type="secondary">{rectifying?.evidence_url ? ` 已上传：${rectifying.evidence_name || '查看凭证'}` : ' 未上传'}</Typography.Text>
+          </Form.Item>
+        </Form>
       </Modal>
       <Modal title={`销号 · ${closingHazard?.title || ''}`} open={Boolean(closingHazard)} okText="确认销号" cancelText="取消" confirmLoading={closing} maskClosable={!closing} closable={!closing} onCancel={() => { if (!closing) setClosingHazard(null); }} onOk={() => void closeHazard()}>
         <Typography.Paragraph>请填写真实整改措施、现场复核情况及结论；销号会记录操作人和时间。</Typography.Paragraph><Input.TextArea aria-label="销号说明" value={closeNote} onChange={(event) => setCloseNote(event.target.value)} rows={5} maxLength={2000} showCount disabled={closing} placeholder="必填，去除首尾空格后 1–2000 字" />{closeError && <Alert className="section-row" type="error" showIcon message={closeError} />}

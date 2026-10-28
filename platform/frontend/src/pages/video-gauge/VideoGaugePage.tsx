@@ -8,6 +8,7 @@ import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime } from '../../utils/display';
+import './video-gauge-visual.css';
 
 type GaugeReading = {
   id: number;
@@ -235,6 +236,25 @@ function pointState(point: GaugePoint): { text: string; color: string } {
   return { text: '正常', color: 'success' };
 }
 
+// 概览只使用已有识别记录的本地静态图片，绝不把视频流当缩略图加载。
+function readingImage(path: string | undefined): string {
+  return path && /^\/(?:uploads\/video-gauge\/|video-gauge\/)[^?#]+\.(?:jpe?g|png|webp)$/i.test(path) ? path : '';
+}
+
+function ReadingThumbnail({ reading }: { reading: GaugeReading | null }) {
+  const annotated = readingImage(reading?.annotated_path);
+  const original = readingImage(reading?.image_path);
+  const [failed, setFailed] = useState<string[]>([]);
+  const src = [annotated, original].find((path) => path && !failed.includes(path));
+  return (
+    <div className="vg-overview-frame">
+      {src ? <img src={src} loading="lazy" decoding="async" alt={src === annotated ? '最近一次识别标注图' : '最近一次识别原图'} onError={() => setFailed((paths) => [...paths, src])} />
+        : <span className="vg-overview-empty">{annotated || original ? '最近图片不可用' : '暂无识别图片'}<small>{reading ? '诊断与读数见下方' : '尚无识别记录'}</small></span>}
+      {src && <span className="vg-overview-image-kind">{src === annotated ? '识别标注' : '识别原图'} · 非直播</span>}
+    </div>
+  );
+}
+
 export function VideoGaugePage() {
   const { siteId } = useSite();
   const { user } = useAuth();
@@ -390,7 +410,7 @@ export function VideoGaugePage() {
         description="视频是水位采集手段；这里管理点位、标定、识别记录与人工复核，确认后写入监测主链"
         extra={
           <Space wrap>
-            <Tag color={onlineChannels > 0 ? 'success' : 'default'}>{onlineChannels > 0 ? '视频已接入' : '实时视频未接入'}</Tag>
+            <span>实时播放器未接入 · 在线通道 {onlineChannels}</span>
             <Button
               icon={<CameraOutlined />}
               title={sampleOptions.length ? undefined : '该点位没有离线样图，请上传现场照片'}
@@ -422,27 +442,42 @@ export function VideoGaugePage() {
             label: '点位值守',
             children: (
               <>
-                <Card title="水尺点位" size="small" loading={points.isLoading}>
+                <Card title="水尺点位 · 最近识别概览" size="small" loading={points.isLoading}>
+                    <p className="vg-overview-note">并列展示最近一次识别的静态图片与诊断；采集时间各自独立，尺面读数不等于同基准水位。</p>
+                    {diagnostics.isError ? <Alert type="error" showIcon message="全站诊断读取失败，请刷新重试；下方保留点位记录。" /> : (
+                      groupedDiagnostics.length > 0 && <div className="vg-overview-diagnostics" aria-label="全站诊断摘要">
+                        {groupedDiagnostics.slice(0, 3).map((item) => <span key={item.code}><Tag color={DIAGNOSTIC_COLOR[item.level]}>{item.label}</Tag>{item.stations.join('、')}</span>)}
+                        <Button type="link" size="small" onClick={() => setActiveTab('diagnostics')}>查看全部 {allDiagnostics.length} 项诊断</Button>
+                      </div>
+                    )}
                     {points.isError ? <Alert type="error" showIcon message="点位加载失败" /> : !points.data?.length ? (
                       <Empty description="尚未登记视频水尺点位" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                     ) : (
                       <div className="vg-point-grid">
                         {points.data.map((item) => {
                           const state = pointState(item);
+                          const issues = allDiagnostics.filter((diagnostic) => diagnostic.station_id === item.station_id && diagnostic.level !== 'info').sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
+                          const boundary = item.latest?.source === 'sample' ? '离线样例 · 非现场' : item.latest?.source === 'simulated' ? '模拟演示 · 非现场' : item.latest ? (SOURCE_LABEL[item.latest.source]?.text || item.latest.source) : '尚无记录';
                           return (
-                            <button key={item.station_id} type="button" className={`vg-point${item.station_id === activeId ? ' is-active' : ''}`} onClick={() => { setSelected(item.station_id); setImageMode('video'); }}>
+                            <button key={item.station_id} type="button" aria-pressed={item.station_id === activeId} className={`vg-point${item.station_id === activeId ? ' is-active' : ''}`} onClick={() => { setSelected(item.station_id); setImageMode('annotated'); }}>
                               <div className="vg-point-head">
                                 <span className="vg-point-name">{item.station_name}</span>
                                 <Tag color={state.color}>{state.text}</Tag>
                               </div>
                               <div className="vg-point-meta" title={`${item.station_code} · ${item.channel_name || '未登记通道'}`}>{item.station_code} · {item.channel_name || '未登记通道'}</div>
+                              <ReadingThumbnail key={`${siteId}-${item.latest?.id ?? 'empty'}`} reading={item.latest} />
+                              <div className="vg-overview-boundary">{boundary}</div>
                               <div className={`vg-point-value${item.latest?.level_m == null ? ' is-empty' : ''}`}>
                                 {item.latest?.level_m != null ? <>{levelText(item.latest.level_m)}<small>m 尺面</small></> : item.latest ? '未出数' : '—'}
                               </div>
+                              <div className="vg-overview-time">{item.latest ? formatBusinessTime(item.latest.captured_at) : '无采集时间'}</div>
                               <div className="vg-point-tags">
-                                {item.latest?.source && SOURCE_LABEL[item.latest.source] && <Tag color={SOURCE_LABEL[item.latest.source].color}>{SOURCE_LABEL[item.latest.source].text}</Tag>}
-                                {item.channel_status !== 'online' && <Tag>视频未接入</Tag>}
-                                {item.pending_reviews > 0 && <Tag color="gold">{item.pending_reviews} 条待复核</Tag>}
+                                <Tag color={CHANNEL_STATUS[item.channel_status]?.color}>{CHANNEL_STATUS[item.channel_status]?.text || item.channel_status}</Tag>
+                                {!item.comparable && <Tag color="gold">基准未标定</Tag>}
+                              </div>
+                              <div className="vg-overview-counts">24h 未出数 {item.failed_24h}/{item.readings_24h} · 待复核 {item.pending_reviews}</div>
+                              <div className={`vg-overview-issue${issues[0]?.level === 'error' ? ' is-error' : ''}`}>
+                                {issues[0] ? `${issues[0].title.replace(`${item.station_name}：`, '')}${issues.length > 1 ? ` · 另 ${issues.length - 1} 项` : ''}` : item.latest?.reason || (diagnostics.isError ? '诊断读取失败' : diagnostics.isLoading ? '诊断加载中' : '暂无诊断异常')}
                               </div>
                             </button>
                           );
@@ -484,7 +519,6 @@ export function VideoGaugePage() {
                             </div>
                             <Space wrap size={6}>
                               {latest && <Tag color={READING_STATUS[latest.status]?.color}>{READING_STATUS[latest.status]?.text || latest.status}</Tag>}
-                              {latest?.source && SOURCE_LABEL[latest.source] && <Tag color={SOURCE_LABEL[latest.source].color}>{SOURCE_LABEL[latest.source].text}</Tag>}
                               {latest && <Tag color={REVIEW_STATUS[latest.review_status]?.color}>{REVIEW_STATUS[latest.review_status]?.text || latest.review_status}</Tag>}
                               {latest?.measurement_id && <Tag color="cyan">已入监测</Tag>}
                             </Space>

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import platform_now
+from ..config import platform_now, to_platform_naive
 from ..db import get_db
 from ..models import (
     Asset,
@@ -30,7 +30,9 @@ from ..models import (
     Station,
     User,
 )
+from ..services import station_status
 from ..schemas import (
+    MaintenanceOrderUpdate,
     AssetCreate,
     AssetEventCreate,
     AssetEventDecision,
@@ -74,8 +76,8 @@ ASSET_EVENT_TRANSITIONS = {
     "repair": "maintenance",
     "scrap": "retired",
 }
-ORDER_CATEGORIES = {"repair", "clean", "mow", "duty", "termite", "other"}
-ORDER_STATUSES = {"pending", "in_progress", "done", "overdue"}
+ORDER_CATEGORIES = {"repair", "clean", "mow", "duty", "termite", "inspection", "other"}
+ORDER_STATUSES = {"pending", "in_progress", "done", "overdue", "cancelled"}
 APPRAISAL_CATEGORIES = {"registration", "appraisal", "identification", "reinforcement", "archive"}
 
 
@@ -166,8 +168,6 @@ def check_asset(
     now = platform_now()
     asset.last_check_at = now
     asset.next_check_at = now + timedelta(days=30)
-    if asset.status == "fault":
-        asset.status = "normal"
     db.commit()
     db.refresh(asset)
     return AssetOut.model_validate(asset)
@@ -351,11 +351,59 @@ def create_order(
         raise HTTPException(status_code=422, detail="管护类别不合法")
     _site(db, user, payload.site_id)
     now = platform_now()
+    data = payload.model_dump()
+    data["planned_at"] = to_platform_naive(data.get("planned_at"))
     order = MaintenanceOrder(
-        **payload.model_dump(),
+        **data,
         code=f"WX-{now:%Y%m%d}-{uuid.uuid4().hex[:6].upper()}",
     )
     db.add(order)
+    db.commit()
+    db.refresh(order)
+    return MaintenanceOrderOut.model_validate(order)
+
+
+@router.patch("/maintenance/{order_id}", response_model=MaintenanceOrderOut)
+def update_order(
+    order_id: int,
+    payload: MaintenanceOrderUpdate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> MaintenanceOrderOut:
+    """改派、调整计划时间或补充说明；已完成/已取消工单不能再改。"""
+    order = db.get(MaintenanceOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="管护工单不存在")
+    ensure_site_access(user, order.site_id)
+    if order.status in {"done", "cancelled"}:
+        raise HTTPException(status_code=409, detail="已完成或已取消的工单不能再修改")
+    updates = payload.model_dump(exclude_unset=True)
+    if "category" in updates and updates["category"] not in ORDER_CATEGORIES:
+        raise HTTPException(status_code=422, detail="管护类别不合法")
+    if "planned_at" in updates:
+        updates["planned_at"] = to_platform_naive(updates["planned_at"])
+    for key, value in updates.items():
+        setattr(order, key, value)
+    db.commit()
+    db.refresh(order)
+    return MaintenanceOrderOut.model_validate(order)
+
+
+@router.post("/maintenance/{order_id}/cancel", response_model=MaintenanceOrderOut)
+def cancel_order(
+    order_id: int,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> MaintenanceOrderOut:
+    order = db.get(MaintenanceOrder, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="管护工单不存在")
+    ensure_site_access(user, order.site_id)
+    if order.status == "done":
+        raise HTTPException(status_code=409, detail="已完成的工单不能取消")
+    if order.status == "cancelled":
+        raise HTTPException(status_code=409, detail="工单已取消")
+    order.status = "cancelled"
     db.commit()
     db.refresh(order)
     return MaintenanceOrderOut.model_validate(order)
@@ -373,6 +421,8 @@ def start_order(
     ensure_site_access(user, order.site_id)
     if order.status == "done":
         raise HTTPException(status_code=409, detail="工单已完成")
+    if order.status == "cancelled":
+        raise HTTPException(status_code=409, detail="工单已取消，不能重新开始")
     order.status = "in_progress"
     if order.responded_at is None:
         order.responded_at = platform_now()
@@ -392,6 +442,10 @@ def complete_order(
     if order is None:
         raise HTTPException(status_code=404, detail="管护工单不存在")
     ensure_site_access(user, order.site_id)
+    if order.status == "done":
+        raise HTTPException(status_code=409, detail="工单已完成，不能重复验收")
+    if order.status == "cancelled":
+        raise HTTPException(status_code=409, detail="工单已取消，不能验收")
     order.status = "done"
     order.completed_at = platform_now()
     if order.responded_at is None:
@@ -901,7 +955,7 @@ def create_gate_operation(
         operation_type=payload.operation_type,
         before_opening_pct=_gate_opening(db, station),
         target_opening_pct=payload.target_opening_pct,
-        planned_at=payload.planned_at,
+        planned_at=to_platform_naive(payload.planned_at),
         reason=payload.reason,
         status="pending",
         applicant=user.full_name or user.username,
@@ -957,6 +1011,13 @@ def execute_gate_operation(
     record = _operation_or_404(db, operation_id, user)
     if record.status != "approved":
         raise HTTPException(status_code=409, detail="操作票批准后才能登记执行")
+    if record.dispatch_order_id is not None:
+        order = db.get(DispatchOrder, record.dispatch_order_id)
+        if order is None or order.status not in {"issued", "acknowledged"}:
+            raise HTTPException(
+                status_code=409,
+                detail="关联的调度指令已关闭或取消，操作票不能继续执行；请先重新下达指令",
+            )
     record.status = "executed"
     record.after_opening_pct = payload.after_opening_pct
     record.executor = user.full_name or user.username
@@ -1072,12 +1133,7 @@ def summary(
         if sla_compliant is not None and response_minutes
         else None
     )
-    offline = []
-    for station in stations:
-        if station.status != "online" or station.last_seen_at is None:
-            offline.append(station)
-        elif station.last_seen_at < now - timedelta(minutes=max(1, station.expected_interval_minutes) * 2):
-            offline.append(station)
+    offline = [station for station in stations if not station_status.station_is_online(station, now)]
     overdue_tasks = [task for task in tasks if task.status == "overdue"]
 
     issues = []

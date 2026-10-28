@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import platform_now
+from ..config import platform_now, to_platform_naive
 from ..db import get_db
 from ..models import EcologicalFlowSetting, Measurement, ReleaseRecord, Site, Station, SupplyPlan, User
 from ..schemas import (
@@ -25,6 +25,7 @@ from ..schemas import (
 )
 from ..security import ensure_site_access, get_current_user, require_roles
 from ..services.attachments import save_attachment
+from ..services.flow import preferred_flow_station
 
 router = APIRouter(prefix="/api/supply", tags=["supply"])
 
@@ -175,7 +176,7 @@ def create_release(
     now = platform_now()
     record = ReleaseRecord(
         **payload.model_dump(exclude={"released_at"}),
-        released_at=payload.released_at or now,
+        released_at=to_platform_naive(payload.released_at) or now,
         recorded_by=user.full_name or user.username,
         created_at=now,
     )
@@ -204,9 +205,7 @@ def _ecological_status(db: Session, site_id: int, days: int) -> dict:
     setting = db.scalars(
         select(EcologicalFlowSetting).where(EcologicalFlowSetting.site_id == site_id)
     ).first()
-    station = db.scalars(
-        select(Station).where(Station.site_id == site_id, Station.metric == "flow").order_by(Station.id)
-    ).first()
+    station = preferred_flow_station(db, site_id)
     if station is None:
         return {
             "configured": setting is not None,
@@ -368,15 +367,18 @@ def summary(
         ).all()
     )
     releases = _releases_for_year(db, site_id, selected)
+    supply_releases = [item for item in releases if item.purpose != "flood"]
+    flood_releases = [item for item in releases if item.purpose == "flood"]
     planned_total = round(sum(item.planned_volume_wan_m3 for item in plans), 2)
-    released_total = round(sum(item.volume_wan_m3 for item in releases), 2)
+    released_total = round(sum(item.volume_wan_m3 for item in supply_releases), 2)
+    flood_total = round(sum(item.volume_wan_m3 for item in flood_releases), 2)
     by_category = []
     for category in ["domestic", "irrigation", "industry", "ecological", "other"]:
         planned = round(
             sum(item.planned_volume_wan_m3 for item in plans if item.category == category), 2
         )
         released = round(
-            sum(item.volume_wan_m3 for item in releases if item.purpose == category), 2
+            sum(item.volume_wan_m3 for item in supply_releases if item.purpose == category), 2
         )
         by_category.append(
             {
@@ -392,9 +394,11 @@ def summary(
         "release_count": len(releases),
         "planned_total_wan_m3": planned_total,
         "released_total_wan_m3": released_total,
+        "flood_released_wan_m3": flood_total,
+        "all_released_wan_m3": round(released_total + flood_total, 2),
         "completion_rate": round(released_total / planned_total, 4) if planned_total else None,
         "unmeasured_releases": sum(1 for item in releases if not item.measured),
         "by_category": by_category,
         "ecological": {**_ecological_status(db, site_id, 7), "days": 7},
-        "note": "放水记录为人工登记；未标计量的记录仍计入登记量，但不等同于计量水量。",
+        "note": "放水记录为人工登记；完成率只统计生活/灌溉/工业/生态/其他五类供水，洪水弃水单列，不计入供水计划完成率。",
     }

@@ -9,6 +9,22 @@ import { WaterRainChart } from '../../components/WaterRainChart';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
 import type { Alarm, Overview, RainCapacity, Site, Station, TimeSeries } from '../../types/api';
+import '../../styles/workbench.css';
+
+type RainfallSummary = {
+  rainfall_24h: number | null;
+  rainfall_24h_method?: string;
+  rainfall_24h_active_stations?: number;
+  rainfall_24h_site_id?: number | null;
+  rainfall_24h_reason?: string | null;
+};
+type OverviewData = Omit<Overview, 'rainfall_24h'> & RainfallSummary;
+
+function rainfallNote(data?: RainfallSummary) {
+  if (!data || data.rainfall_24h == null || !Number.isFinite(data.rainfall_24h)) return data?.rainfall_24h_reason || '暂无有效雨量观测';
+  if (data.rainfall_24h_method === 'arithmetic') return `算术平均 · ${data.rainfall_24h_active_stations ?? '—'} 站`;
+  return '计算方法未提供';
+}
 
 const levelMeta: Record<number, { color: string; label: string }> = {
   1: { color: 'red', label: 'Ⅰ级' },
@@ -113,12 +129,22 @@ export function OverviewPage() {
   const stationStripRef = useRef<HTMLDivElement>(null);
   const overview = useQuery({
     queryKey: ['overview', siteId],
-    queryFn: () => api<Overview>(`/api/dashboard/overview?site_id=${siteId}`),
+    queryFn: () => api<OverviewData>(`/api/dashboard/overview?site_id=${siteId}`),
     enabled: Boolean(siteId),
   });
   const alarms = useQuery({
     queryKey: ['overview-alarms', siteId],
     queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&status=open,acked&limit=6`),
+    enabled: Boolean(siteId),
+  });
+  const priorityAlarms = useQuery({
+    queryKey: ['overview-alarms', siteId, 'high-level'],
+    queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&status=open,acked&level=1,2&limit=6`),
+    enabled: Boolean(siteId),
+  });
+  const alarmStats = useQuery({
+    queryKey: ['alarm-stats', siteId],
+    queryFn: () => api<{ open_only: number }>(`/api/alarms/stats?site_id=${siteId}`),
     enabled: Boolean(siteId),
   });
   const waterStation = stations.find((station: Station) => ['water_level', 'water_level_up'].includes(station.metric));
@@ -138,7 +164,7 @@ export function OverviewPage() {
   const multiSite = useQuery({
     queryKey: ['multi-site'],
     enabled: sites.length > 1,
-    queryFn: () => api<{ sites: Array<{ site_id: number; site_name: string; flood_limit_level: number | null; latest_water_level: number | null; rainfall_24h: number; station_total: number; station_online: number; open_alarms: number; highest_alarm_level: number | null; open_hazards: number; inspection_open: number }> }>('/api/dashboard/multi-site'),
+    queryFn: () => api<{ sites: Array<RainfallSummary & { site_id: number; site_name: string; flood_limit_level: number | null; latest_water_level: number | null; station_total: number; station_online: number; open_alarms: number; highest_alarm_level: number | null; open_hazards: number; inspection_open: number }> }>('/api/dashboard/multi-site'),
   });
   const rainSeries = useQuery({
     queryKey: ['overview-rain', siteId, rainStation?.id],
@@ -151,7 +177,6 @@ export function OverviewPage() {
 
   const data = overview.data;
   const water = data?.latest_water_level?.value ?? null;
-  const rain = data?.latest_rainfall?.value ?? null;
   const flood = site?.flood_limit_level ?? null;
   const crest = site?.crest_elevation ?? null;
   const floodDiff = water !== null && flood !== null ? flood - water : null;
@@ -170,10 +195,12 @@ export function OverviewPage() {
         : '特征水位未登记';
   const stationConclusion = offline.length ? `${offline.length} 个测站离线` : '测站全部在线';
   const alarmConclusion = data?.open_alarms ? `${data.open_alarms} 条预警未闭环` : '当前无未闭环预警';
-  const unacked = (alarms.data || []).filter((alarm) => alarm.status === 'open').length;
+  const unacked = alarmStats.isError ? undefined : alarmStats.data?.open_only;
+  const highAlarms = [...(priorityAlarms.data || [])].sort((a, b) => a.level - b.level || b.id - a.id);
+  const visibleAlarms = highAlarms.length ? highAlarms.slice(0, 4) : (alarms.data || []).slice(0, 4);
 
   return (
-    <div className="page-wrap">
+    <div className="page-wrap overview-workbench">
       <PageHeader
         title="总览"
         description={`${site?.name || ''} · 值班结论`}
@@ -188,7 +215,7 @@ export function OverviewPage() {
         >
           <span>当前水位</span><strong style={{ color: water !== null && flood !== null && water >= flood ? '#bd3d39' : undefined }}>{statValue(water, 'm')}</strong><small>{floodConclusion}</small>
         </div>
-        <div className="overview-kpi"><span>24 小时雨量</span><strong>{statValue(data?.rainfall_24h, 'mm', 1)}</strong><small>最新 {statValue(rain, 'mm', 1)} · {data?.latest_rainfall?.station_name || '暂无雨量站'}</small></div>
+        <div className="overview-kpi"><span>24h 面雨量</span><strong>{statValue(data?.rainfall_24h, 'mm', 1)}</strong><small>{rainfallNote(data)}</small></div>
         <div className="overview-kpi"><span>距汛限</span><strong>{floodDiff === null ? '暂无数据' : floodDiff < 0 ? `超限 ${Math.abs(floodDiff).toFixed(2)} m` : `${floodDiff.toFixed(2)} m`}</strong><small>{floodDiff !== null && floodDiff < 0 ? '已超限' : '余量'}</small></div>
         <div className="overview-kpi"><span>距坝顶</span><strong>{crestDiff === null ? '暂无数据' : crestDiff < 0 ? `超顶 ${Math.abs(crestDiff).toFixed(2)} m` : `${crestDiff.toFixed(2)} m`}</strong><small>{crestDiff !== null && crestDiff < 0 ? '已超坝顶' : '余量'}</small></div>
         <div
@@ -204,9 +231,69 @@ export function OverviewPage() {
         <div className="overview-kpi"><span>测站在线</span><strong>{online}<small> / {stations.length}</small></strong><small>{stationConclusion}</small></div>
       </div>
 
-      <Row gutter={[16, 16]} className="section-row">
-        <Col xs={24} xl={16}>
-          <Card title="24 小时水位与雨量" extra={<Typography.Text type="secondary">虚线：汛限水位</Typography.Text>}>
+      <Row gutter={[12, 12]} className="section-row overview-priority-row">
+        <Col xs={24} lg={15}>
+          <Card size="small"
+            title={<Space wrap><span>值班结论与关键待办</span><Tag color={data?.open_alarms ? 'red' : 'green'}>{data?.open_alarms ?? '—'} 条未闭环</Tag>{data?.emergency_active ? <Tag color="red">应急响应 {data.emergency_active}</Tag> : null}</Space>}
+            extra={<Typography.Link onClick={() => navigate('/alarms')}>进入预警</Typography.Link>}
+          >
+            <div className="conclusion-list">
+              <div className={`conclusion-item ${water !== null && flood !== null && water >= flood ? 'danger' : ''}`}>
+                <strong>{floodConclusion}</strong>
+                <span>当前 {statValue(water, 'm')}；汛限 {statValue(flood, 'm')}；坝顶 {statValue(crest, 'm')}</span>
+              </div>
+              <div className={`conclusion-item ${data?.open_alarms ? 'warn' : ''}`}>
+                <strong>{alarmConclusion}</strong>
+                <span>未处置不等于未闭环；进入预警页可确认、关闭并查看通知记录，叫应应答在值班交接中登记。</span>
+              </div>
+              <div className={`conclusion-item ${offline.length ? 'warn' : ''}`}>
+                <strong>{stationConclusion}</strong>
+                <span>{offline.length ? `离线：${offline.map((station) => station.name).join('、')}` : '全部测站最近一次上报正常。'}</span>
+              </div>
+              {data?.emergency_active ? (
+                <div className="conclusion-item danger">
+                  <strong><Typography.Link onClick={() => navigate('/emergency')}>应急响应进行中 {data.emergency_active} 起</Typography.Link></strong>
+                  <span>应急响应记录启动、处置与结束复盘；是否启动由属地政府和防汛指挥机构决定。</span>
+                </div>
+              ) : null}
+            </div>
+            <div className="today-todo">
+              <button type="button" className="todo-clickable" title="查看未处置预警" onClick={() => navigate('/alarms?status=open')}><span>待确认预警</span><strong>{unacked ?? '—'}</strong>{alarmStats.isError && <small>统计加载失败</small>}</button>
+              <button type="button" className="todo-clickable" title="查看待办巡检任务" onClick={() => navigate('/inspection?task=active')}><span>巡检待办</span><strong>{data?.inspection_open_tasks ?? '—'}</strong><small>逾期 {data?.inspection_overdue_tasks ?? '—'}</small></button>
+              <button type="button" className="todo-clickable" title="查看未闭环隐患" onClick={() => navigate('/inspection?view=hazards')}><span>未闭环隐患</span><strong>{data?.hazards_open ?? '—'}</strong></button>
+              <button type="button" className="todo-clickable" title="查看离线测站" onClick={() => stationStripRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><span>离线测站</span><strong>{offline.length}</strong></button>
+            </div>
+            <Space wrap className="quick-actions">
+              <Button size="small" type="primary" onClick={() => navigate('/alarms')}>处置预警</Button>
+              <Button size="small" onClick={() => navigate('/duty')}>值班交接</Button>
+              <Button size="small" onClick={() => navigate('/inspection')}>去巡检</Button>
+              <Button size="small" onClick={() => navigate('/profile')}>一库一档</Button>
+            </Space>
+          </Card>
+        </Col>
+        <Col xs={24} lg={9}>
+          <Card size="small" title={highAlarms.length ? 'Ⅰ / Ⅱ级未闭环预警优先' : '未闭环预警'} extra={<Typography.Link onClick={() => navigate('/alarms?status=open,acked')}>查看全部</Typography.Link>}>
+            {(priorityAlarms.isError || alarms.isError) && <Alert type="error" showIcon message="预警摘要加载不完整" description="请进入预警页核对高等级与全部未闭环预警。" />}
+            <div className="overview-alarm-list">
+              {visibleAlarms.map((alarm) => (
+                <button type="button" className="overview-alarm alarm-clickable" key={alarm.id} title="查看预警详情" onClick={() => navigate(`/alarms?focus=${alarm.id}`)}>
+                  <Space size={6} align="start">{levelTag(alarm.level)}<Typography.Text>{alarm.message}</Typography.Text></Space>
+                  <Space size={6} wrap>
+                    <Tag color={alarm.status === 'acked' ? 'warning' : 'error'}>{alarm.status === 'acked' ? '已确认未闭环' : '待确认'}</Tag>
+                    <Typography.Text type="secondary">{formatBusinessTime(alarm.triggered_at)}</Typography.Text>
+                  </Space>
+                </button>
+              ))}
+              {!visibleAlarms.length && !priorityAlarms.isError && !alarms.isError && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={priorityAlarms.isLoading || alarms.isLoading ? '正在加载预警' : '当前没有未闭环预警'} />}
+            </div>
+            {visibleAlarms.length > 0 && <Typography.Text type="secondary" className="overview-summary-note">展示最近{highAlarms.length ? '高等级' : ''}未闭环预警摘要，全部记录请进入预警页。</Typography.Text>}
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]} className="section-row overview-monitoring-row">
+        <Col xs={24} lg={14}>
+          <Card title="24 小时水位与雨量" extra={<Typography.Text type="secondary">单站过程线 · 虚线为汛限</Typography.Text>}>
             {waterSeries.isError || rainSeries.isError ? (
               <Alert type="error" showIcon message="过程线加载失败" description="请检查测站权限或稍后重试。" />
             ) : waterPoints.length === 0 && rainPoints.length === 0 ? (
@@ -216,14 +303,13 @@ export function OverviewPage() {
             )}
           </Card>
         </Col>
-        <Col xs={24} xl={8}>
+        <Col xs={24} lg={10}>
           <Card
-            className="kpi-clickable"
+            className="overview-ladder-card"
             title="水位安全阶梯"
-            hoverable
-            onClick={() => navigate('/monitoring/rain')}
-            extra={<Space><Tag color={water !== null && flood !== null && water >= flood ? 'error' : 'success'}>{floodConclusion}</Tag><Typography.Link>查看过程线</Typography.Link></Space>}
+            extra={<Typography.Link onClick={() => navigate('/monitoring/rain')}>查看过程线</Typography.Link>}
           >
+            <Tag color={water === null || flood === null ? 'default' : water >= flood ? 'error' : 'success'}>{floodConclusion}</Tag>
             <WaterLevelLadder site={site} current={water} />
           </Card>
           <Card
@@ -255,64 +341,6 @@ export function OverviewPage() {
         </Col>
       </Row>
 
-      <Row gutter={[16, 16]} className="section-row">
-        <Col xs={24} xl={15}>
-          <Card
-            title={<Space><span>值班结论</span><Tag color={data?.open_alarms ? 'red' : 'green'}>{data?.open_alarms || 0} 条未闭环</Tag>{data?.emergency_active ? <Tag color="red">应急响应 {data.emergency_active}</Tag> : null}</Space>}
-            extra={<Typography.Link onClick={() => navigate('/alarms')}>进入预警</Typography.Link>}
-          >
-            <div className="conclusion-list">
-              <div className={`conclusion-item ${water !== null && flood !== null && water >= flood ? 'danger' : ''}`}>
-                <strong>{floodConclusion}</strong>
-                <span>当前 {statValue(water, 'm')}；汛限 {statValue(flood, 'm')}；坝顶 {statValue(crest, 'm')}</span>
-              </div>
-              <div className={`conclusion-item ${data?.open_alarms ? 'warn' : ''}`}>
-                <strong>{alarmConclusion}</strong>
-                <span>未处置不等于未闭环；进入预警页可确认、关闭并查看通知记录，叫应应答在值班交接中登记。</span>
-              </div>
-              <div className={`conclusion-item ${offline.length ? 'warn' : ''}`}>
-                <strong>{stationConclusion}</strong>
-                <span>{offline.length ? `离线：${offline.map((station) => station.name).join('、')}` : '全部测站最近一次上报正常。'}</span>
-              </div>
-              {data?.emergency_active ? (
-                <div className="conclusion-item danger">
-                  <strong><Typography.Link onClick={() => navigate('/emergency')}>应急响应进行中 {data.emergency_active} 起</Typography.Link></strong>
-                  <span>应急响应记录启动、处置与结束复盘；是否启动由属地政府和防汛指挥机构决定。</span>
-                </div>
-              ) : null}
-            </div>
-            <div className="today-todo">
-              <div className="todo-clickable" role="link" title="查看未处置预警" onClick={() => navigate('/alarms?status=open')}><span>待确认预警</span><strong>{unacked}</strong></div>
-              <div className="todo-clickable" role="link" title="查看待办巡检任务" onClick={() => navigate('/inspection?task=active')}><span>巡检待办</span><strong>{data?.inspection_open_tasks ?? 0}</strong><small>逾期 {data?.inspection_overdue_tasks ?? 0}</small></div>
-              <div className="todo-clickable" role="link" title="查看未闭环隐患" onClick={() => navigate('/inspection?view=hazards')}><span>未闭环隐患</span><strong>{data?.hazards_open ?? 0}</strong></div>
-              <div className="todo-clickable" role="link" title="查看离线测站" onClick={() => stationStripRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><span>离线测站</span><strong>{offline.length}</strong></div>
-            </div>
-            <Space wrap className="quick-actions">
-              <Button size="small" type="primary" onClick={() => navigate('/alarms')}>处置预警</Button>
-              <Button size="small" onClick={() => navigate('/duty')}>值班交接</Button>
-              <Button size="small" onClick={() => navigate('/inspection')}>去巡检</Button>
-              <Button size="small" onClick={() => navigate('/profile')}>一库一档</Button>
-            </Space>
-          </Card>
-        </Col>
-        <Col xs={24} xl={9}>
-          <Card title={`最近预警 ${alarms.data?.length || 0} 条`} extra={<Typography.Link onClick={() => navigate('/alarms')}>全部</Typography.Link>}>
-            <div className="overview-alarm-list">
-              {(alarms.data || []).slice(0, 4).map((alarm) => (
-                <div className="overview-alarm alarm-clickable" key={alarm.id} role="link" title="查看预警详情" onClick={() => navigate(`/alarms?focus=${alarm.id}`)}>
-                  <Space size={6}>{levelTag(alarm.level)}<Typography.Text ellipsis={{ tooltip: alarm.message }}>{alarm.message}</Typography.Text></Space>
-                  <Space size={6}>
-                    {alarm.status === 'acked' && <Tag color="warning">已确认未闭环</Tag>}
-                    <Typography.Text type="secondary">{formatBusinessTime(alarm.triggered_at)}</Typography.Text>
-                  </Space>
-                </div>
-              ))}
-              {!alarms.data?.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前没有未处置预警" />}
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
       {sites.length > 1 && (
         <Card title="多库概览" className="section-row" extra={<Typography.Text type="secondary">点击水库切换当前视图</Typography.Text>}>
           <Table
@@ -326,7 +354,7 @@ export function OverviewPage() {
             columns={[
               { title: '水库', dataIndex: 'site_name', width: 160 },
               { title: '当前水位', dataIndex: 'latest_water_level', width: 130, render: (value: number | null, row) => value === null ? '暂无数据' : `${value.toFixed(2)} m${row.flood_limit_level !== null ? ` / 汛限 ${row.flood_limit_level.toFixed(2)}` : ''}` },
-              { title: '24h 雨量', dataIndex: 'rainfall_24h', width: 110, render: (value: number) => `${value.toFixed(1)} mm` },
+              { title: '24h 面雨量', dataIndex: 'rainfall_24h', width: 160, render: (value: number | null, row) => <><div>{statValue(value, 'mm', 1)}</div><Typography.Text type="secondary">{rainfallNote(row)}</Typography.Text></> },
               { title: '在线测站', width: 110, render: (_value, row) => `${row.station_online}/${row.station_total}` },
               { title: '未闭环预警', width: 130, render: (_value, row) => row.open_alarms ? <Space size={6}><Tag color={row.highest_alarm_level ? levelMeta[row.highest_alarm_level]?.color : 'red'}>{row.open_alarms} 条</Tag>{row.highest_alarm_level && <span>{levelMeta[row.highest_alarm_level]?.label}</span>}</Space> : <Tag color="success">无</Tag> },
               { title: '隐患', dataIndex: 'open_hazards', width: 80 },

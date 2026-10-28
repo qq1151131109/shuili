@@ -1398,6 +1398,20 @@ def _seed_duty(db: Session, site: Site) -> None:
     now = platform_now()
     today = now.date()
     morning = now.replace(hour=8, minute=0, second=0, microsecond=0)
+    # 历史遗留修复：前一天的班次未交接就留在“在岗”，会出现同时多个在岗班次。
+    stale = db.scalars(
+        select(DutyShift).where(
+            DutyShift.site_id == site.id,
+            DutyShift.status == "on_duty",
+            DutyShift.shift_date < today,
+        )
+    ).all()
+    for shift in stale:
+        shift.status = "handed_over"
+        shift.ended_at = shift.ended_at or now
+        shift.handover_note = shift.handover_note or "演示刷新：该班次未登记交接，按日期补记结束，交接事项未填写。"
+    if stale:
+        db.flush()
     latest = db.scalars(
         select(DutyShift)
         .where(DutyShift.site_id == site.id)
@@ -1408,7 +1422,10 @@ def _seed_duty(db: Session, site: Site) -> None:
         today_shift = db.scalars(
             select(DutyShift.id).where(DutyShift.site_id == site.id, DutyShift.shift_date == today)
         ).first()
-        if today_shift is None:
+        on_duty = db.scalars(
+            select(DutyShift.id).where(DutyShift.site_id == site.id, DutyShift.status == "on_duty")
+        ).first()
+        if today_shift is None and on_duty is None:
             db.add(
                 DutyShift(
                     site_id=site.id,
@@ -1570,7 +1587,14 @@ def _seed_supply(db: Session, site: Site) -> None:
         return
     now = platform_now()
     year = now.year
+    demo_plan_targets = {"domestic": 200.0, "irrigation": 360.0, "industry": 60.0, "ecological": 100.0}
     if db.scalars(select(SupplyPlan.id).where(SupplyPlan.site_id == site.id)).first() is not None:
+        # 旧演示库回填：年度计划量改为与总库容相称的口径（原 1100 万 m³ 接近总库容 1200 万 m³，不合常理）
+        existing_plans = db.scalars(select(SupplyPlan).where(SupplyPlan.site_id == site.id)).all()
+        if existing_plans and all((plan.note or "").startswith("演示计划") for plan in existing_plans):
+            for plan in existing_plans:
+                if plan.category in demo_plan_targets:
+                    plan.planned_volume_wan_m3 = demo_plan_targets[plan.category]
         # 旧演示库回填：生态流量批复文号与已计量记录的计量方式
         setting = db.scalars(
             select(EcologicalFlowSetting).where(EcologicalFlowSetting.site_id == site.id)
@@ -1601,19 +1625,19 @@ def _seed_supply(db: Session, site: Site) -> None:
         [
             SupplyPlan(
                 site_id=site.id, plan_year=year, category="domestic",
-                planned_volume_wan_m3=320.0, note="演示计划：生活供水年度计划，按水厂需求分解。",
+                planned_volume_wan_m3=200.0, note="演示计划：生活供水年度计划，按水厂需求分解。",
             ),
             SupplyPlan(
                 site_id=site.id, plan_year=year, category="irrigation",
-                planned_volume_wan_m3=480.0, note="演示计划：南、北干渠灌区年度灌溉计划。",
+                planned_volume_wan_m3=360.0, note="演示计划：南、北干渠灌区年度灌溉计划。",
             ),
             SupplyPlan(
                 site_id=site.id, plan_year=year, category="industry",
-                planned_volume_wan_m3=120.0, note="演示计划：工业供水年度计划。",
+                planned_volume_wan_m3=60.0, note="演示计划：工业供水年度计划。",
             ),
             SupplyPlan(
                 site_id=site.id, plan_year=year, category="ecological",
-                planned_volume_wan_m3=180.0, note="演示计划：下游河道生态流量年度计划。",
+                planned_volume_wan_m3=100.0, note="演示计划：下游河道生态流量年度计划。",
             ),
         ]
     )

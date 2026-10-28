@@ -28,7 +28,7 @@ VIEWS = {
     "operations": "运维健康分",
     "profile": "一库一档",
     "forecast": "预报",
-    "alarms": "预警列表",
+    "alarms": "待处理",
     "reports": "整编报告",
     "inspection": "巡检工作台",
     "twin": "定位测点",

@@ -1,7 +1,7 @@
-import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { EditOutlined, PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { api, jsonBody } from '../../api/client';
@@ -116,14 +116,72 @@ export function DevicesPage() {
 
 export function StationsPage() {
   const { siteId } = useSite();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const canImport = user?.role === 'admin' || user?.role === 'manager';
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importPreview, setImportPreview] = useState<any>(null);
+  const [importing, setImporting] = useState(false);
   const stations = useQuery({
     queryKey: ['devices-stations', siteId],
     queryFn: () => api<Station[]>(`/api/stations?site_id=${siteId}`),
     enabled: Boolean(siteId),
   });
+
+  async function downloadTemplate() {
+    try {
+      const data = await api<{ filename: string; content: string; fields: string[] }>('/api/stations/import-template');
+      const blob = new Blob([data.content], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = data.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '模板下载失败');
+    }
+  }
+
+  async function previewImport(file: File) {
+    setImportFile(file);
+    setImportPreview(null);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const data = await api<any>(`/api/stations/import?site_id=${siteId}&dry_run=true`, { method: 'POST', body });
+      setImportPreview(data);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '校验失败');
+      setImportFile(null);
+    }
+  }
+
+  async function confirmImport() {
+    if (!importFile) return;
+    setImporting(true);
+    try {
+      const body = new FormData();
+      body.append('file', importFile);
+      const data = await api<any>(`/api/stations/import?site_id=${siteId}`, { method: 'POST', body });
+      message.success(`导入完成：新增 ${data.created} 个，更新 ${data.updated} 个`);
+      setImportFile(null);
+      setImportPreview(null);
+      await qc.invalidateQueries({ queryKey: ['devices-stations', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '导入失败');
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <div className="page-wrap">
-      <PageHeader title="测站管理" description="测站编码、监测指标、量程与最近上报时间。" />
+      <PageHeader
+        title="测站管理"
+        description="测站编码、监测指标、量程与最近上报时间；支持 CSV 批量导入"
+        extra={canImport && <Space wrap><Button icon={<DownloadOutlined />} onClick={() => void downloadTemplate()}>下载模板</Button><Upload showUploadList={false} accept=".csv" beforeUpload={(file) => { void previewImport(file); return false; }}><Button icon={<UploadOutlined />}>批量导入</Button></Upload></Space>}
+      />
       {stations.isError ? <Alert type="error" showIcon message="测站加载失败" /> : (
         <Card size="small" title={`测站 ${stations.data?.length || 0} 个`}>
           <Table
@@ -147,6 +205,19 @@ export function StationsPage() {
           />
         </Card>
       )}
+      <Modal title="批量导入测站" open={Boolean(importFile)} onCancel={() => { setImportFile(null); setImportPreview(null); }} onOk={() => void confirmImport()} okText="确认导入" cancelText="取消" confirmLoading={importing} okButtonProps={{ disabled: !importPreview || (importPreview.errors?.length || 0) > 0 }} width={640}>
+        <Typography.Paragraph type="secondary">先校验、再写入。文件内编码重复、字段格式错误会逐行列出；有错误时不能导入。</Typography.Paragraph>
+        {!importPreview ? <Alert type="info" showIcon message="正在校验文件…" /> : (
+          <Space direction="vertical" style={{ width: '100%' }}>
+            <Row gutter={12}>
+              <Col span={8}><Statistic title="新增" value={importPreview.created} /></Col>
+              <Col span={8}><Statistic title="更新" value={importPreview.updated} /></Col>
+              <Col span={8}><Statistic title="错误行" value={importPreview.errors?.length || 0} valueStyle={{ color: importPreview.errors?.length ? '#bd3d39' : undefined }} /></Col>
+            </Row>
+            {importPreview.errors?.length ? <Table rowKey="row" size="small" pagination={{ pageSize: 6 }} dataSource={importPreview.errors} columns={[{ title: '行号', dataIndex: 'row', width: 80 }, { title: '原因', dataIndex: 'message' }]} /> : <Alert type="success" showIcon message="校验通过，可确认导入" />}
+          </Space>
+        )}
+      </Modal>
     </div>
   );
 }

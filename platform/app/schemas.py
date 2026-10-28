@@ -131,6 +131,7 @@ class StationOut(ORMModel):
     accuracy: str
     expected_interval_minutes: int
     status: str
+    online: bool = False
     last_seen_at: datetime | None
     install_date: date | None = None
     address: str = ""
@@ -303,6 +304,7 @@ class AlarmOut(ORMModel):
     acked_at: datetime | None
     acked_by: str
     closed_at: datetime | None
+    closed_by: str
     close_note: str
     trigger_kind: str = "threshold"
     baseline_value: float | None = None
@@ -423,6 +425,18 @@ class HazardCreate(BaseModel):
     title: str
     severity: str = "medium"
     description: str = ""
+    responsible: str = Field(default="", max_length=64)
+    due_at: datetime | None = None
+    rectification: str = Field(default="", max_length=2000)
+
+
+class HazardUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=128)
+    severity: str | None = Field(default=None, pattern="^(low|medium|high|critical)$")
+    description: str | None = Field(default=None, max_length=2000)
+    responsible: str | None = Field(default=None, max_length=64)
+    due_at: datetime | None = None
+    rectification: str | None = Field(default=None, max_length=2000)
 
 
 class HazardOut(ORMModel):
@@ -434,13 +448,22 @@ class HazardOut(ORMModel):
     severity: str
     description: str
     status: str
+    responsible: str
+    due_at: datetime | None
+    rectification: str
+    maintenance_order_id: int | None
+    evidence_url: str
+    evidence_name: str
     created_at: datetime
     closed_at: datetime | None
+    closed_by: str
     close_note: str
 
 
 class HazardClose(BaseModel):
     note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    evidence_url: str = Field(default="", max_length=255)
+    evidence_name: str = Field(default="", max_length=128)
 
 
 # ---------- management records ----------
@@ -468,7 +491,15 @@ class ManagementRecordOut(ORMModel):
 
 
 # ---------- dashboard ----------
-class OverviewOut(BaseModel):
+class Rainfall24hOut(BaseModel):
+    rainfall_24h: float | None = Field(default=None, description="单库近24小时面雨量（mm）；无有效观测或未选定单库时为空")
+    rainfall_24h_method: str = Field(default="arithmetic", description="有效雨量站累计值的算术平均，与面雨量接口一致")
+    rainfall_24h_active_stations: int = Field(default=0, ge=0, description="参与计算的有效雨量站数，真实零雨量站计入")
+    rainfall_24h_site_id: int | None = Field(default=None, description="本次面雨量所属水库，不跨库汇总")
+    rainfall_24h_reason: str | None = None
+
+
+class OverviewOut(Rainfall24hOut):
     site_count: int
     station_count: int
     online_station_count: int
@@ -482,7 +513,6 @@ class OverviewOut(BaseModel):
     emergency_active: int = 0
     latest_water_level: dict[str, Any] | None
     latest_rainfall: dict[str, Any] | None
-    rainfall_24h: float
 
 
 class TimeseriesPoint(BaseModel):
@@ -497,6 +527,11 @@ class TimeseriesOut(BaseModel):
     metric: str
     unit: str
     points: list[TimeseriesPoint]
+    sample_count: int = Field(ge=0, description="选定时间窗口内质量为ok的全量样本数")
+    truncated: bool = Field(description="图表取点未覆盖全部有效样本")
+    window_total: float | None = Field(default=None, description="仅rainfall返回全窗口有效累计；无有效观测为空，真实零雨量为0")
+    window_start: datetime
+    window_end: datetime
 
 
 class AssistantAsk(BaseModel):
@@ -831,6 +866,15 @@ class MaintenanceOrderOut(ORMModel):
     cost: float | None
     acceptance_note: str
     created_at: datetime
+
+
+class MaintenanceOrderUpdate(BaseModel):
+    category: str | None = Field(default=None, pattern="^(repair|clean|mow|duty|termite|inspection|other)$")
+    title: str | None = Field(default=None, max_length=128)
+    description: str | None = Field(default=None, max_length=2000)
+    assignee: str | None = Field(default=None, max_length=64)
+    planned_at: datetime | None = None
+    cost: float | None = None
 
 
 class MaintenanceComplete(BaseModel):
@@ -1370,6 +1414,8 @@ class DispatchPlanUpdate(BaseModel):
     approved_on: date | None = None
     status: str | None = Field(default=None, pattern="^(draft|active|archived)$")
     note: str | None = Field(default=None, max_length=2000)
+    file_url: str | None = Field(default=None, max_length=255)
+    file_name: str | None = Field(default=None, max_length=128)
 
 
 class DispatchPlanOut(ORMModel):
@@ -1388,6 +1434,7 @@ class DispatchPlanOut(ORMModel):
     status: str
     note: str
     file_url: str
+    file_name: str = ""
     created_at: datetime
     updated_at: datetime
 
@@ -1480,6 +1527,8 @@ class CalloutCreate(BaseModel):
 
 class CalloutAnswer(BaseModel):
     note: str = Field(default="", max_length=500)
+    answered_at: datetime | None = None
+    answer_method: str = Field(default="", max_length=32)
 
 
 class CalloutOut(ORMModel):
@@ -1493,6 +1542,7 @@ class CalloutOut(ORMModel):
     notified_at: datetime
     answered: bool
     answered_at: datetime | None
+    answer_method: str
     note: str
     recorded_by: str
     created_at: datetime
@@ -1529,6 +1579,7 @@ class EmergencyEventOut(ORMModel):
     status: str
     source: str
     alarm_id: int | None
+    alarm_message: str | None = None
     command_lead: str
     measures: str
     started_at: datetime
@@ -1538,6 +1589,22 @@ class EmergencyEventOut(ORMModel):
     review: str
     created_at: datetime
     updated_at: datetime
+
+
+class ForecastAdjustPoint(BaseModel):
+    hour: int = Field(ge=1, le=72)
+    level: float
+
+
+class ForecastAdjustIn(BaseModel):
+    adjustments: list[ForecastAdjustPoint] = Field(default_factory=list, max_length=72)
+    note: str = Field(default="", max_length=500)
+
+
+class ForecastScenarioIn(BaseModel):
+    site_id: int
+    hours: int = Field(default=24, ge=1, le=72)
+    rain_mm: float | None = Field(default=None, ge=0, le=2000)
 
 
 # ---------- 兴利调度与生态流量 ----------

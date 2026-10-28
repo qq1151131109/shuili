@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import platform_now
+from ..config import platform_now, to_platform_naive
 from ..db import get_db
 from ..models import Alarm, CalloutRecord, DutyShift, Site, User
 from ..schemas import (
@@ -78,6 +78,17 @@ def create_shift(
     if not payload.leader.strip():
         raise HTTPException(status_code=422, detail="请填写带班领导")
     now = platform_now()
+    if payload.status == "on_duty":
+        active = db.scalars(
+            select(DutyShift).where(
+                DutyShift.site_id == payload.site_id, DutyShift.status == "on_duty"
+            )
+        ).first()
+        if active is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{active.shift_date} {active.leader} 的班次仍在岗，请先完成交接班再安排新班次",
+            )
     shift = DutyShift(
         **payload.model_dump(),
         created_by=user.full_name or user.username,
@@ -148,7 +159,7 @@ def create_callout(
     now = platform_now()
     record = CalloutRecord(
         **payload.model_dump(exclude={"notified_at"}),
-        notified_at=payload.notified_at or now,
+        notified_at=to_platform_naive(payload.notified_at) or now,
         recorded_by=user.full_name or user.username,
         created_at=now,
     )
@@ -169,7 +180,8 @@ def answer_callout(
     if record.answered:
         raise HTTPException(status_code=409, detail="该叫应已登记应答")
     record.answered = True
-    record.answered_at = platform_now()
+    record.answered_at = payload.answered_at or platform_now()
+    record.answer_method = payload.answer_method.strip()
     if payload.note:
         record.note = f"{record.note}；应答记录：{payload.note}" if record.note else payload.note
     db.commit()

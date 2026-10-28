@@ -39,7 +39,7 @@ for (const binding of ['@preset="applyPreset"', '@toggle-play="togglePlay"', '@r
     assert(descriptor.template.content.includes(binding), `模板应接线 ${binding}`)
 }
 const exposed = [
-    'initialTarget', 'scenario', 'hydro', 'liveLevel', 'rain', 'accumulatedRain', 'playing', 'elapsed', 'activePreset', 'notice',
+    'initialTarget', 'viewExposure', 'canvasState', 'daylight', 'timeMode', 'scenario', 'hydro', 'liveLevel', 'rain', 'accumulatedRain', 'playing', 'elapsed', 'activePreset', 'notice',
     'stations', 'history', 'readouts', 'gaugeReadout', 'dirty', 'selectedId', 'selectedStation', 'focus', 'resetNonce', 'cruise',
     'hydroWeather', 'weather', 'weatherMode', 'sceneWeather', 'syncHydro', 'snapshotHydro', 'tick', 'applyPreset',
     'togglePlay', 'resetScenario', 'updateScenario', 'overrideWeather', 'overrideWeatherMode', 'resetView', 'toggleCruise', 'selectStation',
@@ -96,6 +96,29 @@ const syncFields = (p) => {
         assert.equal(actual, p.hydro.value[key], `${key} 应同步至页面`)
     }
 }
+
+check('视图曝光独立于太阳时间、水位、测点和天气', async () => {
+    const { p, weatherCalls } = createPage()
+    const before = stable(p)
+    const timeMode = p.timeMode.value
+    assert.equal(p.viewExposure.value, 'auto')
+    p.daylight.value = { daylightFactor: 0, phaseLabel: '夜晚' }
+    await Vue.nextTick()
+    close(p.canvasState.toneMappingExposure, 1.5)
+    p.viewExposure.value = 'original'
+    await Vue.nextTick()
+    close(p.canvasState.toneMappingExposure, 0.98)
+    p.viewExposure.value = 'bright'
+    await Vue.nextTick()
+    close(p.canvasState.toneMappingExposure, 1.7)
+    p.viewExposure.value = 'auto'
+    p.daylight.value = { daylightFactor: 1, phaseLabel: '白昼' }
+    await Vue.nextTick()
+    close(p.canvasState.toneMappingExposure, 0.98)
+    assert.equal(p.timeMode.value, timeMode)
+    assert.deepEqual(stable(p), before)
+    assert.deepEqual(weatherCalls, [])
+})
 
 check('默认 options.level、RESERVOIR 完整模板绑定和初始读数', () => {
     const { p } = createPage()
@@ -343,7 +366,7 @@ check('手动关闸后尾水延迟回落，独立于上游净流量', () => {
 
 let failed = 0
 for (const { name, run } of checks) {
-    try { run(); console.log(`PASS ${name}`) }
+    try { await run(); console.log(`PASS ${name}`) }
     catch (error) { failed += 1; console.error(`FAIL ${name}\n${error.stack}`) }
 }
 console.log(`页面回归：${checks.length - failed}/${checks.length} 通过。真实 Vue refs/reactive/computed + 真实 script setup；完整 SFC 静态编译；天气、生命周期和 timer 为可控替身。未执行 build/server/browser/git。`)

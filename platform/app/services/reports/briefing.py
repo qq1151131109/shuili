@@ -26,7 +26,8 @@ from ...models import (
     Site,
     Station,
 )
-from .. import areal, capacity, emergency as emergency_service, forecast, rainfall_forecast
+from .. import areal, capacity, emergency as emergency_service, forecast, rainfall_forecast, runoff as runoff_model
+from .. import station_status
 from .templates import BRIEFING_TEMPLATE
 
 DISCLAIMER = (
@@ -108,6 +109,9 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
     storage = capacity.storage_at(curve, current_level) if current_level is not None else None
 
     profile, meta = rainfall_forecast.build_hourly_profile(db, site.id, hours)
+    # 与预报页、自动预报共用同一套率定参数，避免两处纳雨能力对不上。
+    runoff_params = runoff_model.parameters_for(db, site.id)
+    runoff_coeff = float(runoff_params.get("runoff_coeff") or 0.55)
     forecast_block = None
     forecast_reason = None
     if profile is not None:
@@ -115,7 +119,7 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
             db,
             site,
             hours=hours,
-            runoff_coeff=0.55,
+            runoff_coeff=runoff_coeff,
             rain_profile=profile,
             rain_meta=meta,
         )
@@ -142,7 +146,7 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
 
     rain_capacity = None
     if current_level is not None and site.flood_limit_level is not None:
-        rain_capacity = capacity.rain_capacity(site, curve, current_level, site.flood_limit_level, 0.35)
+        rain_capacity = capacity.rain_capacity(site, curve, current_level, site.flood_limit_level, runoff_coeff)
     if rain_capacity and rain_capacity.get("available") and rain_capacity.get("capacity_mm") is not None:
         capacity_text = (
             f"按库容曲线和径流系数 {rain_capacity.get('runoff_coeff')} 估算，"
@@ -170,7 +174,7 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
         "forecast": sum(1 for alarm in open_alarms if alarm.trigger_kind == "forecast-rainfall"),
     }
     stations = list(db.scalars(select(Station).where(Station.site_id == site.id)).all())
-    station_online = sum(1 for station in stations if station.status == "online")
+    station_online, station_total, _station_rate = station_status.online_counts(stations)
 
     gate_text = None
     gate = _latest_measurement(db, site.id, "gate")

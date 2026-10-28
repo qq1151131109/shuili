@@ -399,3 +399,45 @@
 /* 平台内嵌时页头和平台标识都由平台工具栏承担，任何宽度都不重复显示 */
 .rt-root.rt-embedded .rt-header,
 .rt-root.rt-embedded .rt-platform-badge { display: none; }
+
+/* 告警独占顶部一行，监测/详情下移；不再与左监测面板共享同一坐标。 */
+.rt-root { --rt-banner-top: var(--rt-hud-top); }
+.rt-root .rt-stations.is-collapsed { bottom: auto; }
+.rt-root .rt-stations.is-collapsed > :not(.rt-panel-head) { display: none; }
+.rt-root .rt-stations-toggle { min-height: 32px; padding: 3px 8px; font-size: 12px; }
+.rt-root .rt-station-meta b { font-size: 13px; }
+.rt-root .rt-station-meta small { font-size: 11px; }
+.rt-root .rt-station-value { font-size: 17px; }
+.rt-root .rt-station-value small, .rt-root .rt-panel-foot { font-size: 11px; }
+.rt-root .rt-alarm b { font-size: 14px; }
+.rt-root .rt-alarm div > span { font-size: 13px; }
+.rt-root .rt-alarm small { font-size: 11px; }
+.rt-root .rt-view-light { position: absolute; left: 280px; bottom: calc(var(--rt-scenario-bottom) + var(--rt-scenario-height) + 12px); z-index: 4; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 580px); padding: 8px 10px; border: 1px solid var(--rt-line); border-radius: 8px; background: var(--rt-panel); font-size: 12px; }
+.rt-root .rt-view-light button { border: 1px solid var(--rt-line); border-radius: 5px; background: transparent; color: var(--rt-text); min-height: 30px; padding: 3px 8px; cursor: pointer; }
+.rt-root .rt-view-light button[aria-pressed='true'] { color: #b5ddcf; border-color: #83bfae; background: #28483f; }
+.rt-root .rt-view-light small { width: 100%; font-size: 11px; }
+@media (min-width: 701px) and (min-height: 641px) {
+    .rt-root.rt-has-alarm .rt-alarm, .rt-root.rt-has-alarm .rt-alarm.has-detail { top: var(--rt-banner-top); left: 20px; right: 20px; width: auto; max-width: none; max-height: 94px; overflow-y: auto; margin: 0; z-index: 3; }
+    .rt-root.rt-has-alarm .rt-stations, .rt-root.rt-has-alarm .rt-right-panels, .rt-root.rt-has-alarm .rt-hydro-gauge { top: calc(var(--rt-banner-top) + 106px); }
+}
+@media (min-width: 701px) {
+    .rt-root.rt-embedded { --rt-banner-top: 12px; }
+    .rt-root.rt-embedded.rt-has-alarm .rt-alarm, .rt-root.rt-embedded.rt-has-alarm .rt-alarm.has-detail { top: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 94px; overflow-y: auto; z-index: 3; }
+    .rt-root.rt-embedded.rt-has-alarm .rt-stations, .rt-root.rt-embedded.rt-has-alarm .rt-right-panels, .rt-root.rt-embedded.rt-has-alarm .rt-hydro-gauge { top: 118px; }
+    .rt-root.rt-embedded .rt-stations.is-collapsed { bottom: auto; }
+    .rt-root.rt-embedded .rt-view-light { left: 240px; bottom: 132px; max-width: calc(100% - 496px); }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+    .rt-root.rt-embedded .rt-stations { display: flex; width: 210px; }
+    .rt-root.rt-embedded .rt-stations:not(.is-collapsed) { bottom: 230px; }
+    .rt-root.rt-embedded .rt-view-light { left: 12px; max-width: calc(100% - 268px); }
+    .rt-root:not(.rt-embedded) .rt-view-light { left: 20px; max-width: calc(100% - 300px); }
+}
+@media (max-width: 700px), (max-height: 640px) {
+    .rt-root:not(.rt-embedded) .rt-view-light { position: relative; inset: auto; max-width: none; margin: 10px; }
+    .rt-root .rt-stations-toggle { min-height: 44px; }
+    .rt-root .rt-view-light button { min-height: 44px; }
+}
+@media (max-width: 700px) {
+    .rt-root.rt-embedded .rt-view-light { position: relative; inset: auto; max-width: none; margin: 10px; }
+}

@@ -1,7 +1,8 @@
 import { CheckOutlined, DownloadOutlined, PlusOutlined, PlayCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, Descriptions, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Timeline, Typography, message } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import dayjs from 'dayjs';
 import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { QrModal } from '../../components/QrModal';
@@ -77,6 +78,8 @@ export function OperationsPage() {
   const [contractOpen, setContractOpen] = useState(false);
   const [curveOpen, setCurveOpen] = useState(false);
   const [maintenance, setMaintenance] = useState<any>();
+  const [assigning, setAssigning] = useState<any>();
+  const [runningCheck, setRunningCheck] = useState<any>();
   const [qrAsset, setQrAsset] = useState<any>(null);
   const [editingAsset, setEditingAsset] = useState<Asset | null>(null);
   const [lifecycleAsset, setLifecycleAsset] = useState<Asset | null>(null);
@@ -86,6 +89,8 @@ export function OperationsPage() {
   const [eventForm] = Form.useForm();
   const [decisionForm] = Form.useForm();
   const [maintenanceForm] = Form.useForm();
+  const [assignForm] = Form.useForm();
+  const [runForm] = Form.useForm();
   const [checkForm] = Form.useForm();
   const [partForm] = Form.useForm();
   const [contractForm] = Form.useForm();
@@ -181,6 +186,36 @@ export function OperationsPage() {
   async function createCurve(values: any) { try { await api('/api/ops/curves', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('放水曲线已登记'); setCurveOpen(false); curveForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
   async function action(path: string, body?: unknown) { try { await api(path, { method: 'POST', ...(body ? { body: jsonBody(body) } : {}) }); message.success('操作已完成'); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '操作失败'); } }
 
+  async function reassignOrder(values: any) {
+    if (!assigning) return;
+    try {
+      await api(`/api/ops/maintenance/${assigning.id}`, {
+        method: 'PATCH',
+        body: jsonBody({
+          assignee: values.assignee || '',
+          description: values.description || '',
+          planned_at: values.planned_at ? values.planned_at.format('YYYY-MM-DDTHH:mm:ss') : null,
+        }),
+      });
+      message.success('工单已改派');
+      setAssigning(undefined);
+      await refresh();
+    } catch (e) { message.error(e instanceof Error ? e.message : '改派失败'); }
+  }
+
+  async function runPlatformCheck(values: any) {
+    if (!runningCheck) return;
+    try {
+      await api(`/api/ops/platform-checks/${runningCheck.id}/run`, {
+        method: 'POST',
+        body: jsonBody({ result: values.result, findings: values.findings || '', duration_minutes: values.duration_minutes || 0 }),
+      });
+      message.success('巡检结果已登记');
+      setRunningCheck(undefined);
+      await refresh();
+    } catch (e) { message.error(e instanceof Error ? e.message : '登记失败'); }
+  }
+
   const data = summary.data || {};
   const kpis = ['assets', 'maintenance', 'appraisals', 'spare_parts', 'contracts', 'platform_checks'];
   const pendingEvents = (assetEvents.data || []).filter((event) => event.status === 'pending');
@@ -238,7 +273,7 @@ export function OperationsPage() {
                     { title: '资料', width: 120, render: (_value, row) => row.doc_url ? <a href={row.doc_url} target="_blank" rel="noreferrer">{row.doc_name || '设备资料'}</a> : row.manual_url ? <a href={row.manual_url} target="_blank" rel="noreferrer">说明书</a> : '—' },
                     { title: '二维码', width: 80, render: (_value, row) => <Button type="link" onClick={() => setQrAsset(row)}>二维码</Button> },
                     { title: '生命周期', width: 100, render: (_value, row) => <Button type="link" onClick={() => setLifecycleAsset(row)}>流转记录</Button> },
-                    ...(canEdit ? [{ title: '操作', width: 150, render: (_value: unknown, row: Asset) => <Space><Button type="link" onClick={() => openAsset(row)}>编辑</Button><Button type="link" onClick={() => void action(`/api/ops/assets/${row.id}/check`)}>检查</Button></Space> }] : []),
+                    ...(canEdit ? [{ title: '操作', width: 150, render: (_value: unknown, row: Asset) => <Space><Button type="link" onClick={() => openAsset(row)}>编辑</Button><Button type="link" onClick={() => Modal.confirm({ title: `登记检查 · ${row.name}`, content: '只记录本次检查时间；设备故障状态需在“编辑”里按实际情况修改，不会自动恢复正常。', okText: '已现场检查', cancelText: '取消', onOk: () => action(`/api/ops/assets/${row.id}/check`) })}>检查</Button></Space> }] : []),
                   ]} />
                 </Card>
                 <Row gutter={[16, 16]}>
@@ -246,7 +281,7 @@ export function OperationsPage() {
                     <Card title={`维护工单 ${orders.data?.length || 0} 条`} loading={orders.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('维护工单.csv', ['工单', '类别', '负责人', '状态', '计划时间', '完成时间'], (orders.data || []).map((row) => [row.title, text(row.category), row.assignee, text(row.status), formatBusinessTime(row.planned_at), formatBusinessTime(row.completed_at)]))}>导出 CSV</Button>}>
                       <Table rowKey="id" dataSource={orders.data || []} columns={[
                         { title: '工单', dataIndex: 'title' }, { title: '类别', dataIndex: 'category', render: text }, { title: '负责人', dataIndex: 'assignee', render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', render: text },
-                        ...(canEdit ? [{ title: '操作', render: (_: unknown, row: any) => row.status === 'pending' ? <Button icon={<PlayCircleOutlined />} onClick={() => void action(`/api/ops/maintenance/${row.id}/start`)}>开始</Button> : row.status === 'in_progress' ? <Button icon={<CheckOutlined />} onClick={() => { setMaintenance(row); setMaintenanceOpen(true); }}>验收</Button> : null }] : []),
+                        ...(canEdit ? [{ title: '操作', width: 230, render: (_: unknown, row: any) => ['done', 'cancelled'].includes(row.status) ? <Typography.Text type="secondary">已结束</Typography.Text> : <Space size={4} wrap>{['pending', 'overdue'].includes(row.status) && <Button size="small" icon={<PlayCircleOutlined />} onClick={() => void action(`/api/ops/maintenance/${row.id}/start`)}>开始</Button>}{row.status === 'in_progress' && <Button size="small" icon={<CheckOutlined />} onClick={() => { setMaintenance(row); setMaintenanceOpen(true); }}>验收</Button>}<Button size="small" onClick={() => { setAssigning(row); assignForm.setFieldsValue({ assignee: row.assignee || '', description: row.description || '', planned_at: row.planned_at ? dayjs(row.planned_at) : null }); }}>改派</Button>{row.status !== 'done' && <Button size="small" danger onClick={() => Modal.confirm({ title: '取消工单', content: `确定取消「${row.title}」吗？取消后不能恢复。`, okText: '取消工单', okButtonProps: { danger: true }, cancelText: '返回', onOk: () => action(`/api/ops/maintenance/${row.id}/cancel`) })}>取消</Button>}</Space> }] : []),
                       ]} />
                     </Card>
                   </Col>
@@ -254,7 +289,7 @@ export function OperationsPage() {
                     <Card title={`平台巡检计划 ${checks.data?.length || 0} 项`} loading={checks.isLoading}>
                       <Table rowKey="id" pagination={{ pageSize: 5 }} dataSource={checks.data || []} columns={[
                         { title: '计划', dataIndex: 'name' }, { title: '频率', dataIndex: 'frequency', render: text }, { title: '负责人', dataIndex: 'assignee', render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', render: text },
-                        ...(canEdit ? [{ title: '操作', render: (_: unknown, row: any) => <Button type="link" onClick={() => void action(`/api/ops/platform-checks/${row.id}/run`, { result: 'ok', findings: '', duration_minutes: 0 })}>执行</Button> }] : []),
+                        ...(canEdit ? [{ title: '操作', render: (_: unknown, row: any) => <Button type="link" onClick={() => { setRunningCheck(row); runForm.setFieldsValue({ result: 'ok', findings: '', duration_minutes: 0 }); }}>执行</Button> }] : []),
                       ]} />
                     </Card>
                   </Col>
@@ -399,6 +434,22 @@ export function OperationsPage() {
           <Row gutter={12}><Col span={12}><Form.Item name="contact" label="联系人"><Input /></Form.Item></Col><Col span={12}><Form.Item name="phone" label="电话"><Input /></Form.Item></Col></Row>
           <Row gutter={12}><Col span={8}><Form.Item name="start_date" label="开始"><Input type="date" /></Form.Item></Col><Col span={8}><Form.Item name="end_date" label="到期"><Input type="date" /></Form.Item></Col><Col span={8}><Form.Item name="response_hours" label="响应时限（h）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col></Row>
           <Form.Item name="note" label="备注"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
+      <Modal title={`巡检结果 · ${runningCheck?.name || ''}`} open={Boolean(runningCheck)} onCancel={() => setRunningCheck(undefined)} onOk={() => void runForm.submit()} okText="保存结果">
+        <Form form={runForm} layout="vertical" onFinish={runPlatformCheck}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="result" label="结果" rules={[{ required: true }]}><Select options={[{ value: 'ok', label: '正常' }, { value: 'issue', label: '发现问题' }]} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="duration_minutes" label="耗时（分钟）"><InputNumber min={0} style={{ width: '100%' }} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="findings" label="检查情况" rules={[{ required: true, message: '请填写实际检查情况' }]}><Input.TextArea rows={3} placeholder="检查了哪些项、结果如何、发现问题及处理" /></Form.Item>
+        </Form>
+      </Modal>
+      <Modal title={`改派工单 · ${assigning?.title || ''}`} open={Boolean(assigning)} onCancel={() => setAssigning(undefined)} onOk={() => void assignForm.submit()} okText="保存">
+        <Form form={assignForm} layout="vertical" onFinish={reassignOrder}>
+          <Form.Item name="assignee" label="负责人"><Input placeholder="姓名 / 班组" /></Form.Item>
+          <Form.Item name="planned_at" label="计划时间"><DatePicker showTime style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="description" label="问题描述"><Input.TextArea rows={3} /></Form.Item>
         </Form>
       </Modal>
       <Modal title="登记放水曲线" open={curveOpen} onCancel={() => setCurveOpen(false)} onOk={() => void curveForm.submit()} okText="保存">

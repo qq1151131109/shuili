@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
+from ..services import station_status
 from ..db import get_db
 from ..models import (
     Alarm,
@@ -135,10 +136,8 @@ def overview(
     data_first = db.scalar(select(func.min(Measurement.ts)).where(Measurement.site_id == site_id))
     data_last = db.scalar(select(func.max(Measurement.ts)).where(Measurement.site_id == site_id))
 
-    online = sum(
-        1 for station in stations if station.status == "online" and station.last_seen_at is not None
-    )
-    online_rate = round(online / len(stations), 3) if stations else 0.0
+    online, station_total, online_rate_value = station_status.online_counts(stations)
+    online_rate = online_rate_value if online_rate_value is not None else 0.0
     type_counts = Counter(station.type for station in stations)
     alarm_by_level = {str(level): 0 for level in (1, 2, 3, 4)}
     for alarm in alarms:
@@ -286,7 +285,7 @@ def overview(
         },
         "generated_at": now.isoformat(),
         "summary": {
-            "station_total": len(stations),
+            "station_total": station_total,
             "station_online": online,
             "online_rate": online_rate,
             "measurement_24h": measurement_24h,

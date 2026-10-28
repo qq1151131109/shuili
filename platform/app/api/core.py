@@ -12,6 +12,7 @@ from ..models import Alarm, DispatchOrder, EmergencyEvent, Hazard, InspectionTas
 from ..schemas import (
     MeasurementOut,
     OverviewOut,
+    Rainfall24hOut,
     SiteCreate,
     SiteOut,
     StationCreate,
@@ -20,7 +21,7 @@ from ..schemas import (
     TimeseriesPoint,
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
-from ..services import areal
+from ..services import areal, station_status
 from ..services.alarm_engine import alarm_stats
 from ..services.metrics import label_for, unit_for
 from ..services.patch import apply_patch
@@ -260,11 +261,10 @@ def multi_site_overview(
         sites = db.scalars(select(Site).where(Site.id.in_(visible)).order_by(Site.id)).all()
     else:
         sites = []
-    cutoff = platform_now() - timedelta(hours=24)
     rows = []
     for site in sites:
         stations = db.scalars(select(Station).where(Station.site_id == site.id)).all()
-        online = sum(1 for station in stations if station.status == "online")
+        online, station_total, online_rate = station_status.online_counts(stations)
         open_alarms = db.scalar(
             select(func.count()).select_from(Alarm).where(
                 Alarm.site_id == site.id, Alarm.status.in_(["open", "acked"])
@@ -286,14 +286,7 @@ def multi_site_overview(
             .order_by(Measurement.ts.desc())
             .limit(1)
         ).first()
-        rainfall = db.scalar(
-            select(func.sum(Measurement.value)).where(
-                Measurement.site_id == site.id,
-                Measurement.metric == "rainfall",
-                Measurement.quality == "ok",
-                Measurement.ts >= cutoff,
-            )
-        ) or 0.0
+        rainfall = _rainfall_24h(db, site.id, visible)
         open_hazards = db.scalar(
             select(func.count()).select_from(Hazard).where(
                 Hazard.site_id == site.id, Hazard.status != "closed"
@@ -322,12 +315,12 @@ def multi_site_overview(
                 "site_name": site.name,
                 "region": site.region,
                 "flood_limit_level": site.flood_limit_level,
-                "station_total": len(stations),
+                "station_total": station_total,
                 "station_online": online,
-                "online_rate": round(online / len(stations), 3) if stations else None,
+                "online_rate": online_rate,
                 "latest_water_level": round(latest.value, 3) if latest else None,
                 "latest_water_level_ts": latest.ts.isoformat() if latest else None,
-                "rainfall_24h": round(float(rainfall), 1),
+                **rainfall.model_dump(),
                 "open_alarms": open_alarms,
                 "highest_alarm_level": highest_level,
                 "open_hazards": open_hazards,
@@ -346,7 +339,7 @@ def overview(
 ) -> OverviewOut:
     visible = _visible_site_ids(user)
     site_stmt = select(func.count(Site.id))
-    station_stmt = select(func.count(Station.id))
+    station_stmt = select(Station)
     if site_id is not None:
         ensure_site_access(user, site_id)
         site_stmt = site_stmt.where(Site.id == site_id)
@@ -356,10 +349,9 @@ def overview(
         station_stmt = station_stmt.where(Station.site_id.in_(visible))
 
     site_count = db.scalar(site_stmt) or 0
-    station_count = db.scalar(station_stmt) or 0
-    online_count = db.scalar(
-        station_stmt.where(Station.status == "online", Station.last_seen_at.is_not(None))
-    ) or 0
+    overview_stations = list(db.scalars(station_stmt).all())
+    station_count = len(overview_stations)
+    online_count, _, overview_online_rate = station_status.online_counts(overview_stations)
 
     stats = alarm_stats(db, site_id, visible)
     today = platform_now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -406,7 +398,7 @@ def overview(
         site_count=site_count,
         station_count=station_count,
         online_station_count=online_count,
-        online_rate=round(online_count / station_count, 3) if station_count else 0.0,
+        online_rate=overview_online_rate if overview_online_rate is not None else 0.0,
         open_alarms=stats["open_alarms"],
         alarms_by_level=stats["alarms_by_level"],
         measurements_today=measurements_today,
@@ -416,22 +408,36 @@ def overview(
         emergency_active=emergency_active,
         latest_water_level=latest_water,
         latest_rainfall=latest_rain,
-        rainfall_24h=rainfall_24h,
+        **rainfall_24h.model_dump(),
     )
 
 
-def _rainfall_24h(db: Session, site_id: int | None, visible: list[int] | None) -> float:
-    cutoff = platform_now() - timedelta(hours=24)
-    stmt = select(func.sum(Measurement.value)).where(
-        Measurement.metric == "rainfall",
-        Measurement.quality == "ok",
-        Measurement.ts >= cutoff,
+def _rainfall_24h(db: Session, site_id: int | None, visible: list[int] | None) -> Rainfall24hOut:
+    """单库有效站累计雨量的算术平均；无选库时仅允许唯一可见库。
+
+    多库没有统一集雨区/面积权重，既不相加，也不混合各库测站求平均。
+    仅复用面雨量服务的观测筛选与舍入口径，不影响简报的泰森估算等定义。
+    """
+    if site_id is not None and visible is not None and site_id not in visible:
+        raise HTTPException(status_code=403, detail="无权访问该水库")
+    if site_id is None:
+        stmt = select(Site.id).order_by(Site.id).limit(2)
+        if visible is not None:
+            stmt = stmt.where(Site.id.in_(visible))
+        sites = db.scalars(stmt).all()
+        if len(sites) != 1:
+            reason = "请选择单个水库查看24小时面雨量，不跨库汇总" if sites else "当前没有可见水库，无法估算面雨量"
+            return Rainfall24hOut(rainfall_24h_reason=reason)
+        site_id = sites[0]
+
+    rainfall = areal.estimate(db, site_id, 24, method="arithmetic", windows=(24,), with_grid=False)
+    return Rainfall24hOut(
+        rainfall_24h=rainfall["mean_mm"],
+        rainfall_24h_method=rainfall["method_key"],
+        rainfall_24h_active_stations=rainfall.get("active_stations", 0),
+        rainfall_24h_site_id=site_id,
+        rainfall_24h_reason=rainfall.get("reason"),
     )
-    if site_id is not None:
-        stmt = stmt.where(Measurement.site_id == site_id)
-    elif visible is not None:
-        stmt = stmt.where(Measurement.site_id.in_(visible))
-    return round(float(db.scalar(stmt) or 0.0), 1)
 
 
 def _latest_measurement(
@@ -546,6 +552,16 @@ def timeseries(
         Measurement.ts >= start,
         Measurement.ts <= end,
     )
+    # 元数据统计整个选定窗口的有效数据，不能用图表取样结果代替累计值。
+    aggregate_columns = [func.count(Measurement.id)]
+    if selected_metric == "rainfall":
+        aggregate_columns.append(func.sum(Measurement.value))
+    aggregate = db.execute(
+        stmt.with_only_columns(*aggregate_columns).where(Measurement.quality == "ok")
+    ).one()
+    sample_count = aggregate[0]
+    window_total = aggregate[1] if selected_metric == "rainfall" else None
+
     # 先取最新 N 条，再按时间正序返回，避免固定上限把最新数据截掉
     rows = list(db.scalars(stmt.order_by(Measurement.ts.desc()).limit(limit)).all())
     rows.reverse()
@@ -560,6 +576,11 @@ def timeseries(
         metric=selected_metric,
         unit=unit_for(selected_metric, station.unit),
         points=points,
+        sample_count=sample_count,
+        truncated=sample_count > len(points),
+        window_total=window_total,
+        window_start=start,
+        window_end=end,
     )
 
 

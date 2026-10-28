@@ -54,7 +54,7 @@ def sync_forecast_warning(
             Alarm.station_id == station.id,
             Alarm.metric == "water_level",
             Alarm.trigger_kind == "forecast-rainfall",
-            Alarm.status == "open",
+            Alarm.status.in_(["open", "acked"]),
         )
         .order_by(Alarm.id.desc())
     ).first()

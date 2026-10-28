@@ -50,6 +50,8 @@ type Summary = {
   release_count: number;
   planned_total_wan_m3: number;
   released_total_wan_m3: number;
+  flood_released_wan_m3: number;
+  all_released_wan_m3: number;
   completion_rate: number | null;
   unmeasured_releases: number;
   by_category: CategoryRow[];
@@ -121,7 +123,8 @@ export function SupplyPage() {
       body: jsonBody({
         site_id: siteId,
         ...values,
-        released_at: (values.released_at as Dayjs).toISOString(),
+        // 业务时间按本地时间发送，后端按 Asia/Shanghai 朴素时间落库，避免 UTC 偏移 8 小时。
+        released_at: (values.released_at as Dayjs).format('YYYY-MM-DDTHH:mm:ss'),
       }),
     }),
     onSuccess: async () => {
@@ -222,8 +225,8 @@ export function SupplyPage() {
         <>
           <Row gutter={[12, 12]}>
             <Col xs={12} xl={6}><Card size="small"><Statistic title="年度计划" value={formatValue(data?.planned_total_wan_m3, 1, '万m³')} valueStyle={{ fontSize: 22 }} /></Card></Col>
-            <Col xs={12} xl={6}><Card size="small"><Statistic title="已登记放水" value={formatValue(data?.released_total_wan_m3, 1, '万m³')} valueStyle={{ fontSize: 22 }} /></Card></Col>
-            <Col xs={12} xl={6}><Card size="small"><Statistic title="计划完成率" value={progress == null ? '暂无计划' : `${progress}%`} valueStyle={{ fontSize: 22, color: progress != null && progress > 100 ? '#d46b08' : undefined }} /></Card></Col>
+            <Col xs={12} xl={6}><Card size="small"><Statistic title="已登记供水量" value={formatValue(data?.released_total_wan_m3, 1, '万m³')} valueStyle={{ fontSize: 22 }} /></Card></Col>
+            <Col xs={12} xl={6}><Card size="small"><Statistic title="计划完成率" value={progress == null ? '暂无计划' : `${progress}%`} valueStyle={{ fontSize: 22, color: progress != null && progress > 100 ? '#d46b08' : undefined }} /><Typography.Text type="secondary">只统计五类供水；弃水 {formatValue(data?.flood_released_wan_m3, 1, '万m³')}</Typography.Text></Card></Col>
             <Col xs={12} xl={6}><Card size="small"><Statistic title={`生态流量达标率（${ecological?.days ?? 7} 天${ecological?.data_status === 'demo' ? ' · 演示' : ''}）`} value={ecological?.rate == null ? (ecological?.configured ? '暂无数据' : '未核定') : `${Math.round(ecological.rate * 100)}%`} valueStyle={{ fontSize: 22 }} /></Card></Col>
           </Row>
 

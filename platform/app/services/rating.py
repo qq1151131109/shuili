@@ -36,8 +36,19 @@ def curves_for_site(db: Session, site_id: int) -> list[DischargeCurve]:
     )
 
 
-def gate_openings(db: Session, site_id: int, at: datetime | None = None) -> dict[int, float]:
-    """各闸门最近有效开度（3 小时内），没有则不出现在字典里，按全开处理。"""
+def gate_openings_with_status(
+    db: Session,
+    site_id: int,
+    at: datetime | None = None,
+    *,
+    fresh_hours: float = 3,
+    fallback_hours: float = 24 * 7,
+) -> tuple[dict[int, float], dict[int, str]]:
+    """各闸门最近有效开度及其新鲜度。
+
+    返回 (openings, status)：status 取值 fresh（3 小时内）、stale（超过 3 小时但一周内）。
+    完全没有记录的闸门不进入 openings，由调用方按“开度未知”处理并提示，不再静默按全开。
+    """
     at = at or platform_now()
     rows = db.execute(
         select(Measurement.station_id, Measurement.ts, Measurement.value)
@@ -46,13 +57,27 @@ def gate_openings(db: Session, site_id: int, at: datetime | None = None) -> dict
             Measurement.site_id == site_id,
             Station.metric == "gate",
             Measurement.quality == "ok",
-            Measurement.ts >= at - timedelta(hours=3),
+            Measurement.ts >= at - timedelta(hours=fallback_hours),
         )
         .order_by(Measurement.ts.desc())
     ).all()
     openings: dict[int, float] = {}
-    for station_id, _ts, value in rows:
-        openings.setdefault(station_id, float(value))
+    latest_at: dict[int, datetime] = {}
+    for station_id, ts, value in rows:
+        if station_id in openings:
+            continue
+        openings[station_id] = float(value)
+        latest_at[station_id] = ts
+    status = {
+        station_id: ("fresh" if ts >= at - timedelta(hours=fresh_hours) else "stale")
+        for station_id, ts in latest_at.items()
+    }
+    return openings, status
+
+
+def gate_openings(db: Session, site_id: int, at: datetime | None = None) -> dict[int, float]:
+    """各闸门最近有效开度（一周内最近一条）；缺失的闸门不进入字典。"""
+    openings, _status = gate_openings_with_status(db, site_id, at)
     return openings
 
 

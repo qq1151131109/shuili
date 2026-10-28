@@ -95,6 +95,13 @@ class Station(Base):
     established_on: Mapped[date | None] = mapped_column(Date)
     datum: Mapped[str] = mapped_column(String(64), default="")
     management_unit: Mapped[str] = mapped_column(String(128), default="")
+
+    @property
+    def online(self) -> bool:
+        """统一在线口径：状态 + 最近上报时间；接口和页面都读这个字段。"""
+        from .services.station_status import station_is_online
+
+        return station_is_online(self)
     observer: Mapped[str] = mapped_column(String(64), default="")
     ledger_note: Mapped[str] = mapped_column(Text, default="")
     ledger_updated_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -223,6 +230,7 @@ class Alarm(Base):
     acked_at: Mapped[datetime | None] = mapped_column(DateTime)
     acked_by: Mapped[str] = mapped_column(String(64), default="")
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_by: Mapped[str] = mapped_column(String(64), default="")
     close_note: Mapped[str] = mapped_column(String(255), default="")
     trigger_kind: Mapped[str] = mapped_column(String(16), default="threshold")
     baseline_value: Mapped[float | None] = mapped_column(Float)
@@ -307,9 +315,16 @@ class Hazard(Base):
     title: Mapped[str] = mapped_column(String(128))
     severity: Mapped[str] = mapped_column(String(16), default="medium")
     description: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(16), default="open", index=True)
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # open/rectifying/closed
+    responsible: Mapped[str] = mapped_column(String(64), default="")
+    due_at: Mapped[datetime | None] = mapped_column(DateTime)
+    rectification: Mapped[str] = mapped_column(Text, default="")
+    maintenance_order_id: Mapped[int | None] = mapped_column(ForeignKey("maintenance_orders.id"))
+    evidence_url: Mapped[str] = mapped_column(String(255), default="")
+    evidence_name: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_by: Mapped[str] = mapped_column(String(64), default="")
     close_note: Mapped[str] = mapped_column(Text, default="")
 
 
@@ -786,6 +801,11 @@ class ForecastRun(Base):
     rain_is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
     total_rain_mm: Mapped[float] = mapped_column(Float, default=0.0)
     predicted: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # 人工修正：只改展示与研判依据，不改原始模型输出，修正人和时间必须留痕。
+    adjustments: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    adjust_note: Mapped[str] = mapped_column(Text, default="")
+    adjusted_by: Mapped[str] = mapped_column(String(64), default="")
+    adjusted_at: Mapped[datetime | None] = mapped_column(DateTime)
     model: Mapped[str] = mapped_column(String(64), default="")
     created_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
@@ -1061,6 +1081,7 @@ class DispatchPlan(Base):
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft/active/archived
     note: Mapped[str] = mapped_column(Text, default="")
     file_url: Mapped[str] = mapped_column(String(255), default="")
+    file_name: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
@@ -1137,6 +1158,7 @@ class CalloutRecord(Base):
     notified_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
     answered: Mapped[bool] = mapped_column(Boolean, default=False)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    answer_method: Mapped[str] = mapped_column(String(32), default="")  # 电话回拨/短信回复/当面确认等
     note: Mapped[str] = mapped_column(Text, default="")
     recorded_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

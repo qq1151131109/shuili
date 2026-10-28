@@ -261,6 +261,8 @@ def acknowledge(
     if alarm is None:
         raise HTTPException(status_code=404, detail="预警不存在")
     ensure_site_access(user, alarm.site_id)
+    if alarm.status == "closed":
+        raise HTTPException(status_code=409, detail="预警已关闭，不能再确认")
     ack_alarm(db, alarm, user.username)
     db.commit()
     db.refresh(alarm)
@@ -278,7 +280,9 @@ def close(
     if alarm is None:
         raise HTTPException(status_code=404, detail="预警不存在")
     ensure_site_access(user, alarm.site_id)
-    close_alarm(db, alarm, payload.note)
+    if alarm.status == "closed":
+        raise HTTPException(status_code=409, detail="预警已关闭，不能重复关闭")
+    close_alarm(db, alarm, payload.note, user.full_name or user.username)
     db.commit()
     db.refresh(alarm)
     return AlarmOut.model_validate(alarm)

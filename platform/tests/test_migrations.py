@@ -137,6 +137,18 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
     assert "uq_measurement_station_metric_ts" in measurement_indexes
     curve_columns = {row[1] for row in connection.execute("pragma table_info(discharge_curves)")}
     assert {"gate_station_id", "opening_reference_pct"} <= curve_columns
+    hazard_columns = {row[1] for row in connection.execute("pragma table_info(hazards)")}
+    assert {
+        "responsible", "due_at", "rectification", "maintenance_order_id",
+        "evidence_url", "evidence_name", "closed_by",
+    } <= hazard_columns
+    assert "closed_by" in {row[1] for row in connection.execute("pragma table_info(alarms)")}
+    callout_columns = {row[1] for row in connection.execute("pragma table_info(callout_records)")}
+    assert "answer_method" in callout_columns
+    plan_columns = {row[1] for row in connection.execute("pragma table_info(dispatch_plans)")}
+    assert {"file_url", "file_name"} <= plan_columns
+    run_columns = {row[1] for row in connection.execute("pragma table_info(forecast_runs)")}
+    assert {"adjustments", "adjust_note", "adjusted_by", "adjusted_at"} <= run_columns
     release_columns = {row[1] for row in connection.execute("pragma table_info(release_records)")}
     assert {"measure_method", "evidence_url", "evidence_name"} <= release_columns
     eco_columns = {row[1] for row in connection.execute("pragma table_info(ecological_flow_settings)")}

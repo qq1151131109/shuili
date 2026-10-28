@@ -18,6 +18,9 @@ type ForecastParams = {
   rehearsal_hours: number;
 };
 type ForecastPoint = { hour: number; ts: string; level: number; lower?: number; upper?: number; rain_mm?: number; inflow_m3s?: number; outflow_m3s?: number };
+type ForecastRunRow = { id: number; issued_at: string; hours: number; rain_source: string; total_rain_mm: number; current_level: number; predicted: ForecastPoint[]; adjustments: { hour: number; level: number }[]; adjust_note: string; adjusted_by: string; adjusted_at: string | null; created_by: string };
+type ScenarioRow = { key: string; label: string; available: boolean; warning?: string; rain_multiplier?: number; rain_total_mm?: number; peak_level?: number; peak_hour?: number; final_level?: number; time_to_flood_limit_h?: number | null; time_to_crest_h?: number | null; warnings?: string[] };
+type ScenarioResult = { available: boolean; reason?: string; hours: number; base_rain_mm: number; rain_source: string; rain_is_demo: boolean; thresholds: { flood_limit_level: number | null; crest_elevation: number | null }; scenarios: ScenarioRow[]; note: string };
 type ForecastResult = {
   configured: boolean;
   warning?: string;
@@ -422,6 +425,10 @@ export function ForecastPage() {
   const [params, setParams] = useState<ForecastParams>(initialParams);
   const [rainMode, setRainMode] = useState<'forecast' | 'scenario'>('forecast');
   const [warningLoading, setWarningLoading] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+  const [adjustRows, setAdjustRows] = useState<{ hour: number; ts: string; model: number; level: number }[]>([]);
+  const [adjustNote, setAdjustNote] = useState('');
+  const [adjustSaving, setAdjustSaving] = useState(false);
   const [warningResult, setWarningResult] = useState<ForecastWarningResult | null>(null);
   const [warningError, setWarningError] = useState('');
   const [weatherLoading, setWeatherLoading] = useState(false);
@@ -497,6 +504,20 @@ export function ForecastPage() {
     enabled: Boolean(siteId),
     queryFn: () => api<AccuracyResult>(`/api/forecast/accuracy?site_id=${siteId}&threshold_m=0.1`),
   });
+  const runsQuery = useQuery({
+    queryKey: ['forecast-runs', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<{ runs: ForecastRunRow[] }>(`/api/forecast/runs?site_id=${siteId}&limit=1`),
+  });
+  const latestRun = runsQuery.data?.runs?.[0];
+  const scenariosQuery = useQuery({
+    queryKey: ['forecast-scenarios', siteId, params.hours, params.rain_mm],
+    enabled: Boolean(siteId),
+    queryFn: () => api<ScenarioResult>('/api/forecast/scenarios', {
+      method: 'POST',
+      body: JSON.stringify({ site_id: siteId, hours: params.hours, rain_mm: params.rain_mm ?? null }),
+    }),
+  });
   const parametersQuery = useQuery({
     queryKey: ['forecast-parameters', siteId],
     enabled: Boolean(siteId),
@@ -513,6 +534,43 @@ export function ForecastPage() {
   const capacityData = capacityQuery.data;
   const inflowData = inflowQuery.data;
   const accuracyData = accuracyQuery.data;
+
+  function openAdjust() {
+    if (!latestRun) { message.warning('暂无可修正的预报留痕'); return; }
+    const adjusted = new Map((latestRun.adjustments || []).map((item) => [item.hour, item.level]));
+    setAdjustRows((latestRun.predicted || []).map((point) => ({
+      hour: point.hour,
+      ts: point.ts,
+      model: point.level,
+      level: adjusted.get(point.hour) ?? point.level,
+    })));
+    setAdjustNote(latestRun.adjust_note || '');
+    setAdjustOpen(true);
+  }
+
+  async function saveAdjust() {
+    if (!latestRun) return;
+    const changed = adjustRows.filter((row) => Math.abs(row.level - row.model) > 0.0005);
+    const outOfRange = changed.some((row) => Math.abs(row.level - row.model) > 3);
+    if (outOfRange) { message.error('单个时段修正幅度不能超过 3 m'); return; }
+    setAdjustSaving(true);
+    try {
+      await api(`/api/forecast/runs/${latestRun.id}/adjust`, {
+        method: 'POST',
+        body: JSON.stringify({ adjustments: changed.map((row) => ({ hour: row.hour, level: row.level })), note: adjustNote }),
+      });
+      message.success(changed.length ? '人工修正已留痕' : '已清除人工修正');
+      setAdjustOpen(false);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['forecast-runs', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-accuracy', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '修正保存失败');
+    } finally {
+      setAdjustSaving(false);
+    }
+  }
 
   function submit(values: ForecastParams) {
     setParams({
@@ -1091,6 +1149,53 @@ export function ForecastPage() {
     <Card className="section-row" title={`预报明细 · ${params.hours} 小时`}>
       <Collapse items={[{ key: 'forecast-details', label: '查看逐小时预报数据', children: forecastData?.configured && forecastData.series?.length ? <Table<ForecastPoint> rowKey="hour" size="small" scroll={{ x: 900 }} pagination={{ pageSize: 12 }} columns={forecastColumns} dataSource={forecastData.series} /> : <Empty description={forecastData?.warning || '暂无可展示的预报明细'} /> }]} />
     </Card>
+    <Card
+      className="section-row"
+      title="多方案对比 · 雨量情景"
+      extra={<Space wrap><Tag color={scenariosQuery.data?.rain_is_demo ? 'blue' : 'default'}>{scenariosQuery.data?.rain_source || '预报面雨量'}</Tag><Typography.Text type="secondary">基准面雨量 {scenariosQuery.data?.base_rain_mm ?? '—'} mm</Typography.Text></Space>}
+    >
+      {scenariosQuery.isError ? <Alert type="error" showIcon message="多方案对比加载失败" description={scenariosQuery.error instanceof Error ? scenariosQuery.error.message : '请求失败'} /> : scenariosQuery.isLoading ? <Spin tip="正在测算不同雨量情景…" /> : !scenariosQuery.data?.available ? (
+        <Empty description={scenariosQuery.data?.reason || '暂无可对比的预报情景'} />
+      ) : (
+        <>
+          <Table<ScenarioRow>
+            rowKey="key"
+            size="small"
+            pagination={false}
+            dataSource={scenariosQuery.data.scenarios}
+            columns={[
+              { title: '方案', dataIndex: 'label', width: 150 },
+              { title: '面雨量 (mm)', dataIndex: 'rain_total_mm', width: 120, render: (value) => value ?? '—' },
+              { title: '最高水位 (m)', dataIndex: 'peak_level', width: 130, render: (value) => value ?? '—' },
+              { title: '峰现', dataIndex: 'peak_hour', width: 90, render: (value) => value ? `${value} h` : '—' },
+              { title: '期末水位 (m)', dataIndex: 'final_level', width: 130, render: (value) => value ?? '—' },
+              { title: '触及汛限', dataIndex: 'time_to_flood_limit_h', width: 110, render: (value) => value ? `${value} h` : '未触及' },
+              { title: '触及坝顶', dataIndex: 'time_to_crest_h', width: 110, render: (value) => value ? `${value} h` : '未触及' },
+              { title: '提示', dataIndex: 'warnings', render: (value: string[] | undefined, row) => row.available ? (value?.length ? value.join('；') : '—') : row.warning || '不可用' },
+            ]}
+          />
+          <Typography.Paragraph type="secondary" className="boundary-note">{scenariosQuery.data.note}</Typography.Paragraph>
+        </>
+      )}
+    </Card>
+
+    <Card
+      className="section-row"
+      title="预报人工修正"
+      extra={<Button onClick={openAdjust} disabled={!latestRun}>修正最近一次预报</Button>}
+    >
+      {!latestRun ? <Empty description="还没有预报留痕，先运行一次预报" /> : (
+        <>
+          <Typography.Paragraph type="secondary">
+            最近一次预报：{formatBusinessTime(latestRun.issued_at)} · {latestRun.rain_source || '雨量来源未记录'} · {latestRun.total_rain_mm} mm
+            {latestRun.adjusted_at ? ` · 已由 ${latestRun.adjusted_by || '未记录'} 于 ${formatBusinessTime(latestRun.adjusted_at)} 修正 ${latestRun.adjustments.length} 个时段` : ' · 未人工修正'}
+          </Typography.Paragraph>
+          {latestRun.adjust_note ? <Alert type="info" showIcon message={`修正说明：${latestRun.adjust_note}`} /> : null}
+          <Alert type="warning" showIcon message="人工修正只改变研判使用的水位过程，原始模型输出保留；修正结果仍不是专业洪水预报，不得作为调度依据。" />
+        </>
+      )}
+    </Card>
+
     {!!forecastData?.warnings?.length && <Alert className="section-row" type="warning" showIcon message="预报提示" description={<ul style={{ margin: 0, paddingLeft: 20 }}>{forecastData.warnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>} />}
 
     {rehearsal.isError && <Alert className="section-row" type="error" showIcon message="闸门预演加载失败" description={rehearsal.error instanceof Error ? rehearsal.error.message : '请求失败，请稍后重试'} />}
@@ -1288,5 +1393,23 @@ export function ForecastPage() {
         </>
       ) : <Alert className="section-row" type="warning" showIcon message="暂不能率定" description={calibrationResult.reason} />) : <Empty description="选择率定天数后点击“开始率定”" />}
     </Modal>
+      <Modal title={`人工修正 · 预报 #${latestRun?.id || ''}`} open={adjustOpen} onCancel={() => setAdjustOpen(false)} onOk={() => void saveAdjust()} okText="保存修正" cancelText="取消" confirmLoading={adjustSaving} width={720} destroyOnClose>
+        <Alert type="info" showIcon className="section-row" message="只改需要调整的时段；单个时段修正幅度不得超过 3 m，保存后会记录修正人和时间。" />
+        <Table
+          rowKey="hour"
+          size="small"
+          pagination={false}
+          scroll={{ y: 360 }}
+          dataSource={adjustRows}
+          columns={[
+            { title: '小时', dataIndex: 'hour', width: 70, render: (value) => `${value} h` },
+            { title: '时间', dataIndex: 'ts', width: 150, render: (value) => formatBusinessTime(value) },
+            { title: '模型水位 (m)', dataIndex: 'model', width: 120, render: (value) => value.toFixed(3) },
+            { title: '修正水位 (m)', width: 160, render: (_value, row, index) => <InputNumber size="small" step={0.01} value={row.level} onChange={(value) => { if (value == null) return; setAdjustRows((rows) => rows.map((item, itemIndex) => itemIndex === index ? { ...item, level: Number(value) } : item)); }} /> },
+            { title: '偏差 (m)', width: 100, render: (_value, row) => { const delta = row.level - row.model; return <Tag color={Math.abs(delta) > 3 ? 'error' : Math.abs(delta) > 0.0005 ? 'warning' : 'default'}>{delta >= 0 ? '+' : ''}{delta.toFixed(3)}</Tag>; } },
+          ]}
+        />
+        <Form.Item label="修正说明" style={{ marginTop: 12 }}><Input.TextArea rows={2} value={adjustNote} onChange={(event) => setAdjustNote(event.target.value)} placeholder="例如：上游实际来水偏小、闸门实际操作与设计不符" maxLength={500} /></Form.Item>
+      </Modal>
   </div>;
 }

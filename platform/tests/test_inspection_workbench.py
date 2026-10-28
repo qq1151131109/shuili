@@ -293,6 +293,12 @@ def test_hazard_close_rejects_empty_or_long_note(client, inspection_scope, paylo
 def test_hazard_close_trims_preserves_evidence_and_audits(client, inspection_scope, note, status):
     scope = inspection_scope
     hazard_id = add_hazard(scope, status=status)
+    patch = client.patch(
+        f"/api/inspection/hazards/{hazard_id}",
+        json={"rectification": "已按设计要求处理并复测"},
+        headers=scope.headers["manager"],
+    )
+    assert patch.status_code == 200, patch.text
     path = f"/api/inspection/hazards/{hazard_id}/close"
     first = client.post(path, json={"note": f" \t{note}\n\u3000"}, headers=scope.headers["manager"])
     assert first.status_code == 200, first.text

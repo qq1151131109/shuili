@@ -7,8 +7,9 @@ import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime, formatValue } from '../../utils/display';
+import type { Rainfall24h } from '../../types/api';
 
-type SiteRow = {
+type SiteRow = Rainfall24h & {
   site_id: number;
   site_name: string;
   region: string;
@@ -18,7 +19,6 @@ type SiteRow = {
   online_rate: number | null;
   latest_water_level: number | null;
   latest_water_level_ts: string | null;
-  rainfall_24h: number;
   open_alarms: number;
   highest_alarm_level: number | null;
   open_hazards: number;
@@ -93,7 +93,7 @@ export function PortfolioPage() {
                 { title: '水库', width: 190, render: (_v, row) => <Space direction="vertical" size={0}><Typography.Text strong>{row.site_name}</Typography.Text><Typography.Text type="secondary">{row.region || '未登记地区'}</Typography.Text></Space> },
                 { title: '当前水位', width: 140, render: (_v, row) => row.latest_water_level == null ? '暂无' : <Space direction="vertical" size={0}><span>{formatValue(row.latest_water_level)} m</span><Typography.Text type="secondary">{row.latest_water_level_ts ? formatBusinessTime(row.latest_water_level_ts) : ''}</Typography.Text></Space> },
                 { title: '距汛限', width: 110, render: (_v, row) => { if (row.latest_water_level == null || row.flood_limit_level == null) return '—'; const gap = row.latest_water_level - row.flood_limit_level; return <Tag color={gap >= 0 ? 'error' : 'success'}>{gap >= 0 ? '超限 ' : '余 '}{Math.abs(gap).toFixed(2)} m</Tag>; } },
-                { title: '24h 雨量', dataIndex: 'rainfall_24h', width: 100, render: (value) => `${formatValue(value, 1)} mm` },
+                { title: '24h 面雨量', dataIndex: 'rainfall_24h', width: 140, render: (value: number | null, row: SiteRow) => <span title={row.rainfall_24h_reason || `算术平均 · ${row.rainfall_24h_active_stations} 个有效雨量站`}>{value === null ? '暂无有效雨量' : `${formatValue(value, 1)} mm`}</span> },
                 { title: '未闭环预警', width: 120, render: (_v, row) => row.open_alarms ? <Space size={4}><Tag color={LEVEL_COLOR[row.highest_alarm_level || 4]}>{row.open_alarms} 条</Tag></Space> : <Tag color="success">0</Tag> },
                 { title: '应急响应', dataIndex: 'emergency_active', width: 100, render: (value) => value ? <Tag color="red">{value} 起</Tag> : <Tag>0</Tag> },
                 { title: '执行中指令', dataIndex: 'dispatch_open', width: 110, render: (value) => value ? <Tag color="processing">{value} 条</Tag> : <Tag>0</Tag> },

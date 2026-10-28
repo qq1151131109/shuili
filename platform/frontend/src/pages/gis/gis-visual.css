@@ -1,0 +1,29 @@
+/* 仅作用于一张图，不改变离线底图或点位坐标。 */
+.gis-map-shell .gis-legend { width: 294px; max-width: calc(100% - 80px); max-height: calc(100% - 100px); overflow: hidden; font-size: 13px; }
+.gis-map-shell .gis-legend-toggle { min-height: 38px; padding: 8px 12px; gap: 10px; }
+.gis-map-shell .gis-legend-toggle b { font-size: 13px; }
+.gis-map-shell .gis-legend-toggle span { margin: 0; font-size: 12px; }
+.gis-map-shell .gis-legend-body { padding: 0 12px 10px; max-height: min(240px, 32vh); overflow-y: auto; overscroll-behavior: contain; }
+.gis-map-shell .gis-legend-group { padding: 8px 0; border-top: 1px solid #e3ebef; }
+.gis-map-shell .gis-legend-group > b { font-size: 12px; margin-bottom: 5px; }
+.gis-map-shell .gis-legend-group > span { display: inline-flex; min-height: 27px; margin-right: 12px; gap: 7px; }
+.gis-map-shell .gis-legend-group > summary { padding: 4px 0; font-size: 12px; font-weight: 600; cursor: pointer; }
+.gis-map-shell .gis-legend-body small { font-size: 11px; line-height: 1.5; }
+.gis-map-shell .gis-legend i { width: 11px; height: 11px; flex: none; }
+.gis-map-shell .gis-legend i.gis-legend-selected { background: #fff; border: 2px solid #123f57; outline: 1px solid #123f57; outline-offset: 2px; }
+.gis-map-shell .gis-station-label { font-size: 13px; line-height: 1.45; padding: 4px 7px; max-width: 215px; white-space: normal; overflow-wrap: anywhere; }
+.gis-map-shell .gis-station-label.is-priority { border-color: #8fa5af; background: #fff; box-shadow: 0 2px 7px #102f4126; }
+.gis-map-shell .gis-point-halo { pointer-events: none; }
+.gis-map-shell .gis-point-halo.is-selected { filter: drop-shadow(0 0 3px #fff); }
+.gis-map-shell .gis-monitor-point { cursor: pointer; }
+.gis-map-shell .gis-monitor-point:focus { outline: none; filter: drop-shadow(0 0 3px #123f57); }
+.gis-map-shell .gis-cluster-bubble span { font-size: 11px; line-height: 1.4; }
+.gis-map-shell .gis-legend-toggle:focus-visible,
+.gis-map-shell .gis-legend summary:focus-visible { outline: 2px solid #0f6b87; outline-offset: -2px; }
+@media (max-width: 600px) {
+  .gis-map-shell .gis-legend { max-width: calc(100% - 70px); }
+  .gis-map-shell .gis-legend-body { max-height: 165px; }
+  .gis-map-shell .gis-legend-toggle { min-height: 44px; }
+  .gis-map-shell .gis-legend-toggle b { font-size: 12px; }
+  .gis-map-shell .gis-station-label { max-width: 170px; font-size: 12px; }
+}

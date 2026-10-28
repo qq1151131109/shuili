@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -25,6 +25,7 @@ from ..schemas import (
     DispatchPlanUpdate,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.attachments import save_attachment
 
 router = APIRouter(prefix="/api/dispatch", tags=["dispatch"])
 
@@ -103,6 +104,8 @@ def create_plan(
         raise HTTPException(status_code=422, detail="请填写计划名称")
     if payload.plan_type not in PLAN_TYPES:
         raise HTTPException(status_code=422, detail="计划类型不合法")
+    if payload.status == "active" and (not payload.approved_by.strip() or payload.approved_on is None):
+        raise HTTPException(status_code=422, detail="计划生效前请填写批准单位和批准日期")
     now = platform_now()
     plan = DispatchPlan(
         **payload.model_dump(exclude={"title"}),
@@ -136,8 +139,28 @@ def update_plan(
         raise HTTPException(status_code=422, detail="计划类型不合法")
     for key, value in updates.items():
         setattr(plan, key, value)
+    if plan.status == "active" and (not (plan.approved_by or "").strip() or plan.approved_on is None):
+        raise HTTPException(status_code=422, detail="计划生效前请填写批准单位和批准日期")
     plan.updated_at = platform_now()
     _archive_other_active(db, plan)
+    db.commit()
+    db.refresh(plan)
+    return plan
+
+
+@router.post("/plans/{plan_id}/attachment", response_model=DispatchPlanOut)
+async def upload_plan_attachment(
+    plan_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+):
+    """上传调度计划批复文件；生效计划必须能追溯到批准单位与批复件。"""
+    plan = _plan_or_404(db, plan_id, user)
+    saved = await save_attachment(file, "dispatch", plan.site_id)
+    plan.file_url = saved["url"]
+    plan.file_name = saved["name"]
+    plan.updated_at = platform_now()
     db.commit()
     db.refresh(plan)
     return plan

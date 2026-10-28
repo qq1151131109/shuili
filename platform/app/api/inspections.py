@@ -12,11 +12,12 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings, to_platform_naive
 from ..db import get_db
-from ..models import Hazard, InspectionPoint, InspectionRecord, InspectionRoute, InspectionTask, User
+from ..models import Hazard, InspectionPoint, InspectionRecord, InspectionRoute, InspectionTask, MaintenanceOrder, User
 from ..schemas import (
     HazardClose,
     HazardCreate,
     HazardOut,
+    HazardUpdate,
     InspectionPointCreate,
     InspectionPointOut,
     InspectionRecordIn,
@@ -28,6 +29,7 @@ from ..schemas import (
     InspectionTrackPointOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
+from ..services.attachments import save_attachment
 
 router = APIRouter(prefix="/api/inspection", tags=["inspection"])
 
@@ -257,8 +259,8 @@ def start_task(
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     ensure_site_access(user, task.site_id)
-    if task.status in {"done", "overdue"}:
-        raise HTTPException(status_code=409, detail="任务已结束，不能重新开始")
+    if task.status == "done":
+        raise HTTPException(status_code=409, detail="任务已完成，不能重新开始")
     task.status = "in_progress"
     task.assignee = task.assignee or user.username
     db.commit()
@@ -448,6 +450,84 @@ def create_hazard(
     return HazardOut.model_validate(hazard)
 
 
+@router.patch("/hazards/{hazard_id}", response_model=HazardOut)
+def update_hazard(
+    hazard_id: int,
+    payload: HazardUpdate,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> HazardOut:
+    """补登整改责任人、期限和整改措施；已关闭隐患不允许再改。"""
+    hazard = db.get(Hazard, hazard_id)
+    if hazard is None:
+        raise HTTPException(status_code=404, detail="隐患不存在")
+    ensure_site_access(user, hazard.site_id)
+    if hazard.status == "closed":
+        raise HTTPException(status_code=409, detail="隐患已关闭，不能再修改")
+    updates = payload.model_dump(exclude_unset=True)
+    if "due_at" in updates:
+        updates["due_at"] = to_platform_naive(updates["due_at"])
+    for key, value in updates.items():
+        setattr(hazard, key, value)
+    db.commit()
+    db.refresh(hazard)
+    return HazardOut.model_validate(hazard)
+
+
+@router.post("/hazards/{hazard_id}/maintenance-order", response_model=HazardOut)
+def hazard_to_maintenance_order(
+    hazard_id: int,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> HazardOut:
+    """把隐患转为管护工单，避免隐患和维修两张皮。"""
+    hazard = db.get(Hazard, hazard_id)
+    if hazard is None:
+        raise HTTPException(status_code=404, detail="隐患不存在")
+    ensure_site_access(user, hazard.site_id)
+    if hazard.status == "closed":
+        raise HTTPException(status_code=409, detail="隐患已关闭，无需再转工单")
+    if hazard.maintenance_order_id is not None:
+        raise HTTPException(status_code=409, detail="该隐患已关联管护工单")
+    now = platform_now()
+    order = MaintenanceOrder(
+        site_id=hazard.site_id,
+        category="repair",
+        title=f"隐患整改：{hazard.title}"[:128],
+        description=hazard.description or hazard.rectification or hazard.title,
+        assignee=hazard.responsible,
+        planned_at=hazard.due_at,
+        status="pending",
+        created_at=now,
+    )
+    db.add(order)
+    db.flush()
+    hazard.maintenance_order_id = order.id
+    if hazard.status == "open":
+        hazard.status = "rectifying"
+    db.commit()
+    db.refresh(hazard)
+    return HazardOut.model_validate(hazard)
+
+
+@router.post("/hazards/{hazard_id}/evidence")
+async def upload_hazard_evidence(
+    hazard_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+) -> dict:
+    hazard = db.get(Hazard, hazard_id)
+    if hazard is None:
+        raise HTTPException(status_code=404, detail="隐患不存在")
+    ensure_site_access(user, hazard.site_id)
+    saved = await save_attachment(file, "inspections", hazard.site_id)
+    hazard.evidence_url = saved["url"]
+    hazard.evidence_name = saved["name"]
+    db.commit()
+    return saved
+
+
 @router.post("/hazards/{hazard_id}/close", response_model=HazardOut)
 def close_hazard(
     hazard_id: int,
@@ -459,15 +539,18 @@ def close_hazard(
     if hazard is None:
         raise HTTPException(status_code=404, detail="隐患不存在")
     ensure_site_access(user, hazard.site_id)
-    result = db.execute(
-        update(Hazard)
-        .where(Hazard.id == hazard_id, Hazard.status != "closed")
-        .values(status="closed", closed_at=platform_now(), close_note=payload.note)
-        .execution_options(synchronize_session=False)
-    )
-    if result.rowcount == 0:
-        db.rollback()
+    if hazard.status == "closed":
         raise HTTPException(status_code=409, detail="隐患已关闭，不能重复关闭")
+    if not (hazard.rectification or "").strip():
+        raise HTTPException(status_code=422, detail="关闭前请先填写整改措施")
+    now = platform_now()
+    hazard.status = "closed"
+    hazard.closed_at = now
+    hazard.closed_by = user.full_name or user.username
+    hazard.close_note = payload.note
+    if payload.evidence_url:
+        hazard.evidence_url = payload.evidence_url
+        hazard.evidence_name = payload.evidence_name or hazard.evidence_name
     db.commit()
     db.refresh(hazard)
     return HazardOut.model_validate(hazard)

@@ -16,7 +16,13 @@ from ..config import platform_now
 from ..models import DischargeCurve, Measurement, Site, Station
 from . import rating
 from . import runoff as runoff_model
-from .capacity import curve_for_site, level_for_storage, storage_at
+from .flow import preferred_flow_station
+from .capacity import (
+    curve_for_site,
+    extrapolation_warning as capacity_extrapolation_warning,
+    level_for_storage,
+    storage_at,
+)
 
 WARNING = (
     "简化水量平衡外推：采用近期水位趋势、面雨量与水位-流量曲线，未考虑区间来水、"
@@ -127,9 +133,7 @@ def water_station(db: Session, site_id: int) -> Station | None:
 
 def flow_station(db: Session, site_id: int) -> Station | None:
     """出库流量测站。有实测时优先于水位—流量曲线。"""
-    return db.scalars(
-        select(Station).where(Station.site_id == site_id, Station.metric == "flow").order_by(Station.id)
-    ).first()
+    return preferred_flow_station(db, site_id)
 
 
 def latest_outflow(db: Session, site_id: int, max_age_hours: float = 3.0) -> tuple | None:
@@ -220,7 +224,16 @@ def build_forecast(
         rain_source = "用户设定情景" if rain_mm is not None else "近期实测延续"
     total_rain = round(sum(profile), 2)
     curves = rating.curves_for_site(db, site.id)
-    openings = rating.gate_openings(db, site.id) if curves else {}
+    openings, opening_status = (
+        rating.gate_openings_with_status(db, site.id) if curves else ({}, {})
+    )
+    gate_station_ids = {
+        item.gate_station_id for item in curves if item.gate_station_id is not None
+    }
+    missing_gate_openings = sorted(gate_station_ids - set(openings))
+    stale_gate_openings = sorted(
+        station_id for station_id, state in opening_status.items() if state == "stale"
+    )
     curve = curves[0] if curves else None
     measured = latest_outflow(db, site.id) if outflow_m3s is None else None
     outflow_detail: list[dict] = []
@@ -243,9 +256,8 @@ def build_forecast(
         if slope:
             outflow_source += "，含涨落经验修正"
         if base_outflow <= 0:
-            # 当前水位低于泄流曲线起点时，按最小下泄估计，避免外推成完全不泄流。
-            base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
-            outflow_source += "（低于泄流起点，按最小下泄估计）"
+            # 不虚构最小下泄：曲线给出 0 就按 0 演算，同时明确提示可能是闸门关闭或曲线不适用。
+            outflow_source += "（曲线计算为 0，可能闸门关闭或水位低于泄流起点）"
     else:
         base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
         outflow_source = "默认估计"
@@ -336,6 +348,14 @@ def build_forecast(
             warnings.append("未配置水位-流量曲线，也没有出库流量实测，出库流量采用默认估计值。")
         elif not all(item.calibrated for item in curves):
             warnings.append("部分水位-流量曲线未率定，流量与库水位变化存在系统偏差。")
+        if missing_gate_openings:
+            warnings.append(
+                f"{len(missing_gate_openings)} 个闸门没有可用开度遥测，按全开折算，出库流量可能偏高、预报水位偏低，必须人工核对闸门实际开度。"
+            )
+        if stale_gate_openings:
+            warnings.append(
+                f"{len(stale_gate_openings)} 个闸门开度遥测超过 3 小时未更新，按最近一次开度折算，需核对闸门是否已变动。"
+            )
         if curve is not None and (
             (curve.min_level is not None and current_level < curve.min_level)
             or (curve.max_level is not None and current_level > curve.max_level)
@@ -354,6 +374,9 @@ def build_forecast(
         )
     if capacity_curve is not None and not capacity_curve.calibrated:
         warnings.append("库容曲线未率定，蓄水量与水位换算存在系统偏差。")
+    extrapolation = capacity_extrapolation_warning(capacity_curve, current_level)
+    if extrapolation:
+        warnings.append(extrapolation)
 
     assumptions = {
         "hours": hours,
@@ -430,9 +453,17 @@ def rehearse(
     current_ts, current_level = points[-1]
     surface = _surface_area(site)
     curves = rating.curves_for_site(db, site.id)
-    max_flow = rating.outflow_at(curves, {}, current_level)[0] if curves else 50.0
+    if not curves:
+        return {
+            "configured": False,
+            "warning": "未配置水位-流量曲线，无法按闸门开度预演；请先在预报页录入并率定泄流曲线。",
+        }
+    max_flow = rating.outflow_at(curves, {}, current_level)[0]
     if max_flow <= 0:
-        max_flow = 50.0
+        return {
+            "configured": False,
+            "warning": "当前水位下泄流曲线计算为 0，无法预演闸门开度方案；请核对曲线起点与当前水位。",
+        }
     dead_level = site.dead_level if site.dead_level is not None else current_level - 10
     series = []
     level = current_level

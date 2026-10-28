@@ -251,6 +251,7 @@ def _daily_balance(db: Session, site: Site, days: int, now: datetime) -> list[di
         day_levels[ts.date()].append(float(value))
 
     curves = rating.curves_for_site(db, site.id)
+    openings = rating.gate_openings(db, site.id) if curves else {}
     result = []
     for day in sorted(day_levels):
         values = day_levels[day]
@@ -265,7 +266,7 @@ def _daily_balance(db: Session, site: Site, days: int, now: datetime) -> list[di
         if flow_daily.get(day):
             outflow = sum(flow_daily[day]) / len(flow_daily[day])
         elif curves:
-            outflow = rating.outflow_at(curves, {}, mid_level)[0]
+            outflow = rating.outflow_at(curves, openings, mid_level)[0]
         else:
             continue
         delta_volume = (last_storage - first_storage) * 10_000

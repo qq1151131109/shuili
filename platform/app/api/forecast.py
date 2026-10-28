@@ -26,7 +26,9 @@ from ..schemas import (
     CapacityCurveIn,
     DischargeCalibrationIn,
     DischargeCurveIn,
+    ForecastAdjustIn,
     ForecastParameterIn,
+    ForecastScenarioIn,
     RainfallForecastIn,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
@@ -52,6 +54,40 @@ def _site(db: Session, user: User, site_id: int) -> Site:
         raise HTTPException(status_code=404, detail="水库不存在")
     ensure_site_access(user, site_id)
     return site
+
+
+RUN_STATUS_NOTE = (
+    "人工修正只调整展示与研判使用的水位过程，原始模型输出保留在 predicted 中，"
+    "修正幅度超过 3 m 会被拒绝；修正结果不是专业洪水预报，不得作为调度依据。"
+)
+
+
+def _run_payload(run: ForecastRun) -> dict:
+    return {
+        "id": run.id,
+        "issued_at": run.issued_at.isoformat(),
+        "hours": run.hours,
+        "rain_source": run.rain_source,
+        "rain_is_demo": run.rain_is_demo,
+        "total_rain_mm": run.total_rain_mm,
+        "current_level": run.current_level,
+        "predicted": run.predicted or [],
+        "predicted_count": len(run.predicted or []),
+        "adjustments": run.adjustments or [],
+        "adjust_note": run.adjust_note,
+        "adjusted_by": run.adjusted_by,
+        "adjusted_at": run.adjusted_at.isoformat() if run.adjusted_at else None,
+        "created_by": run.created_by,
+        "model": run.model,
+    }
+
+
+def _run_or_404(db: Session, user: User, run_id: int) -> ForecastRun:
+    run = db.get(ForecastRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="预报记录不存在")
+    ensure_site_access(user, run.site_id)
+    return run
 
 
 def _parameter_payload(db: Session, site_id: int) -> dict:
@@ -692,21 +728,117 @@ def list_runs(
             .limit(limit)
         ).all()
     )
+    return {"runs": [_run_payload(run) for run in runs], "note": RUN_STATUS_NOTE}
+
+
+@router.get("/runs/{run_id}")
+def run_detail(
+    run_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    run = _run_or_404(db, user, run_id)
+    return {**_run_payload(run), "note": RUN_STATUS_NOTE}
+
+
+@router.post("/runs/{run_id}/adjust")
+def adjust_run(
+    run_id: int,
+    payload: ForecastAdjustIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """登记人工修正水位过程；原始输出保持不变，修正人和时间留痕。"""
+    run = _run_or_404(db, user, run_id)
+    model_levels = {
+        int(point["hour"]): float(point["level"])
+        for point in (run.predicted or [])
+        if isinstance(point, dict) and "hour" in point and "level" in point
+    }
+    cleaned: list[dict] = []
+    for point in payload.adjustments:
+        if point.hour not in model_levels:
+            raise HTTPException(status_code=422, detail=f"第 {point.hour} 小时不在该次预报范围内")
+        if abs(point.level - model_levels[point.hour]) > 3.0:
+            raise HTTPException(
+                status_code=422,
+                detail=f"第 {point.hour} 小时修正幅度超过 3 m，请核对后重新填写",
+            )
+        cleaned.append({"hour": point.hour, "level": round(point.level, 3)})
+    run.adjustments = sorted(cleaned, key=lambda item: item["hour"])
+    run.adjust_note = payload.note.strip()
+    run.adjusted_by = (user.full_name or user.username) if run.adjustments else ""
+    run.adjusted_at = platform_now() if run.adjustments else None
+    db.commit()
+    db.refresh(run)
+    return {**_run_payload(run), "note": RUN_STATUS_NOTE}
+
+
+@router.post("/scenarios")
+def scenarios(
+    payload: ForecastScenarioIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """多方案对比：同一模型下按预报雨量偏多/偏少各算一次，只看峰值和超限时间。"""
+    site = _site(db, user, payload.site_id)
+    profile, meta = rainfall_forecast.build_hourly_profile(db, site.id, payload.hours)
+    if profile is None and payload.rain_mm is None:
+        return {
+            "available": False,
+            "reason": meta.get("reason") or "暂无可用预报雨量，请先设定情景雨量再对比",
+            "scenarios": [],
+        }
+    if profile is None:
+        weights = forecast._rain_profile(payload.hours, payload.rain_mm, 0.0)  # noqa: SLF001
+        profile = weights
+        meta = {"source_short": "用户设定情景", "is_demo": False, "source": "manual"}
+    base_total = round(sum(profile), 1)
+    plans = [
+        ("forecast", "预报雨量（基准）", 1.0),
+        ("wetter", "降雨偏多 50%", 1.5),
+        ("drier", "降雨偏少 30%", 0.7),
+    ]
+    rows = []
+    for key, label, multiplier in plans:
+        scaled = [value * multiplier for value in profile]
+        result = forecast.build_forecast(
+            db,
+            site,
+            hours=payload.hours,
+            rain_profile=scaled,
+            rain_meta=meta,
+        )
+        if not result.get("configured"):
+            rows.append({"key": key, "label": label, "available": False, "warning": result.get("warning")})
+            continue
+        series = result["series"]
+        peak = max(series, key=lambda point: point["level"])
+        rows.append({
+            "key": key,
+            "label": label,
+            "available": True,
+            "rain_multiplier": multiplier,
+            "rain_total_mm": round(sum(scaled), 1),
+            "peak_level": round(peak["level"], 3),
+            "peak_hour": peak["hour"],
+            "final_level": round(series[-1]["level"], 3),
+            "time_to_flood_limit_h": result["summary"].get("time_to_flood_limit_h"),
+            "time_to_crest_h": result["summary"].get("time_to_crest_h"),
+            "warnings": [item for item in result.get("warnings") or [] if "简化水量平衡" not in item][:3],
+        })
     return {
-        "runs": [
-            {
-                "id": run.id,
-                "issued_at": run.issued_at.isoformat(),
-                "hours": run.hours,
-                "rain_source": run.rain_source,
-                "rain_is_demo": run.rain_is_demo,
-                "total_rain_mm": run.total_rain_mm,
-                "current_level": run.current_level,
-                "predicted_count": len(run.predicted or []),
-                "created_by": run.created_by,
-            }
-            for run in runs
-        ]
+        "available": any(row.get("available") for row in rows),
+        "hours": payload.hours,
+        "base_rain_mm": base_total,
+        "rain_source": meta.get("source_short") or meta.get("source") or "预报面雨量",
+        "rain_is_demo": bool(meta.get("is_demo")),
+        "thresholds": {
+            "flood_limit_level": site.flood_limit_level,
+            "crest_elevation": site.crest_elevation,
+        },
+        "scenarios": rows,
+        "note": "情景对比只改雨量总量，产汇流参数和出库方式相同；不是专业洪水预报，不得作为调度依据。",
     }
 
 

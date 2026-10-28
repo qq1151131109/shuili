@@ -175,6 +175,13 @@ def test_hazard_create_and_close(client, admin_headers, inspector_headers, site_
     hazard = created.json()
     assert hazard["status"] == "open"
 
+    patched = client.patch(
+        f"/api/inspection/hazards/{hazard['id']}",
+        json={"rectification": "开挖导渗沟并回填反滤料"},
+        headers=admin_headers,
+    )
+    assert patched.status_code == 200, patched.text
+
     closed = client.post(
         f"/api/inspection/hazards/{hazard['id']}/close",
         json={"note": "完成导渗处理"},

@@ -91,6 +91,25 @@ def safety_report(
     return _xlsx_response(buffer, f"safety_{start:%Y%m%d}_{end:%Y%m%d}.xlsx")
 
 
+@router.get("/operations.xlsx")
+def operations_ledger(
+    site_id: int,
+    year: int | None = None,
+    month: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """运行台账：调度指令、闸门操作、放水记录、应急响应四张表。"""
+    site = _get_site(db, user, site_id)
+    now = platform_now()
+    year = year or now.year
+    month = month or now.month
+    if not 1 <= month <= 12:
+        raise HTTPException(status_code=422, detail="月份必须在 1-12 之间")
+    buffer = reports.operations_ledger_report(db, site, year, month)
+    return _xlsx_response(buffer, f"operations_{year}_{month:02d}.xlsx")
+
+
 @router.get("/integrity.html", response_class=HTMLResponse)
 def integrity_report(
     site_id: int,

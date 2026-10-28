@@ -15,6 +15,15 @@ def test_seeded_duty_today_and_callout_rate(client, admin_headers, site_id):
 
 def test_shift_handover_requires_note_and_cannot_repeat(client, manager_headers, site_id):
     today = date.today().isoformat()
+    # 同一水库只能有一个在岗班次：先把演示库里的在岗班次交接掉，再安排测试班次。
+    active = client.get(f"/api/duty/shifts?site_id={site_id}", headers=manager_headers).json()
+    for shift in active:
+        if shift["status"] == "on_duty":
+            client.post(
+                f"/api/duty/shifts/{shift['id']}/handover",
+                headers=manager_headers,
+                json={"handover_note": "测试前置：交接演示班次。"},
+            )
     created = client.post(
         "/api/duty/shifts",
         headers=manager_headers,

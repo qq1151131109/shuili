@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import platform_now
+from ..config import platform_now, to_platform_naive
 from ..db import get_db
 from ..models import Alarm, EmergencyEvent, Site, User
 from ..schemas import (
@@ -35,6 +35,21 @@ def _site(db: Session, user: User, site_id: int) -> Site:
     return site
 
 
+def _with_alarm(db: Session, events: list[EmergencyEvent]) -> list[EmergencyEventOut]:
+    """补出关联预警的内容，避免页面只显示一个 #id。"""
+    alarm_ids = {event.alarm_id for event in events if event.alarm_id}
+    alarms = {
+        alarm.id: alarm.message
+        for alarm in db.scalars(select(Alarm).where(Alarm.id.in_(alarm_ids))).all()
+    } if alarm_ids else {}
+    return [
+        EmergencyEventOut.model_validate(event).model_copy(
+            update={"alarm_message": alarms.get(event.alarm_id) if event.alarm_id else None}
+        )
+        for event in events
+    ]
+
+
 def _event_or_404(db: Session, event_id: int, user: User) -> EmergencyEvent:
     event = db.get(EmergencyEvent, event_id)
     if event is None:
@@ -58,9 +73,10 @@ def list_events(
         if not statuses or any(item not in {"active", "closed"} for item in statuses):
             raise HTTPException(status_code=422, detail="状态筛选不合法")
         stmt = stmt.where(EmergencyEvent.status.in_(statuses))
-    return db.scalars(
+    rows = db.scalars(
         stmt.order_by(EmergencyEvent.started_at.desc(), EmergencyEvent.id.desc()).limit(limit)
     ).all()
+    return _with_alarm(db, list(rows))
 
 
 @router.post("/events", response_model=EmergencyEventOut, status_code=201)
@@ -82,7 +98,7 @@ def start_event(
     event = EmergencyEvent(
         **payload.model_dump(exclude={"started_at", "title"}),
         title=payload.title.strip(),
-        started_at=payload.started_at or now,
+        started_at=to_platform_naive(payload.started_at) or now,
         status="active",
         started_by=user.full_name or user.username,
         created_at=now,
@@ -91,7 +107,7 @@ def start_event(
     db.add(event)
     db.commit()
     db.refresh(event)
-    return event
+    return _with_alarm(db, [event])[0]
 
 
 @router.patch("/events/{event_id}", response_model=EmergencyEventOut)
@@ -110,7 +126,7 @@ def update_event(
     event.updated_at = platform_now()
     db.commit()
     db.refresh(event)
-    return event
+    return _with_alarm(db, [event])[0]
 
 
 @router.post("/events/{event_id}/close", response_model=EmergencyEventOut)
@@ -134,7 +150,7 @@ def close_event(
     event.updated_at = now
     db.commit()
     db.refresh(event)
-    return event
+    return _with_alarm(db, [event])[0]
 
 
 @router.get("/summary")

@@ -122,7 +122,9 @@ def test_ops_assets_maintenance_and_discharge(client, admin_headers):
     asset_id = asset.json()["id"]
     checked = client.post(f"/api/ops/assets/{asset_id}/check", headers=admin_headers)
     assert checked.status_code == 200
-    assert checked.json()["status"] == "normal"
+    # 现场检查只更新时间，不自动把故障设备改回正常，状态必须由人工按实修改。
+    assert checked.json()["status"] == "fault"
+    assert checked.json()["last_check_at"]
     assert checked.json()["next_check_at"] is not None
 
     order = client.post(

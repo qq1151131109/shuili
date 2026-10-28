@@ -11,6 +11,7 @@ import { enumLabel, formatBusinessTime } from '../../utils/display';
 import type { AlarmStats, Station, TimeSeries } from '../../types/api';
 import { AlarmRules } from './AlarmRules';
 import { NotificationRecords, QueryFailure } from './NotificationRecords';
+import '../../styles/workbench.css';
 import { alarmFilterLabels, alarmQuery, businessDateInput, businessTimeMs, describeRule, errorText, filterError, levelMeta, loadedPriority, nextCursor, patchSearch, POLL_INTERVAL, positiveId, readAlarmFilters, statusMeta, summarizeBatch, type AlarmFilter, type AlarmRecord, type WorkbenchRule } from './helpers';
 
 export function AlarmsPage() {
@@ -154,39 +155,43 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
     { label: '已关闭', value: stats.data?.closed_alarms, status: 'closed' }, { label: '发生过升级通知', value: stats.data?.escalated_alarms },
     { label: '确认率', value: stats.data?.acknowledged_rate != null ? `${(stats.data.acknowledged_rate * 100).toFixed(1)}%` : undefined },
   ];
-  return <div className="page-wrap alarm-workbench">
+  return <div className="page-wrap alarm-workbench alarm-density">
     <PageHeader title="预警" description="触发、通知、确认、关闭全过程留痕" extra={<Space wrap>
       <Button icon={<SoundOutlined />} type={soundOn ? 'primary' : 'default'} onClick={() => { const next = !soundOn; setSoundOn(next); setSoundError(undefined); lastSound.current = ''; localStorage.setItem('ros_alarm_sound', next ? '1' : '0'); }}>{soundOn ? '声音提醒已开' : '开启声音提醒'}</Button>
       <Button icon={<DownloadOutlined />} disabled={!rows.length} onClick={() => exportCsv('预警已加载记录.csv', ['ID', '级别', '测站', '内容', '触发值', '触发时间', '状态'], rows.map((row) => [row.id, levelMeta[row.level]?.label, stationName(row), row.message, valueText(row), formatBusinessTime(row.triggered_at), statusMeta[row.status]?.label]))}>导出已加载记录</Button>
     </Space>} />
     <QueryFailure label="全库历史统计查询" query={stats} />
     <div className="alarm-summary">{summary.map((item) => item.status ? <button type="button" key={item.label} className="alarm-summary-item" onClick={() => updateFilters({ status: item.status, tab: undefined, level: undefined, station_id: undefined, q: undefined, start: undefined, end: undefined })}><span>{item.label}</span><strong>{item.value ?? '—'}</strong></button> : <div key={item.label} className="alarm-summary-item"><span>{item.label}</span><strong>{item.value ?? '—'}</strong></div>)}</div>
-    <details className="alarm-scope-note"><summary>当前水库全历史统计 · 确认率口径说明</summary><p>统计不受列表筛选与分页影响。确认率＝有人工确认记录的预警数 / 历史预警总数；确认后关闭仍计入，自动恢复不会计入确认。通知发送记录不代表送达或应答。</p></details>
-    <div className="alarm-sync-status"><Space wrap>
-      <Typography.Text type="secondary">每15秒同步 · 列表最近成功同步：{alarms.dataUpdatedAt ? formatBusinessTime(new Date(alarms.dataUpdatedAt).toISOString()) : '尚未成功'} · 统计最近成功同步：{stats.dataUpdatedAt ? formatBusinessTime(new Date(stats.dataUpdatedAt).toISOString()) : '尚未成功'}</Typography.Text>
-      <Button loading={alarms.isFetching || stats.isFetching} onClick={() => void refresh()}>立即刷新</Button>
-    </Space></div>
+    <div className="alarm-meta-strip">
+      <details className="alarm-scope-note"><summary>全历史统计 · 确认率口径</summary><p>统计不受列表筛选与分页影响。确认率＝有人工确认记录的预警数 / 历史预警总数；确认后关闭仍计入，自动恢复不会计入确认。通知发送记录不代表送达或应答。</p></details>
+      <div className="alarm-sync-status">
+        <details className="alarm-sync-detail"><summary>每15秒同步 · 最近成功 {alarms.dataUpdatedAt ? formatBusinessTime(new Date(alarms.dataUpdatedAt).toISOString()) : '尚未成功'}</summary><p>列表：{alarms.dataUpdatedAt ? formatBusinessTime(new Date(alarms.dataUpdatedAt).toISOString()) : '尚未成功'}；统计：{stats.dataUpdatedAt ? formatBusinessTime(new Date(stats.dataUpdatedAt).toISOString()) : '尚未成功'}</p></details>
+        <Button size="small" loading={alarms.isFetching || stats.isFetching} onClick={() => void refresh()}>立即刷新</Button>
+      </div>
+    </div>
     <QueryFailure label="独立高等级未处置预警查询" query={critical} />
     {critical.data && critical.data.length > 0 && <Alert type="warning" showIcon message={`当前水库存在Ⅰ/Ⅱ级未处置预警${critical.data.length >= 100 ? '（最近100条检测范围）' : ` ${critical.data.length} 条`}；声音提示独立于列表筛选。`} action={<Button size="small" onClick={() => updateFilters({ tab: undefined, status: 'open', level: '1,2', station_id: undefined, q: undefined, start: undefined, end: undefined })}>查看高等级未处置</Button>} />}
     {soundError && <Alert type="warning" message={soundError} showIcon />}
     {operationError && <Alert type="error" showIcon closable onClose={() => setOperationError(undefined)} message="预警操作未全部完成" description={operationError} />}
     <Tabs activeKey={tab} onChange={(value) => setParams((current) => patchSearch(current, { tab: value === 'alarms' ? undefined : value }), { replace: true })} items={[
-      { key: 'alarms', label: '待处理 / 历史查询', children: <Card title="预警列表">
-        <div className="alarm-filter-bar">
+      { key: 'alarms', label: '待处理 / 历史查询', children: <Card className="alarm-list-card" size="small">
+        <div className="alarm-filter-bar alarm-primary-filters">
           <Select aria-label="预警状态" style={{ width: 220 }} value={filters.status} onChange={(value: AlarmFilter) => updateFilters({ status: value === 'unclosed' ? 'open,acked' : value })} options={Object.entries(alarmFilterLabels).map(([value, label]) => ({ value, label }))} />
           <Select aria-label="预警级别" allowClear placeholder="全部级别" style={{ width: 160 }} value={filters.level} options={[...([1, 2, 3, 4].map((value) => ({ value: String(value), label: levelMeta[value].label }))), { value: '1,2', label: 'Ⅰ / Ⅱ级' }]} onChange={(value?: string) => updateFilters({ level: value })} />
           <Select aria-label="测站筛选" allowClear showSearch optionFilterProp="label" placeholder="全部测站" style={{ width: 190 }} value={filters.stationId} options={stations.map((station) => ({ value: station.id, label: station.name }))} onChange={(value?: number) => updateFilters({ station_id: value ? String(value) : undefined })} />
           <Input aria-label="搜索内容或测站" style={{ width: 230 }} placeholder="内容 / 测站名称 / 编码" allowClear value={params.get('q') || ''} onChange={(event) => updateFilters({ q: event.target.value || undefined })} />
+          <Button onClick={() => updateFilters({ status: undefined, level: undefined, station_id: undefined, q: undefined, start: undefined, end: undefined })}>重置为未闭环</Button>
+        </div>
+        <div className="alarm-filter-secondary">
           <details className="alarm-time-filter" open={Boolean(filters.start || filters.end) || undefined}><summary>按时间查询（北京时间）</summary><div className="alarm-filter-bar">
             <label>起始<Input type="datetime-local" aria-label="起始时间（北京时间）" value={businessDateInput(filters.start)} onChange={(event) => updateFilters({ start: event.target.value || undefined })} /></label>
             <label>结束<Input type="datetime-local" aria-label="结束时间（北京时间）" value={businessDateInput(filters.end)} onChange={(event) => updateFilters({ end: event.target.value || undefined })} /></label>
           </div></details>
-          <Button onClick={() => updateFilters({ status: undefined, level: undefined, station_id: undefined, q: undefined, start: undefined, end: undefined })}>重置为未闭环</Button>
+          <Typography.Text type="secondary" className="alarm-list-scope">已加载 {rows.length} 条 · 按已加载记录的等级和确认状态排序；更多历史请继续加载。</Typography.Text>
         </div>
         {invalidFilter && <Alert type="warning" showIcon message={invalidFilter} />}
         <QueryFailure label="预警列表查询" query={alarms} />
-        <Typography.Paragraph type="secondary" className="alarm-list-scope">已加载 {rows.length} 条 · 按已加载记录的等级和确认状态排序；更多历史记录请继续加载。</Typography.Paragraph>
-        {(canAck || manageable) && <Space wrap style={{ marginBottom: 12 }}><Typography.Text>已选 {selectedKeys.length} 条</Typography.Text>{canAck && <Button disabled={!selectedKeys.length || busyIds.length > 0} loading={busyIds.length > 1} onClick={() => batch('ack')}>批量确认知悉</Button>}{manageable && <Button danger disabled={!selectedKeys.length || busyIds.length > 0} onClick={() => batch('close')}>批量完成处置</Button>}</Space>}
+        {(canAck || manageable) && <Space className="alarm-batch-bar" wrap><Typography.Text>已选 {selectedKeys.length} 条</Typography.Text>{canAck && <Button disabled={!selectedKeys.length || busyIds.length > 0} loading={busyIds.length > 1} onClick={() => batch('ack')}>批量确认知悉</Button>}{manageable && <Button danger disabled={!selectedKeys.length || busyIds.length > 0} onClick={() => batch('close')}>批量完成处置</Button>}</Space>}
         <div className="alarm-desktop-table"><Table<AlarmRecord> rowKey="id" loading={alarms.isLoading} pagination={false} dataSource={invalidFilter ? [] : rows} scroll={{ x: 900 }} onRow={(row) => ({ onClick: () => showDetail(row.id) })} rowClassName="clickable-row" rowSelection={canAck ? { selectedRowKeys: selectedKeys, onChange: (keys) => setSelection({ query, keys }) } : undefined} locale={{ emptyText: alarms.isError ? '请求失败，请重试' : '当前筛选下暂无预警' }} columns={[
           { title: '级别', dataIndex: 'level', width: 80, render: levelTag },
           { title: '测站 / 内容', render: (_: unknown, row) => <><strong>{stationName(row)}</strong><div>#{row.id} · {row.message}</div></> },
@@ -243,6 +248,10 @@ function AlarmDetail({ siteId, id, stations, manageable, canAck, busyIds, operat
   const unit = station?.unit || current.data?.unit || alarm?.unit || '';
   const monitoring = ['rainfall', 'water_level', 'water_level_up', 'water_level_down'].includes(alarm?.metric || '') ? 'rain' : 'safety';
   return <Drawer rootClassName="alarm-workbench" title={id ? `预警详情 #${id}` : '预警详情'} width="min(680px, 100vw)" open={Boolean(id)} onClose={onClose} footer={alarm && <div className="alarm-detail-footer">
+    {alarm.status !== 'closed' && <>
+      <Button><Link to={`/duty?callout_alarm=${alarm.id}`}>登记叫应</Link></Button>
+      <Button><Link to={`/emergency?start_alarm=${alarm.id}`}>启动应急响应</Link></Button>
+    </>}
     {taskId ? <Link to={`/inspection?task_id=${taskId}`}>查看巡检任务 #{taskId}</Link> : manageable && <Button loading={busyIds.includes(alarm.id)} disabled={busyIds.length > 0} onClick={() => onInspection(alarm.id)}>转巡检</Button>}
     {canAck && alarm.status === 'open' && <Button type="primary" loading={busyIds.includes(alarm.id)} disabled={busyIds.length > 0} onClick={() => onAck(alarm.id)}>确认知悉</Button>}
     {manageable && alarm.status !== 'closed' && <Button danger disabled={busyIds.length > 0} onClick={() => onRequestClose(alarm.id)}>完成处置</Button>}
@@ -283,7 +292,7 @@ function AlarmDetail({ siteId, id, stations, manageable, canAck, busyIds, operat
         { color: 'red', children: <>触发预警<div>{formatBusinessTime(alarm.triggered_at)}</div></> },
         ...(alarm.escalation_count ? [{ color: 'purple', children: <>升级通知 #{alarm.escalation_count}<div>{formatBusinessTime(alarm.escalated_at)}</div></> }] : []),
         ...(alarm.acked_at ? [{ color: 'orange', children: <>已确认<div>{formatBusinessTime(alarm.acked_at)} · {alarm.acked_by || '未提供确认人'}</div></> }] : []),
-        ...(alarm.closed_at ? [{ color: 'green', children: <>已关闭<div>{formatBusinessTime(alarm.closed_at)}</div><div>{alarm.close_note || '未提供关闭说明'}</div></> }] : []),
+        ...(alarm.closed_at ? [{ color: 'green', children: <>已关闭<div>{formatBusinessTime(alarm.closed_at)}{alarm.closed_by ? ` · ${alarm.closed_by}` : ''}</div><div>{alarm.close_note || '未提供关闭说明'}</div></> }] : []),
       ]} />
       <Typography.Title level={5}>关联通知记录</Typography.Title>
       <NotificationRecords key={`${siteId}-${id}`} siteId={siteId} alarmId={id} manageable={manageable} />

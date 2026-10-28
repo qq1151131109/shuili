@@ -40,17 +40,64 @@ def normalized_points(points: list[dict] | None) -> list[tuple[float, float]]:
     return result
 
 
+def _segment_slope(points: list[tuple[float, float]], index: int) -> float | None:
+    """返回相邻两点的 dV/dH（万 m³ / m）；水位相同则无斜率。"""
+    level_a, storage_a = points[index]
+    level_b, storage_b = points[index + 1]
+    if level_b == level_a:
+        return None
+    return (storage_b - storage_a) / (level_b - level_a)
+
+
+def curve_level_range(curve: CapacityCurve | None) -> tuple[float, float] | None:
+    if curve is None:
+        return None
+    points = normalized_points(curve.points)
+    if len(points) < 2:
+        return None
+    return points[0][0], points[-1][0]
+
+
+def extrapolation_warning(curve: CapacityCurve | None, level: float) -> str | None:
+    """水位超出库容曲线范围时给出明确提示；范围内返回 None。"""
+    span = curve_level_range(curve)
+    if span is None:
+        return None
+    low, high = span
+    if level > high + 1e-9:
+        return (
+            f"当前水位 {level:.2f} m 高于库容曲线最高点 {high:.2f} m，"
+            "蓄量已按曲线顶部斜率外推，高水位段误差会明显放大。"
+        )
+    if level < low - 1e-9:
+        return (
+            f"当前水位 {level:.2f} m 低于库容曲线最低点 {low:.2f} m，"
+            "蓄量已按曲线底部斜率外推，死水位以下结果仅供参考。"
+        )
+    return None
+
+
 def storage_at(curve: CapacityCurve | None, level: float) -> float | None:
-    """水位 → 蓄水量（万 m³），曲线范围外按端点取值。"""
+    """水位 → 蓄水量（万 m³）。
+
+    曲线范围外按端点相邻段的斜率线性外推，而不是直接取端点值：
+    取端点会把汛限以上的水位“拉回”曲线顶点，削平洪峰。底部外推不低于 0。
+    """
     if curve is None:
         return None
     points = normalized_points(curve.points)
     if len(points) < 2:
         return None
     if level <= points[0][0]:
-        return points[0][1]
+        slope = _segment_slope(points, 0)
+        if slope is None or slope <= 0:
+            return points[0][1]
+        return max(0.0, points[0][1] + slope * (level - points[0][0]))
     if level >= points[-1][0]:
-        return points[-1][1]
+        slope = _segment_slope(points, len(points) - 2)
+        if slope is None or slope <= 0:
+            return points[-1][1]
+        return points[-1][1] + slope * (level - points[-1][0])
     for (level_a, storage_a), (level_b, storage_b) in zip(points, points[1:]):
         if level_a <= level <= level_b:
             if level_b == level_a:
@@ -60,16 +107,25 @@ def storage_at(curve: CapacityCurve | None, level: float) -> float | None:
 
 
 def level_for_storage(curve: CapacityCurve | None, storage: float) -> float | None:
-    """蓄水量（万 m³） → 水位，曲线范围外按端点取值。"""
+    """蓄水量（万 m³） → 水位。
+
+    曲线范围外按端点相邻段斜率线性外推，避免把超曲线蓄量压回曲线顶点水位。
+    """
     if curve is None:
         return None
     points = normalized_points(curve.points)
     if len(points) < 2:
         return None
     if storage <= points[0][1]:
-        return points[0][0]
+        slope = _segment_slope(points, 0)
+        if slope is None or slope <= 0:
+            return points[0][0]
+        return points[0][0] - (points[0][1] - storage) / slope
     if storage >= points[-1][1]:
-        return points[-1][0]
+        slope = _segment_slope(points, len(points) - 2)
+        if slope is None or slope <= 0:
+            return points[-1][0]
+        return points[-1][0] + (storage - points[-1][1]) / slope
     for (level_a, storage_a), (level_b, storage_b) in zip(points, points[1:]):
         if storage_a <= storage <= storage_b:
             if storage_b == storage_a:

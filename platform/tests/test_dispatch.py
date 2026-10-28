@@ -127,6 +127,8 @@ def test_dispatch_plan_activation_archives_previous(client, admin_headers, site_
             "plan_type": "flood",
             "title": "2031 汛期调度计划 A",
             "status": "active",
+            "approved_by": "测试水利局",
+            "approved_on": "2031-01-01",
         },
     )
     assert first.status_code == 201, first.text
@@ -139,6 +141,8 @@ def test_dispatch_plan_activation_archives_previous(client, admin_headers, site_
             "plan_type": "flood",
             "title": "2031 汛期调度计划 B",
             "status": "active",
+            "approved_by": "测试水利局",
+            "approved_on": "2031-01-02",
         },
     )
     assert second.status_code == 201, second.text

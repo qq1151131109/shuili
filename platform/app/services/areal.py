@@ -43,6 +43,7 @@ def station_series(db: Session, site_id: int, hours: int) -> tuple[list[Station]
         .where(
             Measurement.site_id == site_id,
             Measurement.station_id.in_([station.id for station in stations]),
+            Measurement.metric == "rainfall",
             Measurement.quality == "ok",
             Measurement.ts >= cutoff,
         )

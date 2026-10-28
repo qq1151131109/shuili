@@ -75,7 +75,16 @@ export interface MeasurementValue {
   ts: string;
 }
 
-export interface Overview {
+/** 单库有效站算术平均面雨量；多库未选定单库或无有效观测时为 null。 */
+export interface Rainfall24h {
+  rainfall_24h: number | null;
+  rainfall_24h_method: 'arithmetic';
+  rainfall_24h_active_stations: number;
+  rainfall_24h_site_id: number | null;
+  rainfall_24h_reason: string | null;
+}
+
+export interface Overview extends Rainfall24h {
   site: Site;
   station_count: number;
   online_station_count: number;
@@ -89,7 +98,6 @@ export interface Overview {
   emergency_active?: number;
   latest_water_level: MeasurementValue | null;
   latest_rainfall: MeasurementValue | null;
-  rainfall_24h?: number;
 }
 
 export type AlarmStatus = 'open' | 'acked' | 'closed';
@@ -114,6 +122,7 @@ export interface Alarm {
   acked_at?: string | null;
   acked_by?: string;
   closed_at?: string | null;
+  closed_by?: string;
   close_note?: string;
 }
 
@@ -179,6 +188,13 @@ export interface TimeSeries {
   metric: string;
   unit: string;
   points: MetricPoint[];
+  /** 选定窗口内全量 quality=ok 样本数，不受图表 limit 影响。 */
+  sample_count: number;
+  truncated: boolean;
+  /** 仅 rainfall 为全窗口有效累计；无有效观测或其他指标为 null。 */
+  window_total: number | null;
+  window_start: string;
+  window_end: string;
 }
 
 export interface KnowledgeDocument {
@@ -191,6 +207,8 @@ export interface KnowledgeDocument {
   source?: string | null;
   file_url?: string;
   file_name?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface InspectionPoint {
@@ -263,8 +281,15 @@ export interface Hazard {
   severity: string;
   description: string;
   status: string;
+  responsible: string;
+  due_at?: string | null;
+  rectification: string;
+  maintenance_order_id?: number | null;
+  evidence_url: string;
+  evidence_name: string;
   created_at: string;
   closed_at?: string | null;
+  closed_by: string;
   close_note: string;
 }
 
