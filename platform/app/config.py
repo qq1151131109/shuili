@@ -87,6 +87,13 @@ class Settings:
     weather_api_base: str = os.getenv("WEATHER_API_BASE", "https://api.open-meteo.com/v1/forecast")
     weather_timeout_seconds: float = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "15"))
     weather_cache_minutes: int = _int("WEATHER_CACHE_MINUTES", 30)
+    # 自动预报任务：演示库默认开启；生产无授权气象源时保持关闭
+    forecast_job_enabled: bool = _bool("FORECAST_JOB_ENABLED", _bool("SEED_DEMO", True))
+    forecast_job_interval_minutes: int = _int("FORECAST_JOB_INTERVAL_MINUTES", 30)
+    forecast_job_initial_delay_seconds: int = _int("FORECAST_JOB_INITIAL_DELAY_SECONDS", 20)
+    forecast_run_min_interval_minutes: int = _int("FORECAST_RUN_MIN_INTERVAL_MINUTES", 15)
+    weather_auto_fetch: bool = _bool("WEATHER_AUTO_FETCH", True)
+    forecast_auto_warning: bool = _bool("FORECAST_AUTO_WARNING", True)
     # 通用语音网关：未配置时只记录“未配置”，不伪造拨打成功
     voice_provider: str = os.getenv("VOICE_PROVIDER", "")
     voice_webhook_url: str = os.getenv("VOICE_WEBHOOK_URL", "")

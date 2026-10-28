@@ -61,7 +61,7 @@ from .security import decode_token, ensure_site_access, user_from_scoped_token, 
 from .seed import seed_if_empty
 from .services.ingest import mark_stale_stations
 from .services.audit import AuditMiddleware
-from .services import alarm_engine, leases, observability
+from .services import alarm_engine, forecast_jobs, leases, observability
 from .services import reporting as reporting_service
 
 
@@ -92,6 +92,23 @@ async def _alarm_escalation_loop() -> None:
         await asyncio.sleep(max(15, settings.alarm_escalate_interval_seconds))
 
 
+async def _forecast_loop() -> None:
+    await asyncio.sleep(max(5, settings.forecast_job_initial_delay_seconds))
+    while True:
+        try:
+            with SessionLocal() as db:
+                if leases.acquire(
+                    db,
+                    "forecast_job",
+                    WORKER_ID,
+                    ttl_seconds=max(120, settings.forecast_job_interval_minutes * 60),
+                ):
+                    forecast_jobs.run_all_sites(db)
+        except Exception:
+            logger.exception("自动预报任务失败")
+        await asyncio.sleep(max(60, settings.forecast_job_interval_minutes * 60))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.use_alembic:
@@ -114,8 +131,9 @@ async def lifespan(app: FastAPI):
     if settings.province_report_enabled and settings.province_report_url:
         report_task = asyncio.create_task(_province_report_loop())
     escalation_task = asyncio.create_task(_alarm_escalation_loop())
+    forecast_task = asyncio.create_task(_forecast_loop()) if settings.forecast_job_enabled else None
     yield
-    for task in (report_task, escalation_task):
+    for task in (report_task, escalation_task, forecast_task):
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):

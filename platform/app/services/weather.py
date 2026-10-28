@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
-from ..models import RainfallForecast, Site
+from ..models import RainfallForecast, Site, WeatherFetchStatus
 
 PROVIDERS = {"open-meteo"}
 PROVIDER_LABELS = {"open-meteo": "Open-Meteo 免费预报（联调用）"}
@@ -37,6 +37,88 @@ def provider_info() -> dict:
         "configured": configured,
         "cache_minutes": settings.weather_cache_minutes,
         "note": PROVIDER_NOTE if configured else "未配置气象预报源",
+    }
+
+
+def _status_row(db: Session, site_id: int) -> WeatherFetchStatus:
+    row = db.scalars(select(WeatherFetchStatus).where(WeatherFetchStatus.site_id == site_id)).first()
+    if row is None:
+        row = WeatherFetchStatus(site_id=site_id)
+        db.add(row)
+    return row
+
+
+def _record_success(db: Session, site_id: int, provider: str, now: datetime) -> None:
+    row = _status_row(db, site_id)
+    row.provider = provider
+    row.last_attempt_at = now
+    row.last_success_at = now
+    row.last_error = ""
+    row.last_error_at = None
+    row.consecutive_failures = 0
+    row.updated_at = now
+
+
+def _record_failure(db: Session, site_id: int, provider: str, message: str, now: datetime) -> None:
+    row = _status_row(db, site_id)
+    row.provider = provider
+    row.last_attempt_at = now
+    row.last_error = message[:255]
+    row.last_error_at = now
+    row.consecutive_failures = (row.consecutive_failures or 0) + 1
+    row.updated_at = now
+
+
+def status_for(db: Session, site_id: int) -> dict:
+    row = db.scalars(select(WeatherFetchStatus).where(WeatherFetchStatus.site_id == site_id)).first()
+    if row is None:
+        # 兼容状态表上线前已拉取的数据：用最新一条气象源预报的落库时间推断最后成功时间。
+        provider = (settings.weather_provider or "none").strip().lower()
+        latest = db.scalars(
+            select(RainfallForecast)
+            .where(
+                RainfallForecast.site_id == site_id,
+                RainfallForecast.source == provider,
+            )
+            .order_by(RainfallForecast.created_at.desc(), RainfallForecast.id.desc())
+            .limit(1)
+        ).first()
+        if latest is None:
+            return {
+                "available": False,
+                "provider": None,
+                "last_success_at": None,
+                "age_minutes": None,
+                "stale": True,
+                "consecutive_failures": 0,
+                "last_error": "",
+                "last_error_at": None,
+            }
+        age_minutes = round(max(0.0, (platform_now() - latest.created_at).total_seconds() / 60), 1)
+        return {
+            "available": True,
+            "provider": provider,
+            "last_attempt_at": latest.created_at.isoformat(),
+            "last_success_at": latest.created_at.isoformat(),
+            "age_minutes": age_minutes,
+            "stale": age_minutes > settings.weather_cache_minutes * 2,
+            "consecutive_failures": 0,
+            "last_error": "",
+            "last_error_at": None,
+        }
+    age_minutes = None
+    if row.last_success_at is not None:
+        age_minutes = round(max(0.0, (platform_now() - row.last_success_at).total_seconds() / 60), 1)
+    return {
+        "available": row.last_success_at is not None,
+        "provider": row.provider,
+        "last_attempt_at": row.last_attempt_at.isoformat() if row.last_attempt_at else None,
+        "last_success_at": row.last_success_at.isoformat() if row.last_success_at else None,
+        "age_minutes": age_minutes,
+        "stale": age_minutes is None or age_minutes > settings.weather_cache_minutes * 2,
+        "consecutive_failures": row.consecutive_failures,
+        "last_error": row.last_error,
+        "last_error_at": row.last_error_at.isoformat() if row.last_error_at else None,
     }
 
 
@@ -116,10 +198,16 @@ def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
             "source_label": info["label"],
             "issued_at": latest_row.issued_at.isoformat(),
             "fetched_at": latest_row.created_at.isoformat(),
+            "weather_status": status_for(db, site.id),
             "note": f"使用 {settings.weather_cache_minutes} 分钟内的预报缓存；需要刷新可稍后再试或强制拉取。",
         }
 
-    points = fetch_open_meteo(site)
+    try:
+        points = fetch_open_meteo(site)
+    except WeatherError as exc:
+        _record_failure(db, site.id, provider, str(exc), now)
+        db.commit()
+        raise
     issued = now.replace(minute=0, second=0, microsecond=0)
     db.execute(
         delete(RainfallForecast).where(
@@ -143,6 +231,7 @@ def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
         )
         for point in points
     )
+    _record_success(db, site.id, provider, now)
     db.commit()
     return {
         "fetched": True,
@@ -152,5 +241,6 @@ def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
         "issued_at": issued.isoformat(),
         "points": len(points),
         "total_mm": round(sum(point["mm"] for point in points), 1),
+        "weather_status": status_for(db, site.id),
         "note": PROVIDER_NOTE,
     }

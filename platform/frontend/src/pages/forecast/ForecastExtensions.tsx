@@ -237,21 +237,132 @@ export function InversionPage() {
   );
 }
 
+type WatchAlarm = {
+  id: number;
+  level: number;
+  status: string;
+  message: string;
+  triggered_at: string;
+  trigger_kind?: string;
+  projected_value?: number | null;
+  projected_at?: string | null;
+};
+
+type WatchRainfall = {
+  available: boolean;
+  source_label?: string;
+  is_demo?: boolean;
+  total_mm?: number;
+  reason?: string;
+  provider?: { configured: boolean };
+  weather_status?: { stale: boolean; age_minutes?: number | null; consecutive_failures: number };
+};
+
+type WatchForecast = {
+  configured: boolean;
+  warning?: string;
+  current?: Record<string, unknown>;
+  thresholds?: Record<string, unknown>;
+  summary?: Record<string, unknown>;
+  rainfall?: { reason?: string };
+};
+
+const WATCH_LEVEL: Record<number, { color: string; label: string }> = {
+  1: { color: 'red', label: 'Ⅰ级' },
+  2: { color: 'orange', label: 'Ⅱ级' },
+  3: { color: 'gold', label: 'Ⅲ级' },
+  4: { color: 'blue', label: 'Ⅳ级' },
+};
+
+function watchNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
 export function ForecastWatchPage() {
+  const { siteId } = useSite();
+  const navigate = useNavigate();
+  const alarms = useQuery({
+    queryKey: ['watch-alarms', siteId],
+    enabled: Boolean(siteId),
+    refetchInterval: 60_000,
+    queryFn: () => api<WatchAlarm[]>(`/api/alarms?site_id=${siteId}&status=open,acked&limit=200`),
+  });
+  const rainfall = useQuery({
+    queryKey: ['watch-rainfall', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<WatchRainfall>(`/api/forecast/rainfall?site_id=${siteId}&hours=24`),
+  });
+  const forecast = useQuery({
+    queryKey: ['watch-forecast', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<WatchForecast>(`/api/forecast/reservoir?site_id=${siteId}&hours=24&use_forecast_rain=true`),
+  });
+
+  const monitoringAlarms = (alarms.data || []).filter((alarm) => alarm.trigger_kind !== 'forecast-rainfall');
+  const forecastAlarms = (alarms.data || []).filter((alarm) => alarm.trigger_kind === 'forecast-rainfall');
+  const currentLevel = watchNumber(forecast.data?.current?.level);
+  const floodLimit = watchNumber(forecast.data?.thresholds?.flood_limit_level);
+  const peakLevel = watchNumber(forecast.data?.summary?.max_level);
+  const timeToFlood = watchNumber(forecast.data?.summary?.time_to_flood_limit_h);
+  const rainLabel = rainfall.data?.source_label || (rainfall.data?.available ? '预报面雨量' : '未接入预报面雨量');
+  const conclusion = monitoringAlarms.length && forecastAlarms.length
+    ? '实况与预报同时越限：先按实况预警处置，再用预报提前量组织会商，预报结果不得直接作为调度依据。'
+    : forecastAlarms.length
+      ? '仅预报越限：建议提前会商并核对纳雨能力；预报不是正式洪水预报，需按权限处置。'
+      : monitoringAlarms.length
+        ? '实况已越限：按现有预警规则和叫应流程处置；当前预报未再给出新增越限。'
+        : '当前实况与预报均未越限；继续关注雨情和测站在线状态。';
+
+  const columns = [
+    { title: '级别', dataIndex: 'level', width: 80, render: (value: number) => <Tag color={WATCH_LEVEL[value]?.color}>{WATCH_LEVEL[value]?.label || `${value}级`}</Tag> },
+    { title: '内容', dataIndex: 'message', ellipsis: true },
+    { title: '触发时间', dataIndex: 'triggered_at', width: 150, render: (value: string) => formatBusinessTime(value) },
+    { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'acked' ? 'warning' : 'error'}>{value === 'acked' ? '已确认' : '未处置'}</Tag> },
+    { title: '外推值', dataIndex: 'projected_value', width: 110, render: (value: number | null) => value == null ? '—' : `${formatValue(value)} m` },
+  ];
+
   return (
-    <ModulePlaceholder
-      spec={{
-        title: '监测预报预警',
-        summary: '把实时监测、预报结果和预警叫应串成一条线；当前只有实时预警和预报，未做联合研判。',
-        status: '未配置',
-        items: [
-          { name: '实时监测越限', source: '预警', status: '未接入' },
-          { name: '预报结果越限', source: '水情预报', status: '未接入' },
-          { name: '联合研判与叫应', source: '预警规则 / 通知渠道', status: '未配置' },
-        ],
-        related: [{ label: '预警', path: '/alarms' }, { label: '水情预报', path: '/forecast' }],
-      }}
-    />
+    <div className="page-wrap">
+      <PageHeader
+        title="监测预报预警"
+        description="实况越限、预报越限与叫应记录联合研判"
+        extra={<Space><Button onClick={() => navigate('/alarms')}>进入预警</Button><Button type="primary" onClick={() => navigate('/forecast')}>水情预报</Button></Space>}
+      />
+      <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，不得作为调度依据；对外发布须由水文机构或防汛指挥机构按权限发布" />
+      <Row gutter={[16, 16]}>
+        <Col xs={12} xl={6}><Card><Statistic title="实况预警（未闭环）" value={monitoringAlarms.length} suffix="条" /></Card></Col>
+        <Col xs={12} xl={6}><Card><Statistic title="预报预警（未闭环）" value={forecastAlarms.length} suffix="条" /></Card></Col>
+        <Col xs={12} xl={6}><Card><Statistic title="当前水位" value={currentLevel ?? '—'} precision={2} suffix="m" /></Card></Col>
+        <Col xs={12} xl={6}><Card><Statistic title="预计最高 / 超汛限" value={peakLevel ?? '—'} precision={2} suffix="m" /><Typography.Text type="secondary">{timeToFlood !== undefined ? `${timeToFlood} 小时后触及汛限` : '预报期内未触及汛限'}</Typography.Text></Card></Col>
+      </Row>
+
+      <Card className="section-row" title="联合研判">
+        <Alert type={monitoringAlarms.length || forecastAlarms.length ? 'warning' : 'success'} showIcon message={conclusion} />
+        <Descriptions className="section-row" size="small" column={{ xs: 1, sm: 2, xl: 4 }} bordered>
+          <Descriptions.Item label="预报来源">{rainLabel}</Descriptions.Item>
+          <Descriptions.Item label="未来 24h 面雨量">{rainfall.data?.total_mm !== undefined ? `${rainfall.data.total_mm} mm` : (rainfall.data?.reason || '—')}</Descriptions.Item>
+          <Descriptions.Item label="气象源状态">{rainfall.data?.weather_status?.stale ? `可能过期（${rainfall.data.weather_status.age_minutes ?? '—'} 分钟前）` : rainfall.data?.weather_status?.age_minutes != null ? `${rainfall.data.weather_status.age_minutes} 分钟前成功` : '尚未拉取'}</Descriptions.Item>
+          <Descriptions.Item label="当前 / 汛限">{currentLevel !== undefined ? `${formatValue(currentLevel)} / ${floodLimit !== undefined ? formatValue(floodLimit) : '—'} m` : '暂无水位'}</Descriptions.Item>
+        </Descriptions>
+      </Card>
+
+      <Row gutter={[16, 16]} className="section-row">
+        <Col xs={24} xl={12}>
+          <Card title={`实况预警 ${monitoringAlarms.length} 条`} extra={<Button type="link" onClick={() => navigate('/alarms')}>处置</Button>}>
+            <Table rowKey="id" size="small" dataSource={monitoringAlarms} pagination={false} columns={columns} locale={{ emptyText: <Empty description="没有未闭环实况预警" /> }} />
+          </Card>
+        </Col>
+        <Col xs={24} xl={12}>
+          <Card title={`预报预警 ${forecastAlarms.length} 条`} extra={<Button type="link" onClick={() => navigate('/forecast')}>查看预报</Button>}>
+            <Table rowKey="id" size="small" dataSource={forecastAlarms} pagination={false} columns={columns} locale={{ emptyText: <Empty description="没有未闭环预报预警" /> }} />
+          </Card>
+        </Col>
+      </Row>
+
+      {forecast.isError && <Alert className="section-row" type="error" showIcon message="预报结果加载失败" description={forecast.error instanceof Error ? forecast.error.message : '请求失败'} />}
+      {!forecast.data?.configured && forecast.data?.warning && <Alert className="section-row" type="warning" showIcon message="暂无可用于联合研判的预报" description={forecast.data.warning} />}
+      <Typography.Paragraph type="secondary" className="boundary-note">实况预警来自平台规则引擎；预报预警由预报面雨量驱动，只有在触及汛限/坝顶时生成。两类预警都进入统一预警列表并留痕。</Typography.Paragraph>
+    </div>
   );
 }
 

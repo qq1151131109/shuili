@@ -781,6 +781,23 @@ class ForecastRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
+class WeatherFetchStatus(Base):
+    """气象预报拉取状态：最后成功/失败时间、连续失败次数，用于判断预报时效。"""
+
+    __tablename__ = "weather_fetch_status"
+    __table_args__ = (UniqueConstraint("site_id", name="uq_weather_fetch_status_site"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), default="")
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_error: Mapped[str] = mapped_column(String(255), default="")
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
 class ServiceLease(Base):
     """后台任务租约：多实例部署时保证升级叫应/省报只有一个实例执行。"""
 

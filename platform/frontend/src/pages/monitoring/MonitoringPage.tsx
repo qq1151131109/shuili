@@ -18,6 +18,8 @@ type QualityIssue = { measurement_id: number; station_id: number; ts: string; va
 type QualityScanResult = { issues: QualityIssue[]; scanned: number; applied?: number };
 type QualityTaskResult = { task_id: number; created: boolean; counts: Record<string, number> };
 type ArealRain = { available: boolean; hours: number; mean_mm: number | null; method: string; reason?: string; note: string; stations: Array<{ station_id: number; station_name: string; total_mm: number; samples: number }> };
+type CompletenessRow = { station_id: number; name: string; metric: string; unit: string; interval_minutes: number; expected: number; actual: number; missing: number; rate: number; status: string; latest_value: number | null; latest_ts: string | null; last_seen_at: string | null };
+type CompletenessResult = { site_id: number; hours: number; average_rate: number | null; stations: CompletenessRow[]; note: string };
 
 export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const { stations, siteId } = useSite();
@@ -65,6 +67,11 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     enabled: Boolean(kind === 'rain' && siteId),
     queryFn: () => api<ArealRain>(`/api/dashboard/areal-rainfall?site_id=${siteId}&hours=${hours}`),
   });
+  const completeness = useQuery({
+    queryKey: ['monitoring-completeness', siteId, hours],
+    enabled: Boolean(siteId),
+    queryFn: () => api<CompletenessResult>(`/api/monitoring/completeness?site_id=${siteId}&hours=${hours}`),
+  });
   const abnormal = (quality.data || []).filter((item) => item.station_id === selected?.id && dayjs(item.ts).valueOf() >= dayjs().subtract(hours, 'hour').valueOf());
   const sourceLabels: Record<string, string> = { video: '视频水位', 'demo-refresh': '演示遥测', seed: '演示遥测', sl651: 'SL651', manual: '人工', api: '接口' };
   const sources = Array.from(new Set(points.map((point) => point.source).filter((value): value is string => Boolean(value))));
@@ -76,7 +83,19 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     observer.observe(containerRef.current);
     return () => observer.disconnect();
   }, [selected?.id, points.length]);
-  const values = points.map((point) => point.value).filter((value): value is number => Number.isFinite(value));
+  const expectedIntervalMinutes = selected?.expected_interval_minutes || 60;
+  const expectedIntervalMs = expectedIntervalMinutes * 60000;
+  const lastPoint = points.at(-1);
+  const prevPoint = points.at(-2);
+  const lastGapMs = lastPoint && prevPoint ? dayjs(lastPoint.ts).diff(dayjs(prevPoint.ts)) : 0;
+  // 非雨量指标：相邻两点在正常采样间隔内跳变超过 0.5 m/单位，视为疑似跳变，不放进“最新值”。
+  const jumpThreshold = selected?.metric === 'rainfall' ? Number.POSITIVE_INFINITY : 0.5;
+  const latestJump = Boolean(lastPoint && prevPoint && lastGapMs > 0 && lastGapMs <= expectedIntervalMs * 2 && Math.abs(lastPoint.value - prevPoint.value) > jumpThreshold);
+  const latestPoint = latestJump ? prevPoint : lastPoint;
+  const trustedPoints = latestJump ? points.slice(0, -1) : points;
+  const values = trustedPoints.map((point) => point.value).filter((value): value is number => Number.isFinite(value));
+  const staleMinutes = lastPoint ? Math.max(0, dayjs().diff(dayjs(lastPoint.ts), 'minute')) : null;
+  const stale = staleMinutes !== null && staleMinutes > Math.max(30, expectedIntervalMinutes * 2);
   const unit = series.data?.unit || selected?.unit || '';
   const decimals = selected?.decimals ?? (unit === 'mm' ? 1 : 2);
   const min = values.length ? Math.min(...values) : 0;
@@ -84,12 +103,11 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const span = Math.max(max - min, Math.pow(10, -decimals));
   const padding = Math.max(span * 0.12, Math.pow(10, -decimals));
   const chartData: [number, number | null][] = [];
-  const expectedMs = (selected?.expected_interval_minutes || 60) * 60000;
   let gaps = 0;
-  points.forEach((point, index) => {
+  trustedPoints.forEach((point, index) => {
     const time = dayjs(point.ts).valueOf();
-    const previous = index > 0 ? dayjs(points[index - 1].ts).valueOf() : null;
-    if (previous !== null && time - previous > expectedMs * 1.5) { chartData.push([previous + expectedMs, null]); gaps++; }
+    const previous = index > 0 ? dayjs(trustedPoints[index - 1].ts).valueOf() : null;
+    if (previous !== null && time - previous > expectedIntervalMs * 1.5) { chartData.push([previous + expectedIntervalMs, null]); gaps++; }
     chartData.push([time, point.value]);
   });
   const isRainfall = selected?.metric === 'rainfall';
@@ -99,7 +117,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     grid: { left: 8, right: 12, top: 28, bottom: 28, containLabel: true },
     xAxis: { type: 'time', boundaryGap: false, axisLabel: { hideOverlap: true, formatter: (value: number) => formatBusinessTime(new Date(value).toISOString()).slice(hours <= 24 ? 11 : 5) } },
     yAxis: { type: 'value', name: unit || undefined, min: isRainfall ? 0 : values.length ? min - padding : undefined, max: values.length ? max + padding : undefined, axisLabel: { formatter: (value: number) => value.toFixed(decimals) } },
-    series: [{ type: isRainfall ? 'bar' : 'line', smooth: false, showSymbol: points.length < 80, data: chartData, connectNulls: false, areaStyle: { opacity: .12 }, lineStyle: { width: 2, color: '#0f6b87' }, itemStyle: { color: '#0f6b87' } }],
+    series: [{ type: isRainfall ? 'bar' : 'line', smooth: false, showSymbol: trustedPoints.length < 80, data: chartData, connectNulls: false, areaStyle: { opacity: .12 }, lineStyle: { width: 2, color: '#0f6b87' }, itemStyle: { color: '#0f6b87' } }],
   };
   const description = kind === 'rain' ? '水位与雨量过程，支持按时间范围查看有效观测' : '渗流与变形过程，支持按时间范围查看有效观测';
   const qualityIssues = qualityScan.data?.issues || [];
@@ -152,7 +170,38 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     }
   }
   return <div className="page-wrap"><PageHeader title={kind === 'rain' ? '水情监测' : '安全监测'} description={description} extra={<Space wrap><Select aria-label="选择监测测站" value={selected?.id} onChange={setStationId} options={candidates.map((item: Station) => ({ value: item.id, label: item.name }))} placeholder="选择测站" style={{ minWidth: 180 }} /><Select aria-label="监测时间范围" value={hours} onChange={setHours} options={RANGES} style={{ minWidth: 140 }} /><Button onClick={() => setRawOpen(true)} disabled={!selected}>原始报文</Button></Space>} />
-    {!selected ? <Card><Empty description="暂无对应测站" /></Card> : <><Card title={<Space wrap>{`${selected.name} · ${enumLabel(selected.metric_label || selected.metric)}`}{selected.type === 'video' && <Tag color="cyan">视频水位</Tag>}</Space>} extra={<Space wrap>{sources.map((source) => <Tag key={source} color={source === 'video' ? 'cyan' : undefined}>{sourceLabels[source] || enumLabel(source)}</Tag>)}<Tag color="blue">单位 {unit || '—'}</Tag><Typography.Text type="secondary">{hours === 24 ? '最近 24 小时' : `最近 ${hours / 24} 天`}</Typography.Text></Space>} loading={series.isLoading}><div className="chart-shell" ref={containerRef}>{series.isError ? <Alert type="error" showIcon message="监测数据加载失败" description="请检查测站权限或稍后重试。" /> : points.length === 0 ? <Empty description="当前时间范围暂无有效观测" /> : <ReactECharts ref={chartRef} option={option} style={{ height: 'clamp(280px, 44vh, 390px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />}</div></Card><Space wrap className="boundary-note"><Tag color={gaps ? 'warning' : 'default'}>长采样间隔 {gaps} 处</Tag><Tag color={abnormal.length ? 'warning' : 'default'}>近期质量异常 {quality.isError ? '读取失败' : `${abnormal.length} 条`}</Tag>{abnormal.length > 0 && <Typography.Text type="secondary">异常观测未进入统计与过程线</Typography.Text>}</Space><Row gutter={[16, 16]} className="section-row">{[['最新值', values.at(-1)], ['最小值', values.length ? min : undefined], ['最大值', values.length ? max : undefined], ['样本数', values.length]].map(([title, value]) => <Col xs={12} xl={6} key={String(title)}><Card><Statistic title={title as string} value={title === '样本数' ? (value ?? 0) : formatValue(value, decimals)} suffix={title === '样本数' ? '条' : typeof value === 'number' ? unit : undefined} /></Card></Col>)}</Row><Typography.Paragraph className="boundary-note" type="secondary">数据时间：{points.length ? `${formatBusinessTime(points[0].ts)} 至 ${formatBusinessTime(points.at(-1)?.ts)}` : '暂无数据'}</Typography.Paragraph></>}
+    {!selected ? <Card><Empty description="暂无对应测站" /></Card> : <><Card title={<Space wrap>{`${selected.name} · ${enumLabel(selected.metric_label || selected.metric)}`}{selected.type === 'video' && <Tag color="cyan">视频水位</Tag>}</Space>} extra={<Space wrap>{sources.map((source) => <Tag key={source} color={source === 'video' ? 'cyan' : undefined}>{sourceLabels[source] || enumLabel(source)}</Tag>)}<Tag color="blue">单位 {unit || '—'}</Tag><Typography.Text type="secondary">{hours === 24 ? '最近 24 小时' : `最近 ${hours / 24} 天`}</Typography.Text></Space>} loading={series.isLoading}>{stale && <Alert className="section-row" type="error" showIcon message={`数据已中断 ${staleMinutes} 分钟`} description={`最后一条有效观测 ${formatBusinessTime(lastPoint?.ts)}，请检查设备供电、通信或补传。`} />}<div className="chart-shell" ref={containerRef}>{series.isError ? <Alert type="error" showIcon message="监测数据加载失败" description="请检查测站权限或稍后重试。" /> : points.length === 0 ? <Empty description="当前时间范围暂无有效观测" /> : <ReactECharts ref={chartRef} option={option} style={{ height: 'clamp(280px, 44vh, 390px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />}</div></Card><Space wrap className="boundary-note">{kind !== 'rain' && <Tag color={gaps ? 'warning' : 'default'}>长采样间隔 {gaps} 处</Tag>}<Tag color={abnormal.length ? 'warning' : 'default'}>已标记异常 {quality.isError ? '读取失败' : `${abnormal.length} 条`}</Tag>{qualityIssues.length > abnormal.length && <Tag color="warning">扫描另发现 {qualityIssues.length - abnormal.length} 条未标记</Tag>}{abnormal.length > 0 && <Typography.Text type="secondary">异常观测未进入统计与过程线</Typography.Text>}{latestJump && <Tag color="warning">最新点疑似跳变，已从最新值剔除（原值 {formatValue(lastPoint?.value, decimals)} {unit}）</Tag>}{stale && <Tag color="error">数据已中断 {staleMinutes} 分钟</Tag>}</Space><Row gutter={[16, 16]} className="section-row">{[['最新值', latestPoint?.value], ['最小值', values.length ? min : undefined], ['最大值', values.length ? max : undefined], ['样本数', values.length]].map(([title, value]) => <Col xs={12} xl={6} key={String(title)}><Card><Statistic title={title as string} value={title === '样本数' ? (value ?? 0) : formatValue(value, decimals)} suffix={title === '样本数' ? '条' : typeof value === 'number' ? unit : undefined} /></Card></Col>)}</Row><Typography.Paragraph className="boundary-note" type="secondary">数据时间：{points.length ? `${formatBusinessTime(points[0].ts)} 至 ${formatBusinessTime(points.at(-1)?.ts)}` : '暂无数据'}{stale ? `（最后数据距现在 ${staleMinutes} 分钟）` : ''}</Typography.Paragraph></>}
+      <Card
+        className="section-row"
+        title={`到报率 / 完整率 · 近 ${hours} 小时`}
+        extra={completeness.data?.average_rate !== null && completeness.data?.average_rate !== undefined ? <Tag color={completeness.data.average_rate >= 0.95 ? 'success' : completeness.data.average_rate >= 0.8 ? 'warning' : 'error'}>平均 {(completeness.data.average_rate * 100).toFixed(0)}%</Tag> : undefined}
+      >
+        {completeness.isError ? <Alert type="error" showIcon message="到报率加载失败" /> : (
+          <>
+            <Table<CompletenessRow>
+              rowKey="station_id"
+              size="small"
+              loading={completeness.isLoading}
+              dataSource={completeness.data?.stations || []}
+              pagination={false}
+              scroll={{ x: 900 }}
+              locale={{ emptyText: <Empty description="暂无测站" /> }}
+              columns={[
+                { title: '测站', dataIndex: 'name', width: 160 },
+                { title: '指标', dataIndex: 'metric', width: 100, render: (value: string) => enumLabel(value) },
+                { title: '采样间隔', dataIndex: 'interval_minutes', width: 100, render: (value: number) => `${value} 分钟` },
+                { title: '应有', dataIndex: 'expected', width: 80 },
+                { title: '实际', dataIndex: 'actual', width: 80 },
+                { title: '缺报', dataIndex: 'missing', width: 80 },
+                { title: '完整率', dataIndex: 'rate', width: 100, render: (value: number) => <Tag color={value >= 0.95 ? 'success' : value >= 0.8 ? 'warning' : 'error'}>{(value * 100).toFixed(0)}%</Tag> },
+                { title: '最新值', dataIndex: 'latest_value', width: 130, render: (value: number | null, row: CompletenessRow) => value === null ? '—' : `${formatValue(value, row.unit === 'mm' ? 1 : 2)} ${row.unit}` },
+                { title: '最后到报', dataIndex: 'last_seen_at', width: 150, render: (value: string | null) => value ? formatBusinessTime(value) : '—' },
+              ]}
+            />
+            <Typography.Paragraph type="secondary" className="boundary-note">{completeness.data?.note}</Typography.Paragraph>
+          </>
+        )}
+      </Card>
       <Card
         className="section-row"
         title="数据质量巡检"

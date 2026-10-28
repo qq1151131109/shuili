@@ -574,3 +574,74 @@ def timeseries(
         unit=unit_for(selected_metric, station.unit),
         points=points,
     )
+
+
+@router.get("/monitoring/completeness")
+def monitoring_completeness(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=24 * 30),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按测站登记间隔计算到报率/完整率；只统计质量正常的观测。"""
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    cutoff = platform_now() - timedelta(hours=hours)
+    all_stations = list(db.scalars(select(Station).where(Station.site_id == site_id).order_by(Station.id)).all())
+    # 视频水尺/视频监控走识别记录或视频通道，不按遥测样本计算到报率。
+    stations = [station for station in all_stations if station.type != "video"]
+    rows = []
+    rates: list[float] = []
+    for station in stations:
+        interval = station.expected_interval_minutes or 60
+        expected = max(1, round(hours * 60 / interval))
+        actual = db.scalar(
+            select(func.count(Measurement.id)).where(
+                Measurement.site_id == site_id,
+                Measurement.station_id == station.id,
+                Measurement.metric == station.metric,
+                Measurement.ts >= cutoff,
+                Measurement.quality == "ok",
+            )
+        ) or 0
+        latest = db.execute(
+            select(Measurement.ts, Measurement.value)
+            .where(
+                Measurement.site_id == site_id,
+                Measurement.station_id == station.id,
+                Measurement.metric == station.metric,
+                Measurement.quality == "ok",
+            )
+            .order_by(Measurement.ts.desc())
+            .limit(1)
+        ).first()
+        rate = min(1.0, actual / expected)
+        rates.append(rate)
+        rows.append(
+            {
+                "station_id": station.id,
+                "name": station.name,
+                "metric": station.metric,
+                "unit": station.unit,
+                "interval_minutes": interval,
+                "expected": expected,
+                "actual": actual,
+                "missing": max(0, expected - actual),
+                "rate": round(rate, 3),
+                "status": station.status,
+                "latest_value": latest[1] if latest else None,
+                "latest_ts": latest[0].isoformat() if latest else None,
+                "last_seen_at": station.last_seen_at.isoformat() if station.last_seen_at else None,
+            }
+        )
+    average = round(sum(rates) / len(rates), 3) if rates else None
+    return {
+        "site_id": site_id,
+        "hours": hours,
+        "average_rate": average,
+        "stations": rows,
+        "video_stations_excluded": len(all_stations) - len(stations),
+        "note": "视频水尺/视频监控不计入遥测到报率；实际样本只统计质量正常的观测，超采样按 100% 计。",
+    }

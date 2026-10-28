@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import delete, select
@@ -10,11 +10,10 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import Alarm, CapacityCurve, DischargeCurve, ForecastRun, Measurement, RainfallForecast, Site, Station, User
+from ..models import CapacityCurve, DischargeCurve, ForecastRun, Measurement, RainfallForecast, Site, Station, User
 from ..schemas import CapacityCurveIn, DischargeCurveIn, RainfallForecastIn
 from ..security import ensure_site_access, get_current_user, require_roles
-from ..services import balance, capacity, forecast, forecast_runs, rainfall_forecast, weather
-from ..services.notifications import notify_channels
+from ..services import analog, balance, capacity, forecast, forecast_alerts, forecast_runs, rainfall_forecast, weather
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 
@@ -140,6 +139,7 @@ def rainfall(
     site = _site(db, user, site_id)
     data = rainfall_forecast.latest_forecast(db, site.id, hours=hours)
     data["provider"] = weather.provider_info()
+    data["weather_status"] = weather.status_for(db, site.id)
     return data
 
 
@@ -288,122 +288,9 @@ def create_forecast_warning(
     )
     if not result.get("configured"):
         raise HTTPException(status_code=409, detail=result.get("warning") or "预报计算缺少水位观测")
-    station = forecast.water_station(db, site.id)
-    if station is None:
-        raise HTTPException(status_code=409, detail="缺少库水位站，不能生成预报预警")
-
-    series = result["series"]
-    thresholds = result["thresholds"]
-    peak = max(series, key=lambda item: item["level"])
-    level: int | None = None
-    threshold_name = ""
-    limit: float | None = None
-    if thresholds.get("crest_elevation") is not None and peak["level"] >= thresholds["crest_elevation"]:
-        level, threshold_name, limit = 1, "坝顶高程", thresholds["crest_elevation"]
-    elif thresholds.get("flood_limit_level") is not None and peak["level"] >= thresholds["flood_limit_level"]:
-        level, threshold_name, limit = 2, "汛限水位", thresholds["flood_limit_level"]
-
-    basis = {
-        "source": meta.get("source"),
-        "source_label": meta.get("source_label"),
-        "is_demo": meta.get("is_demo"),
-        "issued_at": meta.get("issued_at"),
-        "total_mm": meta.get("profile_total_mm"),
-        "hours": hours,
-    }
-    existing = db.scalars(
-        select(Alarm)
-        .where(
-            Alarm.site_id == site.id,
-            Alarm.station_id == station.id,
-            Alarm.metric == "water_level",
-            Alarm.trigger_kind == "forecast-rainfall",
-            Alarm.status == "open",
-        )
-        .order_by(Alarm.id.desc())
-    ).first()
-
-    if level is None:
-        if existing is not None:
-            existing.status = "closed"
-            existing.closed_at = platform_now()
-            existing.close_note = "最新预报未再触及汛限或坝顶，系统自动关闭"
-            db.commit()
-            return {
-                "created": False,
-                "closed": True,
-                "alarm_id": existing.id,
-                "reason": "最新预报未触及汛限或坝顶，已关闭原预报预警",
-                "rainfall": basis,
-            }
-        return {
-            "created": False,
-            "closed": False,
-            "reason": "预报期内未触及汛限或坝顶，未生成预警",
-            "peak_level": peak["level"],
-            "rainfall": basis,
-        }
-
-    crossing_key = "time_to_crest_h" if level == 1 else "time_to_flood_limit_h"
-    crossing_hour = result["summary"].get(crossing_key) or peak["hour"]
-    delta = round(peak["level"] - float(limit), 2)
-    message = (
-        f"预报：{meta.get('source_short') or '预报面雨量'}预计 {crossing_hour} 小时后超{threshold_name}"
-        f"（峰值 {peak['level']:.2f}m，{delta:+.2f}m；{hours}h 面雨量 {meta.get('profile_total_mm') or 0:.1f}mm）。"
-        "非专业洪水预报，仅供参考。"
-    )
-    if len(message) > 255:
-        message = message[:252] + "..."
-    payload = {
-        "level": level,
-        "value": result["current"]["level"],
-        "message": message,
-        "projected_value": peak["level"],
-        "projected_at": peak["ts"],
-        "baseline_value": result["current"]["level"],
-        "trend_slope": result["current"]["trend_m_per_h"],
-        "rainfall": basis,
-    }
-    if existing is not None:
-        existing.level = level
-        existing.value = result["current"]["level"]
-        existing.message = message
-        existing.projected_value = peak["level"]
-        existing.projected_at = datetime.fromisoformat(peak["ts"])
-        existing.baseline_value = result["current"]["level"]
-        existing.trend_slope = result["current"]["trend_m_per_h"]
-        db.commit()
-        return {"created": False, "updated": True, "alarm_id": existing.id, **payload}
-
-    alarm = Alarm(
-        rule_id=None,
-        site_id=site.id,
-        station_id=station.id,
-        metric="water_level",
-        level=level,
-        value=result["current"]["level"],
-        message=message,
-        status="open",
-        triggered_at=platform_now(),
-        trigger_kind="forecast-rainfall",
-        baseline_value=result["current"]["level"],
-        trend_slope=result["current"]["trend_m_per_h"],
-        projected_value=peak["level"],
-        projected_at=datetime.fromisoformat(peak["ts"]),
-    )
-    db.add(alarm)
-    db.flush()
-    try:
-        notify_channels(db, alarm, station, site)
-    except Exception:
-        # 叫应失败不能阻断预报预警留痕；通道问题由通知日志排查
-        pass
+    outcome = forecast_alerts.sync_forecast_warning(db, site, result, meta, hours=hours)
     db.commit()
-    db.refresh(alarm)
-    return {"created": True, "alarm_id": alarm.id, **payload}
-
-
-@router.get("/rehearsal")
+    return outcome
 
 
 @router.get("/rehearsal")
@@ -522,6 +409,19 @@ def reverse_operation(
     )
 
 
+@router.get("/analog")
+def historical_analog(
+    site_id: int,
+    rain_mm: float = Query(ge=0, le=1000),
+    hours: int = Query(default=24, ge=3, le=72),
+    limit: int = Query(default=3, ge=1, le=5),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    return analog.find_analogs(db, site, rain_mm=rain_mm, hours=hours, limit=limit)
+
+
 @router.post("/run", status_code=201)
 def run_forecast(
     site_id: int,
@@ -546,7 +446,7 @@ def run_forecast(
     )
     if not result.get("configured"):
         raise HTTPException(status_code=409, detail=result.get("warning") or "预报计算缺少水位观测")
-    run = forecast_runs.record_run(db, site, result, user)
+    run = forecast_runs.record_run(db, site, result, user_name=user.username)
     db.commit()
     db.refresh(run)
     return {

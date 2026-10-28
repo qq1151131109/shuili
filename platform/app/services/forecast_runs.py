@@ -9,13 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
-from ..models import ForecastRun, Measurement, Site, User
+from ..models import ForecastRun, Measurement, Site
 from . import forecast
 
 NOTE = "误差按预报时刻与最近实测（±30 分钟）对比；样本少时只作趋势参考。"
 
 
-def record_run(db: Session, site: Site, result: dict, user: User) -> ForecastRun:
+def record_run(db: Session, site: Site, result: dict, user_name: str = "system") -> ForecastRun:
     if not result.get("configured"):
         raise ValueError("预报未配置成功，不能留痕")
     assumptions = result.get("assumptions") or {}
@@ -33,7 +33,7 @@ def record_run(db: Session, site: Site, result: dict, user: User) -> ForecastRun
             for point in result.get("series") or []
         ],
         model=str(result.get("model") or ""),
-        created_by=user.username,
+        created_by=user_name,
     )
     db.add(run)
     db.flush()

@@ -101,6 +101,8 @@ def main() -> None:
                 continue
             station.status = "online"
             station.last_seen_at = now
+            # 演示数据按 --interval 写入，登记采样间隔同步，避免到报率出现 140/24 的口径冲突
+            station.expected_interval_minutes = args.interval
             for index, ts in enumerate(stamps):
                 value = value_for(station.code, ts, index == len(stamps) - 1)
                 if value is None:

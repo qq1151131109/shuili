@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Segmented, Select, Space, Spin, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
 import type { TableProps } from 'antd';
 import ReactECharts from 'echarts-for-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
@@ -58,6 +58,17 @@ type RainfallForecastResult = {
   reason?: string;
   source_status?: string;
   provider?: { provider: string; label: string; configured: boolean; cache_minutes: number; note: string };
+  weather_status?: {
+    available: boolean;
+    provider?: string | null;
+    last_attempt_at?: string | null;
+    last_success_at?: string | null;
+    age_minutes?: number | null;
+    stale: boolean;
+    consecutive_failures: number;
+    last_error: string;
+    last_error_at?: string | null;
+  };
 };
 type ForecastWarningResult = {
   created: boolean;
@@ -144,6 +155,8 @@ type DischargeResult = {
     note?: string;
   } | null;
 };
+type AnalogRow = { start: string; end: string; total_rain_mm: number; start_level: number; end_level: number; change_m: number; diff_mm: number };
+type AnalogResult = { available: boolean; rain_mm: number; hours: number; analogs?: AnalogRow[]; reason?: string; note?: string };
 type ReverseResult = {
   available: boolean;
   current_level?: number;
@@ -331,12 +344,16 @@ export function ForecastPage() {
   const [capacityOpen, setCapacityOpen] = useState(false);
   const [capacityText, setCapacityText] = useState('');
   const [capacitySaving, setCapacitySaving] = useState(false);
+  const capacityFileRef = useRef<HTMLInputElement>(null);
   const [dischargeOpen, setDischargeOpen] = useState(false);
   const [dischargeForm] = Form.useForm();
   const [runLoading, setRunLoading] = useState(false);
   const [reverseForm] = Form.useForm();
   const [reverseLoading, setReverseLoading] = useState(false);
   const [reverseResult, setReverseResult] = useState<ReverseResult | null>(null);
+  const [analogRain, setAnalogRain] = useState(50);
+  const [analogLoading, setAnalogLoading] = useState(false);
+  const [analogResult, setAnalogResult] = useState<AnalogResult | null>(null);
 
   const rainfall = useQuery({
     queryKey: ['forecast-rainfall', siteId, 48],
@@ -425,6 +442,19 @@ export function ForecastPage() {
     const points = capacityData?.curve?.points || [];
     setCapacityText(points.map((point) => `${point.level},${point.storage_wan_m3}`).join('\n'));
     setCapacityOpen(true);
+  }
+
+  async function handleCapacityFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setCapacityText(text);
+      message.success(`已读取 ${file.name}，确认后点保存`);
+    } catch {
+      message.error('读取 CSV 失败，请检查文件编码');
+    }
   }
 
   async function saveCapacity() {
@@ -518,8 +548,22 @@ export function ForecastPage() {
       ]);
     } catch (error) {
       message.error(error instanceof Error ? error.message : '拉取气象预报失败');
+      await client.invalidateQueries({ queryKey: ['forecast-rainfall', siteId] });
     } finally {
       setWeatherLoading(false);
+    }
+  }
+
+  async function runAnalog() {
+    if (!siteId) return;
+    setAnalogLoading(true);
+    try {
+      const query = new URLSearchParams({ site_id: String(siteId), rain_mm: String(analogRain), hours: String(params.hours) });
+      setAnalogResult(await api<AnalogResult>(`/api/forecast/analog?${query.toString()}`));
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '历史相似过程匹配失败');
+    } finally {
+      setAnalogLoading(false);
     }
   }
 
@@ -628,7 +672,20 @@ export function ForecastPage() {
             <Tag>{rainfallData.method_label || '面雨量'}</Tag>
             <Typography.Text type="secondary">发布 {formatBusinessTime(rainfallData.issued_at)}</Typography.Text>
             {rainfallData.stale && <Tag color="warning">预报已发布 {rainfallData.stale_hours} 小时，注意时效</Tag>}
+            {rainfallData.provider?.configured && rainfallData.weather_status && (
+              rainfallData.weather_status.last_success_at
+                ? <Tag color={rainfallData.weather_status.stale ? 'warning' : 'success'}>气象源 {rainfallData.weather_status.age_minutes ?? '—'} 分钟前成功</Tag>
+                : <Tag>气象源尚未成功拉取</Tag>
+            )}
+            {!!rainfallData.weather_status?.consecutive_failures && <Tag color="error">连续失败 {rainfallData.weather_status.consecutive_failures} 次</Tag>}
           </Space>
+          {rainfallData.weather_status?.stale && rainfallData.provider?.configured && <Alert
+            className="section-row"
+            type="warning"
+            showIcon
+            message="气象预报可能已过期"
+            description={`最后成功拉取 ${rainfallData.weather_status.age_minutes ?? '—'} 分钟前${rainfallData.weather_status.last_error ? `；最近错误：${rainfallData.weather_status.last_error}` : ''}。`}
+          />}
           {rainfallData.source === 'open-meteo' && <Alert
             className="section-row"
             type="warning"
@@ -775,6 +832,28 @@ export function ForecastPage() {
       ) : <Alert className="section-row" type="warning" showIcon message="无法完成反向推演" description={reverseResult.reason} />)}
     </Card>
 
+    <Card
+      className="section-row"
+      title="历史相似过程"
+      extra={<Space><InputNumber min={0} max={1000} step={5} value={analogRain} onChange={(value) => setAnalogRain(Number(value) || 0)} addonAfter="mm" /><Button loading={analogLoading} onClick={() => void runAnalog()}>匹配历史</Button></Space>}
+    >
+      {analogResult ? analogResult.available ? (
+        <Table
+          rowKey="start"
+          size="small"
+          pagination={false}
+          dataSource={analogResult.analogs || []}
+          columns={[
+            { title: '历史窗口', render: (_value: unknown, row: AnalogRow) => `${formatBusinessTime(row.start)} 起 ${analogResult.hours} 小时` },
+            { title: '累计雨量', dataIndex: 'total_rain_mm', render: (value: number) => `${value} mm` },
+            { title: '水位变化', dataIndex: 'change_m', render: (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)} m` },
+            { title: '起止水位', render: (_value: unknown, row: AnalogRow) => `${row.start_level.toFixed(2)} → ${row.end_level.toFixed(2)} m` },
+          ]}
+        />
+      ) : <Empty description={analogResult.reason || '没有找到相似历史窗口'} /> : <Typography.Text type="secondary">输入目标累计雨量，按当前预见期匹配历史降雨—水位窗口；只作参考，不是预报。</Typography.Text>}
+      {analogResult?.note && <Typography.Paragraph type="secondary" className="boundary-note">{analogResult.note}</Typography.Paragraph>}
+    </Card>
+
     <Modal
       title="录入库容曲线"
       open={capacityOpen}
@@ -785,7 +864,12 @@ export function ForecastPage() {
       cancelText="取消"
       width={560}
     >
-      <Alert type="info" showIcon message="每行“水位,库容(万m³)”，水位严格递增；保存后用于蓄水量、纳雨能力和水位预估。" />
+      <Alert type="info" showIcon message="每行“水位,库容(万m³)”，水位严格递增；可导入 CSV，保存后用于蓄水量、纳雨能力和水位预估。" />
+      <Space className="section-row">
+        <Button size="small" onClick={() => capacityFileRef.current?.click()}>选择 CSV 文件</Button>
+        <Typography.Text type="secondary">两列：水位,库容(万m³)</Typography.Text>
+        <input ref={capacityFileRef} type="file" accept=".csv,text/csv" onChange={(event) => void handleCapacityFile(event)} style={{ display: 'none' }} />
+      </Space>
       <Input.TextArea
         rows={12}
         value={capacityText}

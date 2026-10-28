@@ -397,6 +397,8 @@ def test_weather_fetch_stores_open_meteo_forecast(client, admin_headers, site_id
     assert data["is_demo"] is False
     assert "Open-Meteo" in data["source_label"]
     assert data["provider"]["configured"] is True
+    assert data["weather_status"]["available"] is True
+    assert data["weather_status"]["consecutive_failures"] == 0
     assert len(data["points"]) >= 24
 
     cached = client.post(
@@ -420,6 +422,9 @@ def test_weather_fetch_failure_is_explicit(client, admin_headers, site_id, monke
     )
     assert res.status_code == 502
     assert "上游超时" in res.json()["detail"]
+    status = client.get("/api/forecast/rainfall", params={"site_id": site_id}, headers=admin_headers).json()["weather_status"]
+    assert status["consecutive_failures"] >= 1
+    assert "上游超时" in status["last_error"]
 
 
 def test_viewer_cannot_fetch_weather(client, viewer_headers, site_id):
