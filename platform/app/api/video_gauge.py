@@ -37,6 +37,7 @@ from ..schemas import (
     VideoChannelUpdate,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services import alarm_engine
 
 router = APIRouter(prefix="/api/video-gauge", tags=["video-gauge"])
 
@@ -88,7 +89,7 @@ def _converted_level(reading: GaugeReading, calibration: GaugeCalibration | None
     return round(float(raw) + float(calibration.base_value_m) + float(calibration.correction_m or 0), 3)
 
 
-def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibration | None, station: Station) -> None:
+def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibration | None, station: Station) -> Measurement | None:
     """把复核确认的视频读数写入监测主链；无基值或复核无效时不写。
 
     视频水位由人工复核驱动，重复复核会更新同一条派生观测；原始识别与复核记录
@@ -102,9 +103,9 @@ def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibrat
                 measurement.quality_note = "人工复核判定无效"
                 measurement.quality_updated_by = reading.reviewed_by
                 measurement.quality_updated_at = platform_now()
-        return
+        return None
     if reading.review_status not in {"confirmed", "corrected"}:
-        return
+        return None
     value = _converted_level(reading, calibration)
     if value is None:
         if reading.measurement_id:
@@ -114,7 +115,7 @@ def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibrat
                 measurement.quality_note = "视频读数缺少有效标定，暂停入监测主链"
                 measurement.quality_updated_by = reading.reviewed_by
                 measurement.quality_updated_at = platform_now()
-        return
+        return None
     validated = calibration is not None and calibration.status == "validated"
     quality = "ok" if validated and reading.source in {"algorithm", "ingested"} else "suspect"
     if reading.source in {"sample", "simulated"}:
@@ -143,7 +144,7 @@ def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibrat
         ).first()
         if existing is not None and existing.source != "video":
             # 同一时刻已有遥测观测时不覆盖，保留原始数据优先
-            return
+            return None
         measurement = existing
     if measurement is None:
         measurement = Measurement(
@@ -167,6 +168,7 @@ def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibrat
         measurement.source = "video"
         measurement.raw = raw
         reading.measurement_id = measurement.id
+    return measurement
 
 
 def _sync_station_readings(db: Session, station_id: int) -> None:
@@ -231,6 +233,27 @@ def list_channels(site_id: int, user: User = Depends(get_current_user), db: Sess
     ).all()
 
 
+@router.get("/platform")
+def video_platform_status(user: User = Depends(get_current_user)):
+    """视频平台接入状态；只报告配置是否齐全，不发起网络请求、不返回播放地址。"""
+    configured = bool(
+        settings.gb28181_wvp_url
+        and settings.gb28181_wvp_username
+        and settings.gb28181_wvp_password
+    )
+    return {
+        "provider": "wvp",
+        "configured": configured,
+        "live": False,
+        "ptz": False,
+        "note": (
+            "已配置 WVP 连接参数，但本版本尚未接入实时播放器与云台控制。"
+            if configured
+            else "未配置 WVP/ZLMediaKit：只登记通道与离线预览，不返回伪造播放地址。"
+        ),
+    }
+
+
 @router.post("/channels", response_model=VideoChannelOut, status_code=201)
 def create_channel(
     payload: VideoChannelCreate,
@@ -271,6 +294,8 @@ def update_channel(
         raise HTTPException(status_code=422, detail="视频来源类型不合法")
     if "status" in data and data["status"] not in CHANNEL_STATUSES:
         raise HTTPException(status_code=422, detail="视频通道状态不合法")
+    if data.get("station_id") is not None:
+        _station_or_404(db, channel.site_id, data["station_id"])
     for key, value in data.items():
         setattr(channel, key, value)
     db.commit()
@@ -441,6 +466,23 @@ def update_calibration(
     calibration.updated_at = platform_now()
     db.flush()
     _sync_station_readings(db, calibration.station_id)
+    station = db.get(Station, calibration.station_id)
+    if station is not None:
+        latest_video = db.scalars(
+            select(Measurement)
+            .where(
+                Measurement.station_id == station.id,
+                Measurement.metric == "water_level",
+                Measurement.source == "video",
+                Measurement.quality == "ok",
+            )
+            .order_by(Measurement.ts.desc())
+            .limit(1)
+        ).first()
+        if latest_video is not None:
+            alarm_engine.evaluate_readings(
+                db, station, [(latest_video.metric, latest_video.value, latest_video.ts)]
+            )
     db.commit()
     db.refresh(calibration)
     return calibration
@@ -643,7 +685,11 @@ def review_reading(
     station = db.get(Station, reading.station_id)
     calibration = db.get(GaugeCalibration, reading.calibration_id) if reading.calibration_id else None
     if station is not None:
-        _sync_reading(db, reading, calibration, station)
+        measurement = _sync_reading(db, reading, calibration, station)
+        if measurement is not None and measurement.quality == "ok":
+            alarm_engine.evaluate_readings(
+                db, station, [(measurement.metric, measurement.value, measurement.ts)]
+            )
     db.commit()
     db.refresh(reading)
     return reading

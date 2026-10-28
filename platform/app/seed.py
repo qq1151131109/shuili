@@ -1106,6 +1106,27 @@ def _seed_video_gauge(db: Session, site: Site) -> None:
             "演示标定：按坝前水位基准概化为 184.00 m，不是现场比测成果；"
             "现场需重新测量水尺零点并完成人工比测。"
         )
+    video_rule = db.scalars(
+        select(AlarmRule).where(
+            AlarmRule.site_id == site.id,
+            AlarmRule.station_id == spillway.id,
+            AlarmRule.name == "视频水位超汛限",
+        )
+    ).first()
+    if video_rule is None:
+        db.add(
+            AlarmRule(
+                site_id=site.id,
+                station_id=spillway.id,
+                metric="water_level",
+                operator="ge",
+                threshold_a=site.flood_limit_level or 185.0,
+                level=2,
+                name="视频水位超汛限",
+                message_template="{station} 视频水位 {value}m，已超汛限水位 {threshold}m",
+                cooldown_minutes=30,
+            )
+        )
 
     reading(upstream, top, top_cal, "camera", source="sample", minutes_ago=10)
     reading(downstream, lower, lower_cal, "pillars", source="sample", minutes_ago=12)

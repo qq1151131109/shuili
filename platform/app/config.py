@@ -73,6 +73,10 @@ class Settings:
     upload_dir: str = os.getenv("UPLOAD_DIR", "./uploads")
     max_upload_mb: int = _int("MAX_UPLOAD_MB", 10)
     # 视频水尺识别服务（独立 gauge 进程）；不可达时只返回未启动，不伪造读数
+    # 视频平台（WVP/ZLMediaKit）：未配置时只登记通道，不返回伪造播放地址
+    gb28181_wvp_url: str = os.getenv("GB28181_WVP_URL", "")
+    gb28181_wvp_username: str = os.getenv("GB28181_WVP_USERNAME", "")
+    gb28181_wvp_password: str = os.getenv("GB28181_WVP_PASSWORD", "")
     gauge_service_url: str = os.getenv("GAUGE_SERVICE_URL", "http://127.0.0.1:8765")
     gauge_service_timeout_seconds: float = float(os.getenv("GAUGE_SERVICE_TIMEOUT_SECONDS", "60"))
     alarm_webhook_url: str = os.getenv("ALARM_WEBHOOK_URL", "")

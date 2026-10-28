@@ -1,5 +1,5 @@
-import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Space, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
-import { EditOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Space, Statistic, Switch, Table, Tag, Typography, Upload, message } from 'antd';
+import { EditOutlined, UploadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import ReactECharts from 'echarts-for-react';
 import { useState } from 'react';
@@ -85,6 +85,45 @@ type CapacityResponse = {
   rain_capacity: CapacityRain | null;
 };
 
+type DischargeCurve = {
+  id: number;
+  name: string;
+  h0: number;
+  a: number;
+  b: number;
+  min_level: number | null;
+  max_level: number | null;
+  calibrated: boolean;
+  note: string;
+};
+
+type DischargeResponse = {
+  available: boolean;
+  station: string | null;
+  curve: DischargeCurve | null;
+};
+
+function storageAtLevel(points: CapacityPoint[], level: number): number | null {
+  if (points.length < 2) return null;
+  if (level < points[0].level || level > points[points.length - 1].level) return null;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const left = points[index];
+    const right = points[index + 1];
+    if (level >= left.level && level <= right.level) {
+      if (right.level === left.level) return right.storage_wan_m3;
+      return left.storage_wan_m3 + ((right.storage_wan_m3 - left.storage_wan_m3) * (level - left.level)) / (right.level - left.level);
+    }
+  }
+  return null;
+}
+
+function outflowAtLevel(curve: DischargeCurve | null | undefined, level: number | null | undefined): number | null {
+  if (!curve || level == null || level <= curve.h0) return null;
+  if (curve.min_level != null && level < curve.min_level) return null;
+  if (curve.max_level != null && level > curve.max_level) return null;
+  return curve.a * Math.pow(level - curve.h0, curve.b);
+}
+
 function parseCurveCsv(text: string): CapacityPoint[] {
   return text
     .split(/\r?\n/)
@@ -98,7 +137,7 @@ function parseCurveCsv(text: string): CapacityPoint[] {
 }
 
 export function CapacityPage() {
-  const { siteId } = useSite();
+  const { siteId, site } = useSite();
   const { user } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -111,6 +150,13 @@ export function CapacityPage() {
     queryFn: () => api<CapacityResponse>(`/api/forecast/capacity-curve?site_id=${siteId}`),
     enabled: Boolean(siteId),
   });
+  const discharge = useQuery({
+    queryKey: ['discharge-curve', siteId],
+    queryFn: () => api<DischargeResponse>(`/api/forecast/discharge-curve?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+  const [dischargeOpen, setDischargeOpen] = useState(false);
+  const [dischargeForm] = Form.useForm();
 
   const save = useMutation({
     mutationFn: (values: { name: string; csv: string; calibrated: boolean; note: string }) => {
@@ -137,6 +183,31 @@ export function CapacityPage() {
     onError: (error) => message.error(error instanceof Error ? error.message : '保存失败'),
   });
 
+  const saveDischarge = useMutation({
+    mutationFn: (values: { name: string; h0: number; a: number; b: number; min_level?: number | null; max_level?: number | null; calibrated: boolean; note?: string }) =>
+      api<{ saved: boolean }>('/api/forecast/discharge-curve', {
+        method: 'PUT',
+        body: jsonBody({
+          site_id: siteId,
+          name: values.name,
+          h0: values.h0,
+          a: values.a,
+          b: values.b,
+          min_level: values.min_level ?? null,
+          max_level: values.max_level ?? null,
+          calibrated: Boolean(values.calibrated),
+          note: values.note || '',
+        }),
+      }),
+    onSuccess: async () => {
+      message.success('泄流曲线已保存');
+      setDischargeOpen(false);
+      await qc.invalidateQueries({ queryKey: ['discharge-curve', siteId] });
+      await qc.invalidateQueries({ queryKey: ['forecast-inflow', siteId] });
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '保存失败'),
+  });
+
   const curve = capacity.data?.curve || null;
   const rain = capacity.data?.rain_capacity;
   const current = capacity.data?.current_level ?? null;
@@ -152,6 +223,37 @@ export function CapacityPage() {
     });
     setEditing(true);
   }
+
+  function openDischargeEditor() {
+    const current = discharge.data?.curve;
+    dischargeForm.setFieldsValue({
+      name: current?.name || '坝前水位—出库流量关系',
+      h0: current?.h0 ?? 184,
+      a: current?.a ?? 2.5,
+      b: current?.b ?? 1.5,
+      min_level: current?.min_level ?? site?.dead_level ?? null,
+      max_level: current?.max_level ?? site?.crest_elevation ?? null,
+      calibrated: current?.calibrated || false,
+      note: current?.note || '',
+    });
+    setDischargeOpen(true);
+  }
+
+  const checkRows = [
+    { key: 'dead', label: '死水位', level: site?.dead_level ?? null, reference: null as number | null },
+    { key: 'normal', label: '正常蓄水位', level: site?.normal_level ?? null, reference: site?.total_capacity ?? null },
+    { key: 'flood', label: '汛限水位', level: site?.flood_limit_level ?? null, reference: null as number | null },
+    { key: 'crest', label: '坝顶高程', level: site?.crest_elevation ?? null, reference: null as number | null },
+  ].filter((row) => row.level != null).map((row) => {
+    const storage = storageAtLevel(points, row.level as number);
+    const diffPct = storage != null && row.reference ? ((storage - row.reference) / row.reference) * 100 : null;
+    return { ...row, storage, diffPct };
+  });
+  const dischargeLevels = [
+    { label: '正常蓄水位', level: site?.normal_level ?? null },
+    { label: '汛限水位', level: site?.flood_limit_level ?? null },
+    { label: '当前水位', level: current },
+  ].map((row) => ({ ...row, outflow: outflowAtLevel(discharge.data?.curve, row.level) }));
 
   const option = points.length >= 2 ? {
     animation: false,
@@ -213,6 +315,68 @@ export function CapacityPage() {
             {option ? <ReactECharts option={option} style={{ height: 320, width: '100%' }} notMerge lazyUpdate /> : <Empty description="曲线点不足，无法绘制" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
             {curve.note && <Typography.Paragraph type="secondary" className="vg-note">{curve.note}</Typography.Paragraph>}
           </Card>
+          <Row gutter={[16, 16]} className="section-row">
+            <Col xl={12} span={24}>
+              <Card size="small" title="与特征水位校核">
+                <Table
+                  rowKey="key"
+                  size="small"
+                  pagination={false}
+                  dataSource={checkRows}
+                  columns={[
+                    { title: '特征值', dataIndex: 'label', width: 120 },
+                    { title: '高程', dataIndex: 'level', width: 100, render: (value) => formatValue(value, 2, 'm') },
+                    { title: '曲线库容', dataIndex: 'storage', width: 130, render: (value) => value == null ? '超出曲线范围' : `${formatValue(value, 1)} 万m³` },
+                    {
+                      title: '校核', key: 'check', render: (_v, row) => {
+                        if (row.storage == null) return <Tag color="warning">曲线未覆盖</Tag>;
+                        if (row.reference == null || row.diffPct == null) return <Typography.Text type="secondary">—</Typography.Text>;
+                        return <Tag color={Math.abs(row.diffPct) <= 10 ? 'success' : 'warning'}>与总库容相差 {row.diffPct.toFixed(1)}%</Tag>;
+                      },
+                    },
+                  ]}
+                />
+              </Card>
+            </Col>
+            <Col xl={12} span={24}>
+              <Card
+                size="small"
+                title="泄流曲线"
+                extra={canEdit && <Button size="small" onClick={openDischargeEditor}>{discharge.data?.curve ? '编辑' : '录入'}</Button>}
+              >
+                {discharge.isError ? <Alert type="error" showIcon message="泄流曲线加载失败" /> : !discharge.data?.curve ? (
+                  <Empty description="尚未录入泄流曲线" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                ) : (
+                  <>
+                    <Descriptions column={1} size="small">
+                      <Descriptions.Item label="测站">{discharge.data.station || '—'}</Descriptions.Item>
+                      <Descriptions.Item label="公式">{`Q = ${discharge.data.curve.a} × (H − ${discharge.data.curve.h0})^${discharge.data.curve.b}`}</Descriptions.Item>
+                      <Descriptions.Item label="适用范围">
+                        {discharge.data.curve.min_level == null && discharge.data.curve.max_level == null
+                          ? '未限定'
+                          : `${formatValue(discharge.data.curve.min_level, 2)} ~ ${formatValue(discharge.data.curve.max_level, 2)} m`}
+                      </Descriptions.Item>
+                      <Descriptions.Item label="率定">
+                        <Tag color={discharge.data.curve.calibrated ? 'success' : 'default'}>{discharge.data.curve.calibrated ? '已率定' : '未率定'}</Tag>
+                      </Descriptions.Item>
+                    </Descriptions>
+                    <Table
+                      rowKey="label"
+                      size="small"
+                      pagination={false}
+                      dataSource={dischargeLevels}
+                      columns={[
+                        { title: '水位', dataIndex: 'label', width: 120 },
+                        { title: '高程', dataIndex: 'level', width: 110, render: (value) => formatValue(value, 2, 'm') },
+                        { title: '出库流量', dataIndex: 'outflow', render: (value) => value == null ? '不在适用范围内' : formatValue(value, 2, 'm³/s') },
+                      ]}
+                    />
+                    {!discharge.data.curve.calibrated && <Typography.Paragraph type="secondary" className="vg-note">未率定曲线只用于功能演示，不得用于计量或调度。</Typography.Paragraph>}
+                  </>
+                )}
+              </Card>
+            </Col>
+          </Row>
           <Card size="small" title="曲线点" className="section-row">
             <Table
               rowKey="level"
@@ -242,13 +406,39 @@ export function CapacityPage() {
           <Form.Item name="name" label="曲线名称" rules={[{ required: true, message: '请填写曲线名称' }]}><Input /></Form.Item>
           <Form.Item
             name="csv"
-            label="曲线点"
+            label={<Space>曲线点<Upload accept=".csv,.txt" showUploadList={false} beforeUpload={(file) => { void file.text().then((text) => { form.setFieldValue('csv', text); message.success('已读取 CSV'); }); return false; }}><Button size="small" icon={<UploadOutlined />}>导入 CSV</Button></Upload></Space>}
             rules={[{ required: true, message: '请填写曲线点' }]}
             extra="每行一个点：水位(m), 蓄水量(万m³)；至少 2 个点，水位严格递增。"
           >
             <Input.TextArea rows={8} placeholder={'175,0\n180,300\n185,1000'} />
           </Form.Item>
           <Form.Item name="calibrated" label="已按实测断面率定" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="note" label="说明"><Input.TextArea rows={2} placeholder="数据来源、率定单位或使用限制" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title={discharge.data?.curve ? '编辑泄流曲线' : '录入泄流曲线'}
+        open={dischargeOpen}
+        onCancel={() => setDischargeOpen(false)}
+        onOk={() => void dischargeForm.submit()}
+        okText="保存"
+        confirmLoading={saveDischarge.isPending}
+        width={640}
+        destroyOnClose
+      >
+        <Form name="discharge-curve" form={dischargeForm} layout="vertical" onFinish={(values) => saveDischarge.mutate(values)}>
+          <Form.Item name="name" label="曲线名称" rules={[{ required: true }]}><Input /></Form.Item>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="h0" label="起算水位 h0（m）" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="a" label="系数 a" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} min={0.0001} step={0.1} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="b" label="指数 b" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} min={0.1} max={5} step={0.1} /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="min_level" label="适用下限（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="max_level" label="适用上限（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="calibrated" label="已按实测流量率定" valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name="note" label="说明"><Input.TextArea rows={2} placeholder="数据来源、率定单位或使用限制" /></Form.Item>
         </Form>
       </Modal>

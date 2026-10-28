@@ -37,6 +37,8 @@ VIEWS = {
     "monitoring/gate": "启闭记录",
     "forecast/capacity": "纳雨能力",
     "forecast/inversion": "正反演分析",
+    "devices/video": "绑定测站",
+    "registry": "水库名录",
 }
 
 

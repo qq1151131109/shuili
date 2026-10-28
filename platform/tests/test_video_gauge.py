@@ -196,3 +196,62 @@ def test_recognize_stores_annotated_image_and_diagnosis(client, admin_headers, s
     assert body["review_status"] == "pending"
     assert body["annotated_path"].startswith("/uploads/video-gauge/")
     assert body["image_path"] == "/video-gauge/camera-original.jpg"
+
+
+def test_channel_can_be_registered_and_bound(client, admin_headers, viewer_headers, site_id):
+    upstream = _upstream_station(client, admin_headers, site_id)
+    downstream = _station(client, admin_headers, site_id, "QS-WL-DOWN")
+    payload = {
+        "site_id": site_id,
+        "code": "SP-TEST",
+        "name": "测试视频通道",
+        "station_id": upstream["id"],
+        "source_type": "gb28181",
+        "status": "not_configured",
+        "ptz_supported": True,
+    }
+    assert client.post("/api/video-gauge/channels", json=payload, headers=viewer_headers).status_code == 403
+    created = client.post("/api/video-gauge/channels", json=payload, headers=admin_headers)
+    assert created.status_code == 201, created.text
+    channel = created.json()
+    assert channel["station_id"] == upstream["id"]
+    assert channel["ptz_supported"] is True
+    duplicate = client.post("/api/video-gauge/channels", json=payload, headers=admin_headers)
+    assert duplicate.status_code == 409
+
+    updated = client.patch(
+        f"/api/video-gauge/channels/{channel['id']}",
+        json={"name": "测试视频通道（已绑定下游）", "station_id": downstream["id"], "status": "offline"},
+        headers=admin_headers,
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["station_id"] == downstream["id"]
+    assert updated.json()["status"] == "offline"
+    invalid = client.patch(
+        f"/api/video-gauge/channels/{channel['id']}",
+        json={"station_id": 999999},
+        headers=admin_headers,
+    )
+    assert invalid.status_code == 404
+
+
+def test_video_platform_status_reports_configuration_without_secrets(client, admin_headers, monkeypatch):
+    from app.api import video_gauge
+
+    class FakeSettings:
+        gb28181_wvp_url = ""
+        gb28181_wvp_username = ""
+        gb28181_wvp_password = ""
+
+    monkeypatch.setattr(video_gauge, "settings", FakeSettings)
+    body = client.get("/api/video-gauge/platform", headers=admin_headers).json()
+    assert body["configured"] is False
+    assert body["live"] is False and body["ptz"] is False
+    assert "password" not in str(body).lower()
+
+    FakeSettings.gb28181_wvp_url = "http://wvp.internal:18080"
+    FakeSettings.gb28181_wvp_username = "readonly"
+    FakeSettings.gb28181_wvp_password = "secret"
+    body = client.get("/api/video-gauge/platform", headers=admin_headers).json()
+    assert body["configured"] is True
+    assert "wvp.internal" not in str(body)

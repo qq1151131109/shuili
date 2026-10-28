@@ -1067,6 +1067,7 @@ class VideoChannelCreate(BaseModel):
 
 class VideoChannelUpdate(BaseModel):
     name: str | None = None
+    station_id: int | None = None
     source_type: str | None = None
     channel_ref: str | None = None
     vendor: str | None = None

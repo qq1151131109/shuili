@@ -1,7 +1,10 @@
-import { Alert, Button, Card, Col, Empty, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../../api/client';
+import { useAuth } from '../../auth/AuthProvider';
+import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import type { Asset, Station } from '../../types/api';
@@ -21,15 +24,29 @@ type IngestBatch = {
   created_at: string;
 };
 
+type VideoPlatform = {
+  provider: string;
+  configured: boolean;
+  live: boolean;
+  ptz: boolean;
+  note: string;
+};
+
 type VideoChannel = {
   id: number;
+  station_id: number | null;
   code: string;
   name: string;
   source_type: string;
+  channel_ref: string;
+  vendor: string;
+  model: string;
   status: string;
   ptz_supported: boolean;
   presets: Array<Record<string, unknown>>;
   last_frame_at: string | null;
+  preview_video_path: string;
+  note: string;
 };
 
 const CHANNEL_STATUS: Record<string, { text: string; color: string }> = {
@@ -230,18 +247,81 @@ export function RejectedPage() {
 
 export function VideoChannelsPage() {
   const { siteId } = useSite();
+  const { user } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const canEdit = user?.role === 'admin' || user?.role === 'manager';
+  const [editing, setEditing] = useState<VideoChannel | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [preview, setPreview] = useState<VideoChannel | null>(null);
+  const [form] = Form.useForm();
+
   const channels = useQuery({
     queryKey: ['video-channels', siteId],
     queryFn: () => api<VideoChannel[]>(`/api/video-gauge/channels?site_id=${siteId}`),
     enabled: Boolean(siteId),
   });
+  const stations = useQuery({
+    queryKey: ['devices-stations', siteId],
+    queryFn: () => api<Station[]>(`/api/stations?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+  const platform = useQuery({
+    queryKey: ['video-platform'],
+    queryFn: () => api<VideoPlatform>('/api/video-gauge/platform'),
+    staleTime: 300_000,
+  });
+
+  const save = useMutation({
+    mutationFn: (values: Record<string, unknown>) => {
+      if (editing) {
+        const { code: _code, ...patch } = values;
+        return api<VideoChannel>(`/api/video-gauge/channels/${editing.id}`, { method: 'PATCH', body: jsonBody(patch) });
+      }
+      return api<VideoChannel>('/api/video-gauge/channels', {
+        method: 'POST',
+        body: jsonBody({ site_id: siteId, presets: [], ...values }),
+      });
+    },
+    onSuccess: async () => {
+      message.success(editing ? '视频通道已更新' : '视频通道已登记');
+      setFormOpen(false);
+      setEditing(null);
+      form.resetFields();
+      await qc.invalidateQueries({ queryKey: ['video-channels', siteId] });
+      await qc.invalidateQueries({ queryKey: ['video-gauge-channels', siteId] });
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '保存失败'),
+  });
+
+  function openCreate() {
+    setEditing(null);
+    form.setFieldsValue({ source_type: 'gb28181', status: 'not_configured', ptz_supported: false, preview_video_path: '', note: '' });
+    setFormOpen(true);
+  }
+  function openEdit(row: VideoChannel) {
+    setEditing(row);
+    form.setFieldsValue({
+      code: row.code, name: row.name, station_id: row.station_id ?? undefined,
+      source_type: row.source_type, status: row.status, channel_ref: row.channel_ref,
+      vendor: row.vendor, model: row.model, ptz_supported: row.ptz_supported,
+      preview_video_path: row.preview_video_path, note: row.note,
+    });
+    setFormOpen(true);
+  }
+
+  const stationOptions = (stations.data || []).map((station) => ({ value: station.id, label: `${station.name}（${station.code}）` }));
+
   return (
     <div className="page-wrap">
       <PageHeader
         title="视频通道"
-        description="摄像机通道、接入方式与云台能力；实时调阅需 GB28181/WVP 或 ONVIF 接入。"
-        extra={<Button onClick={() => navigate('/video-gauge')}>视频水尺</Button>}
+        description="摄像机通道清单、测站绑定与云台能力；实时调阅需 GB28181/WVP 或 ONVIF 接入。"
+        extra={<Space wrap>
+          <Tag color={platform.data?.configured ? 'success' : 'warning'}>{platform.data?.configured ? '视频平台已配置' : '视频平台未配置'}</Tag>
+          <Button onClick={() => navigate('/video-gauge')}>视频水尺</Button>
+          {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增通道</Button>}
+        </Space>}
       />
       {channels.isError ? <Alert type="error" showIcon message="视频通道加载失败" /> : (
         <Card size="small" title={`通道 ${channels.data?.length || 0} 个`}>
@@ -251,17 +331,83 @@ export function VideoChannelsPage() {
             loading={channels.isLoading}
             dataSource={channels.data || []}
             pagination={false}
+            scroll={{ x: 940 }}
             columns={[
-              { title: '通道', dataIndex: 'name', render: (value, row) => <Space direction="vertical" size={0}><span>{value}</span><Typography.Text type="secondary">{row.code}</Typography.Text></Space> },
-              { title: '来源', dataIndex: 'source_type', width: 120, render: (value) => SOURCE_TYPE[value] || value },
+              { title: '通道', dataIndex: 'name', width: 200, render: (value, row) => <Space direction="vertical" size={0}><span>{value}</span><Typography.Text type="secondary">{row.code}</Typography.Text></Space> },
+              { title: '绑定测站', dataIndex: 'station_id', width: 160, render: (value) => stations.data?.find((station) => station.id === value)?.name || '未绑定' },
+              { title: '来源', dataIndex: 'source_type', width: 110, render: (value) => SOURCE_TYPE[value] || value },
               { title: '状态', dataIndex: 'status', width: 100, render: (value) => <Tag color={CHANNEL_STATUS[value]?.color}>{CHANNEL_STATUS[value]?.text || value}</Tag> },
-              { title: '云台 / 预置位', width: 150, render: (_v, row) => row.ptz_supported ? `支持 · ${row.presets.length} 个预置位` : '不支持' },
-              { title: '最近画面', dataIndex: 'last_frame_at', width: 160, render: (value) => value ? formatBusinessTime(value) : '无' },
+              { title: '云台 / 预置位', width: 140, render: (_v, row) => row.ptz_supported ? `支持 · ${row.presets.length} 个预置位` : '不支持' },
+              { title: '最近画面', dataIndex: 'last_frame_at', width: 150, render: (value) => value ? formatBusinessTime(value) : '无' },
+              {
+                title: '操作', key: 'actions', width: 140, render: (_v, row) => (
+                  <Space size={4}>
+                    <Button type="link" size="small" onClick={() => setPreview(row)}>调阅</Button>
+                    {canEdit && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>编辑</Button>}
+                  </Space>
+                ),
+              },
             ]}
             locale={{ emptyText: <Empty description="尚未登记视频通道" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }}
           />
         </Card>
       )}
+
+      <Modal
+        title={preview ? `视频调阅 · ${preview.name}` : '视频调阅'}
+        open={Boolean(preview)}
+        onCancel={() => setPreview(null)}
+        footer={null}
+        width={860}
+        destroyOnClose
+      >
+        {preview?.preview_video_path ? (
+          <video src={preview.preview_video_path} controls autoPlay loop muted playsInline style={{ width: '100%', borderRadius: 8, background: '#0e2733' }} />
+        ) : (
+          <Alert
+            type="info"
+            showIcon
+            message="实时视频未接入"
+            description={`通道 ${preview?.channel_ref || '未填写编号'}；${platform.data?.note || '需配置 GB28181/WVP 或 ONVIF 后才能调阅实时画面。'}`}
+          />
+        )}
+        {preview?.note && <Typography.Paragraph type="secondary" className="vg-note">{preview.note}</Typography.Paragraph>}
+      </Modal>
+
+      <Modal
+        title={editing ? `编辑视频通道 · ${editing.name}` : '新增视频通道'}
+        open={formOpen}
+        onCancel={() => { setFormOpen(false); setEditing(null); }}
+        onOk={() => void form.submit()}
+        okText="保存"
+        confirmLoading={save.isPending}
+        width={720}
+        destroyOnClose
+      >
+        <Form name="video-channel" form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="code" label="通道编码" rules={[{ required: true }]}><Input disabled={Boolean(editing)} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="name" label="通道名称" rules={[{ required: true }]}><Input /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="station_id" label="绑定测站"><Select allowClear showSearch optionFilterProp="label" options={stationOptions} placeholder="选择测站" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="source_type" label="接入方式"><Select options={Object.entries(SOURCE_TYPE).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="status" label="通道状态"><Select options={Object.entries(CHANNEL_STATUS).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="channel_ref" label="通道编号"><Input placeholder="设备国标编号/通道编号" /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="vendor" label="厂商"><Input /></Form.Item></Col>
+            <Col span={12}><Form.Item name="model" label="型号"><Input /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="ptz_supported" label="支持云台" valuePropName="checked"><Switch /></Form.Item></Col>
+            <Col span={12}><Form.Item name="preview_video_path" label="离线预览视频"><Input placeholder="/video-gauge/demo-camera.mp4" /></Form.Item></Col>
+          </Row>
+          <Form.Item name="note" label="说明"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
