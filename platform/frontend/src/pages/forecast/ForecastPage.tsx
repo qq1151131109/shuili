@@ -134,7 +134,7 @@ export function ForecastPage() {
   }
 
   return <div className="page-wrap">
-    <PageHeader title="预报预演" description="水库水位情景外推与闸门开度预演" />
+    <PageHeader title="水情预报" description="水库水位情景外推与闸门开度预演" />
     <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据" />
     <Card className="section-row" title="情景参数">
       <Form form={form} layout="vertical" initialValues={initialParams} onFinish={submit}>

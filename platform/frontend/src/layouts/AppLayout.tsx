@@ -1,4 +1,4 @@
-import { AppstoreOutlined, BookOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, BookOutlined, CloudOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -19,11 +19,14 @@ const groups: NavGroup[] = [
   { name: '值班台', key: 'duty', icon: <DashboardOutlined />, children: [
     { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
   ]},
+  { name: '雨水情', key: 'hydrology', icon: <CloudOutlined />, children: [
+    { path: '/monitoring/rain', name: '实况监测' }, { path: '/forecast', name: '水情预报' },
+  ]},
   { name: '工程对象', key: 'engineering-objects', icon: <AppstoreOutlined />, children: [
-    { path: '/profile', name: '一库一档' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/rain', name: '雨水情' }, { path: '/monitoring/safety', name: '安全监测' },
+    { path: '/profile', name: '一库一档' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/safety', name: '安全监测' },
   ]},
   { name: '运行管理', key: 'operations', icon: <ToolOutlined />, children: [
-    { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' }, { path: '/matrix', name: '运行管理矩阵' }, { path: '/forecast', name: '预报预演' },
+    { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' }, { path: '/matrix', name: '运行管理矩阵' },
   ]},
   { name: '资料协同', key: 'collaboration', icon: <BookOutlined />, children: [
     { path: '/reports', name: '报表' }, { path: '/management', name: '管理台账' }, { path: '/knowledge', name: '知识库' },
