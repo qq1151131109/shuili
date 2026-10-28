@@ -48,7 +48,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
       return api<TimeSeries>(`/api/dashboard/timeseries?${params}`, { signal });
     },
   });
-  const points = series.data?.station_id === selected?.id ? series.data.points.filter((point) => Number.isFinite(point.value)) : [];
+  const points = series.data?.station_id === selected?.id && Array.isArray(series.data?.points) ? series.data.points.filter((point) => Number.isFinite(point.value)) : [];
   const quality = useQuery({ queryKey: ['monitoring-quality', siteId], enabled: Boolean(siteId), queryFn: ({ signal }) => api<QualityIssue[]>(`/api/quality/issues?site_id=${siteId}&limit=1000`, { signal }) });
   const qualityScan = useQuery({
     queryKey: ['monitoring-quality-scan', siteId],
