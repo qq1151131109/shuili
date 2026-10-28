@@ -119,3 +119,45 @@ def integrity_report_docx(
         media_type=DOCX,
         headers={"Content-Disposition": f'attachment; filename="integrity_{year}_{month:02d}.docx"'},
     )
+
+
+@router.get("/hydrology.html", response_class=HTMLResponse)
+def hydrology_report(
+    site_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    """水情月报：雨情、水情、预报误差、纳雨能力与预警。"""
+    site = _get_site(db, user, site_id)
+    return HTMLResponse(content=reports.hydrology_report_html(db, site, year, month))
+
+
+@router.get("/hydrology.docx")
+def hydrology_report_docx(
+    site_id: int,
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    site = _get_site(db, user, site_id)
+    buffer = reports.hydrology_report_docx(db, site, year, month)
+    return StreamingResponse(
+        buffer,
+        media_type=DOCX,
+        headers={"Content-Disposition": f'attachment; filename="hydrology_{year}_{month:02d}.docx"'},
+    )
+
+
+@router.get("/briefing.html", response_class=HTMLResponse)
+def hydrology_briefing(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=72),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    """水情简报/汛情专报：一页纸值班会商材料，可直接打印或归档。"""
+    site = _get_site(db, user, site_id)
+    return HTMLResponse(content=reports.briefing_html(db, site, hours=hours))

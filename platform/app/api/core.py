@@ -20,6 +20,7 @@ from ..schemas import (
     TimeseriesPoint,
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
+from ..services import areal
 from ..services.alarm_engine import alarm_stats
 from ..services.metrics import label_for, unit_for
 from ..services.patch import apply_patch
@@ -492,48 +493,13 @@ def raw_measurements(
 def areal_rainfall(
     site_id: int,
     hours: int = Query(default=24, ge=1, le=24 * 30),
+    method: str = Query(default="arithmetic", pattern="^(arithmetic|thiessen)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """面雨量估算：各雨量站累计值取算术平均，明确方法边界。"""
+    """面雨量估算：算术平均或格网近似泰森多边形，并返回降雨空间分布网格。"""
     ensure_site_access(user, site_id)
-    cutoff = platform_now() - timedelta(hours=hours)
-    rows = db.execute(
-        select(Station.id, Station.name, func.sum(Measurement.value), func.count(Measurement.id))
-        .join(Measurement, Measurement.station_id == Station.id)
-        .where(
-            Measurement.site_id == site_id,
-            Station.metric == "rainfall",
-            Measurement.quality == "ok",
-            Measurement.ts >= cutoff,
-        )
-        .group_by(Station.id, Station.name)
-        .order_by(Station.id)
-    ).all()
-    stations = [
-        # 雨量累计不应为负；负值来自设备/报文异常时按 0 计，异常本身由质量巡检暴露。
-        {"station_id": station_id, "station_name": name, "total_mm": round(max(0.0, float(total or 0)), 1), "samples": count}
-        for station_id, name, total, count in rows
-    ]
-    if not stations:
-        return {
-            "available": False,
-            "hours": hours,
-            "stations": [],
-            "mean_mm": None,
-            "method": "算术平均",
-            "reason": "当前水库没有雨量站或所选时段无有效雨量观测",
-            "note": "面雨量为估算值，不是专业洪水预报结果。",
-        }
-    mean = round(sum(item["total_mm"] for item in stations) / len(stations), 1)
-    return {
-        "available": True,
-        "hours": hours,
-        "stations": stations,
-        "mean_mm": mean,
-        "method": "算术平均",
-        "note": "按各雨量站累计雨量算术平均估算；站点稀疏时仅作趋势参考，不是专业洪水预报结果。",
-    }
+    return areal.estimate(db, site_id, hours, method=method, windows=(1, 3, 24), with_grid=True)
 
 
 @router.get("/dashboard/timeseries", response_model=TimeseriesOut)

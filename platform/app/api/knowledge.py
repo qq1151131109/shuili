@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -11,6 +11,7 @@ from ..models import KnowledgeDoc, Site, User
 from ..schemas import KnowledgeDocCreate, KnowledgeDocOut
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services import rag
+from ..services.attachments import save_attachment
 
 router = APIRouter(prefix="/api/knowledge", tags=["knowledge"])
 
@@ -103,6 +104,28 @@ def delete_doc(
     db.delete(doc)
     db.commit()
     return {"deleted": doc_id}
+
+
+@router.post("/docs/{doc_id}/attachment")
+async def upload_doc_attachment(
+    doc_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """上传制度/预案/鉴定报告原件；正文仍用于检索，附件用于迎检取证。"""
+    doc = db.get(KnowledgeDoc, doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    if doc.site_id is None and user.role != "admin":
+        raise HTTPException(status_code=403, detail="全局文档仅管理员可维护")
+    if doc.site_id is not None:
+        ensure_site_access(user, doc.site_id)
+    saved = await save_attachment(file, "knowledge", doc.site_id)
+    doc.file_url = saved["url"]
+    doc.file_name = saved["name"]
+    db.commit()
+    return saved
 
 
 @router.get("/search")

@@ -42,10 +42,36 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
 
     curve = capacity.curve_for_site(db, site.id)
     discharge = forecast.discharge_curve(db, site.id, station.id)
+    flow_station = forecast.flow_station(db, site.id)
+    flow_rows = (
+        db.execute(
+            select(Measurement.ts, Measurement.value)
+            .where(
+                Measurement.site_id == site.id,
+                Measurement.station_id == flow_station.id,
+                Measurement.metric == "flow",
+                Measurement.quality == "ok",
+                Measurement.ts >= cutoff - timedelta(hours=1),
+            )
+            .order_by(Measurement.ts)
+        ).all()
+        if flow_station is not None
+        else []
+    )
+
+    def measured_outflow(ts) -> float | None:
+        if not flow_rows:
+            return None
+        nearest_ts, nearest_value = min(flow_rows, key=lambda row: abs((row[0] - ts).total_seconds()))
+        return float(nearest_value) if abs((nearest_ts - ts).total_seconds()) <= 3600 else None
+
     surface = forecast.surface_area(site)
     points = []
     total_inflow = 0.0
     suspect_count = 0
+    measured_count = 0
+    measured_values: list[float] = []
+    paired_curve: list[float] = []
     for (ts_a, level_a), (ts_b, level_b) in zip(rows, rows[1:]):
         dt_hours = (ts_b - ts_a).total_seconds() / 3600
         if dt_hours <= 0:
@@ -59,7 +85,17 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
             delta_volume = (storage_b - storage_a) * 10_000
         else:
             delta_volume = (level_b - level_a) * surface * 1e6
-        outflow = forecast.curve_outflow(discharge, (level_a + level_b) / 2) if discharge else 0.0
+        mid_level = (level_a + level_b) / 2
+        curve_outflow = forecast.curve_outflow(discharge, mid_level) if discharge else 0.0
+        measured = measured_outflow(ts_b)
+        if measured is not None:
+            outflow = max(0.0, measured)
+            measured_count += 1
+            measured_values.append(outflow)
+            if discharge is not None:
+                paired_curve.append(curve_outflow)
+        else:
+            outflow = curve_outflow
         inflow = max(0.0, delta_volume / (dt_hours * 3600) + outflow)
         # 10 分钟级水位跳变超过 0.25 m（约 1.5 m/h）或反推流量异常大，视为观测/报文跳变，
         # 保留在明细里但剔除出统计，避免一个坏点把入库流量放大到几百 m³/s。
@@ -76,6 +112,8 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
                 "storage_wan_m3": round(storage_b, 1) if storage_b is not None else None,
                 "inflow_m3s": round(inflow, 3),
                 "outflow_m3s": round(outflow, 3),
+                "outflow_measured_m3s": round(measured, 3) if measured is not None else None,
+                "outflow_curve_m3s": round(curve_outflow, 3) if discharge is not None else None,
                 "suspect": suspect,
             }
         )
@@ -85,6 +123,27 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
     if not valid:
         return {"available": False, "hours": hours, "reason": "水位序列跳变过多，无法可靠反推", "note": NOTE}
     inflows = [point["inflow_m3s"] for point in valid]
+    if measured_count:
+        outflow_source = f"出库流量实测（{flow_station.name}）"
+    elif discharge is not None:
+        outflow_source = "水位-流量曲线"
+    else:
+        outflow_source = "未配置出库曲线，出库按 0 计"
+    compare = None
+    if measured_values and paired_curve:
+        measured_mean = sum(measured_values) / len(measured_values)
+        curve_mean = sum(paired_curve) / len(paired_curve)
+        compare = {
+            "measured_mean_m3s": round(measured_mean, 3),
+            "curve_mean_m3s": round(curve_mean, 3),
+            "difference_pct": round((measured_mean - curve_mean) / curve_mean * 100, 1) if curve_mean > 0 else None,
+            "samples": len(measured_values),
+        }
+    note = NOTE
+    if suspect_count:
+        note += f" 已剔除 {suspect_count} 个观测跳变区间。"
+    if measured_count:
+        note += f" 出库流量采用实测值，覆盖 {measured_count}/{len(points)} 个区间。"
     return {
         "available": True,
         "hours": hours,
@@ -92,7 +151,10 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
         "storage_model": "库容曲线" if curve is not None else "库面面积估算",
         "capacity_curve_id": curve.id if curve else None,
         "capacity_curve_calibrated": curve.calibrated if curve else None,
-        "outflow_source": "水位-流量曲线" if discharge else "未配置出库曲线，出库按 0 计",
+        "outflow_source": outflow_source,
+        "outflow_station": flow_station.name if flow_station is not None else None,
+        "outflow_measured_intervals": measured_count,
+        "outflow_compare": compare,
         "points": points,
         "summary": {
             "latest_inflow_m3s": valid[-1]["inflow_m3s"],
@@ -102,7 +164,7 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
             "samples": len(valid),
             "suspect_intervals": suspect_count,
         },
-        "note": NOTE + (f" 已剔除 {suspect_count} 个观测跳变区间。" if suspect_count else ""),
+        "note": note,
     }
 
 

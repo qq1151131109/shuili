@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactECharts from 'echarts-for-react';
-import { Alert, Button, Card, Col, Drawer, Empty, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Drawer, Empty, Row, Segmented, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -10,6 +10,7 @@ import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import { useAuth } from '../../auth/AuthProvider';
 import type { RawMeasurement, Station, TimeSeries } from '../../types/api';
+import { RainfallGrid, type RainfallBbox, type RainfallGridPoint, type RainfallGridStation } from './RainfallGrid';
 import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display';
 
 const RANGES = [{ value: 24, label: '最近 24 小时' }, { value: 72, label: '最近 3 天' }, { value: 168, label: '最近 7 天' }];
@@ -17,7 +18,20 @@ const RANGES = [{ value: 24, label: '最近 24 小时' }, { value: 72, label: '�
 type QualityIssue = { measurement_id: number; station_id: number; ts: string; value: number; quality: string; note: string; reasons?: string[] };
 type QualityScanResult = { issues: QualityIssue[]; scanned: number; applied?: number };
 type QualityTaskResult = { task_id: number; created: boolean; counts: Record<string, number> };
-type ArealRain = { available: boolean; hours: number; mean_mm: number | null; method: string; reason?: string; note: string; stations: Array<{ station_id: number; station_name: string; total_mm: number; samples: number }> };
+type ArealRain = {
+  available: boolean;
+  hours: number;
+  mean_mm: number | null;
+  method: string;
+  method_label?: string;
+  reason?: string | null;
+  note: string;
+  fallback_reason?: string | null;
+  window_totals?: Record<string, number>;
+  bbox?: RainfallBbox | null;
+  grid?: RainfallGridPoint[];
+  stations: RainfallGridStation[];
+};
 type CompletenessRow = { station_id: number; name: string; metric: string; unit: string; interval_minutes: number; expected: number; actual: number; missing: number; rate: number; status: string; latest_value: number | null; latest_ts: string | null; last_seen_at: string | null };
 type CompletenessResult = { site_id: number; hours: number; average_rate: number | null; stations: CompletenessRow[]; note: string };
 
@@ -37,9 +51,16 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set('hours', String(value)); return next; });
   }
   const [rawOpen, setRawOpen] = React.useState(false);
+  const [rainMethod, setRainMethod] = React.useState<'arithmetic' | 'thiessen'>('arithmetic');
   const [qualityTaskLoading, setQualityTaskLoading] = React.useState(false);
   const queryClient = useQueryClient();
   const selected = candidates.find((item) => item.id === stationId) || candidates[0];
+  const safetyCoverage = kind === 'safety' ? [
+    { label: '渗流压力', metric: 'pore_pressure' },
+    { label: '变形', metric: 'displacement' },
+    { label: '渗流量（量水堰）', metric: 'seepage' },
+    { label: '环境量（气温/库水温）', metric: 'temperature' },
+  ].map((item) => ({ ...item, count: stations.filter((station) => station.metric === item.metric).length })) : [];
   const series = useQuery({
     queryKey: ['series', siteId, selected?.id, selected?.metric, hours],
     enabled: Boolean(siteId && selected),
@@ -63,9 +84,9 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     queryFn: () => api<RawMeasurement[]>(`/api/measurements/raw?site_id=${siteId}&station_id=${selected!.id}&limit=200`),
   });
   const areal = useQuery({
-    queryKey: ['areal-rainfall', siteId, hours],
+    queryKey: ['areal-rainfall', siteId, hours, rainMethod],
     enabled: Boolean(kind === 'rain' && siteId),
-    queryFn: () => api<ArealRain>(`/api/dashboard/areal-rainfall?site_id=${siteId}&hours=${hours}`),
+    queryFn: () => api<ArealRain>(`/api/dashboard/areal-rainfall?site_id=${siteId}&hours=${hours}&method=${rainMethod}`),
   });
   const completeness = useQuery({
     queryKey: ['monitoring-completeness', siteId, hours],
@@ -170,6 +191,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     }
   }
   return <div className="page-wrap"><PageHeader title={kind === 'rain' ? '水情监测' : '安全监测'} description={description} extra={<Space wrap><Select aria-label="选择监测测站" value={selected?.id} onChange={setStationId} options={candidates.map((item: Station) => ({ value: item.id, label: item.name }))} placeholder="选择测站" style={{ minWidth: 180 }} /><Select aria-label="监测时间范围" value={hours} onChange={setHours} options={RANGES} style={{ minWidth: 140 }} /><Button onClick={() => setRawOpen(true)} disabled={!selected}>原始报文</Button></Space>} />
+    {kind === 'safety' && <Card size="small" className="section-row" title="监测项目覆盖"><Space wrap>{safetyCoverage.map((item) => <Tag key={item.metric} color={item.count ? 'success' : 'default'}>{item.label}：{item.count ? `${item.count} 个测点` : '未接入'}</Tag>)}</Space><Typography.Paragraph type="secondary" className="boundary-note">渗流量和环境量未接入时只显示“未接入”，不用推算值代替实测；接入后按测点展示过程线。</Typography.Paragraph></Card>}
     {!selected ? <Card><Empty description="暂无对应测站" /></Card> : <><Card title={<Space wrap>{`${selected.name} · ${enumLabel(selected.metric_label || selected.metric)}`}{selected.type === 'video' && <Tag color="cyan">视频水位</Tag>}</Space>} extra={<Space wrap>{sources.map((source) => <Tag key={source} color={source === 'video' ? 'cyan' : undefined}>{sourceLabels[source] || enumLabel(source)}</Tag>)}<Tag color="blue">单位 {unit || '—'}</Tag><Typography.Text type="secondary">{hours === 24 ? '最近 24 小时' : `最近 ${hours / 24} 天`}</Typography.Text></Space>} loading={series.isLoading}>{stale && <Alert className="section-row" type="error" showIcon message={`数据已中断 ${staleMinutes} 分钟`} description={`最后一条有效观测 ${formatBusinessTime(lastPoint?.ts)}，请检查设备供电、通信或补传。`} />}<div className="chart-shell" ref={containerRef}>{series.isError ? <Alert type="error" showIcon message="监测数据加载失败" description="请检查测站权限或稍后重试。" /> : points.length === 0 ? <Empty description="当前时间范围暂无有效观测" /> : <ReactECharts ref={chartRef} option={option} style={{ height: 'clamp(280px, 44vh, 390px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />}</div></Card><Space wrap className="boundary-note">{kind !== 'rain' && <Tag color={gaps ? 'warning' : 'default'}>长采样间隔 {gaps} 处</Tag>}<Tag color={abnormal.length ? 'warning' : 'default'}>已标记异常 {quality.isError ? '读取失败' : `${abnormal.length} 条`}</Tag>{qualityIssues.length > abnormal.length && <Tag color="warning">扫描另发现 {qualityIssues.length - abnormal.length} 条未标记</Tag>}{abnormal.length > 0 && <Typography.Text type="secondary">异常观测未进入统计与过程线</Typography.Text>}{latestJump && <Tag color="warning">最新点疑似跳变，已从最新值剔除（原值 {formatValue(lastPoint?.value, decimals)} {unit}）</Tag>}{stale && <Tag color="error">数据已中断 {staleMinutes} 分钟</Tag>}</Space><Row gutter={[16, 16]} className="section-row">{[['最新值', latestPoint?.value], ['最小值', values.length ? min : undefined], ['最大值', values.length ? max : undefined], ['样本数', values.length]].map(([title, value]) => <Col xs={12} xl={6} key={String(title)}><Card><Statistic title={title as string} value={title === '样本数' ? (value ?? 0) : formatValue(value, decimals)} suffix={title === '样本数' ? '条' : typeof value === 'number' ? unit : undefined} /></Card></Col>)}</Row><Typography.Paragraph className="boundary-note" type="secondary">数据时间：{points.length ? `${formatBusinessTime(points[0].ts)} 至 ${formatBusinessTime(points.at(-1)?.ts)}` : '暂无数据'}{stale ? `（最后数据距现在 ${staleMinutes} 分钟）` : ''}</Typography.Paragraph></>}
       <Card
         className="section-row"
@@ -235,26 +257,44 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
         />
       </Card>
       {kind === 'rain' && (
-        <Card className="section-row" title={`面雨量 · 近 ${hours} 小时`} extra={<Tag>方法：{areal.data?.method || '算术平均'}</Tag>}>
+        <Card
+          className="section-row"
+          title={`面雨量 · 近 ${hours} 小时`}
+          extra={<Segmented size="small" value={rainMethod} onChange={(value) => setRainMethod(value as 'arithmetic' | 'thiessen')} options={[{ label: '算术平均', value: 'arithmetic' }, { label: '泰森多边形', value: 'thiessen' }]} />}
+        >
           {areal.isError ? <Alert type="error" showIcon message="面雨量估算失败" /> : !areal.data?.available ? (
             <Empty description={areal.data?.reason || '暂无可用于估算的雨量站'} />
           ) : (
-            <Row gutter={[16, 16]} align="middle">
-              <Col xs={24} md={7}><Statistic title="面雨量估算" value={areal.data.mean_mm ?? '—'} suffix="mm" /></Col>
-              <Col xs={24} md={17}>
-                <Table
-                  rowKey="station_id"
-                  size="small"
-                  pagination={false}
-                  dataSource={areal.data.stations}
-                  columns={[
-                    { title: '雨量站', dataIndex: 'station_name' },
-                    { title: '累计雨量', dataIndex: 'total_mm', render: (value: number) => `${value.toFixed(1)} mm` },
-                    { title: '有效样本', dataIndex: 'samples', render: (value: number) => `${value} 条` },
-                  ]}
-                />
-              </Col>
-            </Row>
+            <>
+              {areal.data.fallback_reason && <Alert className="section-row" type="warning" showIcon message={areal.data.fallback_reason} />}
+              <Row gutter={[16, 16]} align="middle">
+                <Col xs={24} md={7}>
+                  <Statistic title={`面雨量（${areal.data.method_label || areal.data.method}）`} value={areal.data.mean_mm ?? '—'} suffix="mm" />
+                  <Space wrap size={12} className="section-row">
+                    {[['1h', '近 1 小时'], ['3h', '近 3 小时'], ['24h', '近 24 小时']].map(([key, label]) => (
+                      <Typography.Text key={key} type="secondary">{label} {areal.data?.window_totals?.[key] ?? '—'} mm</Typography.Text>
+                    ))}
+                  </Space>
+                </Col>
+                <Col xs={24} md={17}>
+                  <Table
+                    rowKey="station_id"
+                    size="small"
+                    pagination={false}
+                    dataSource={areal.data.stations}
+                    columns={[
+                      { title: '雨量站', dataIndex: 'station_name' },
+                      { title: '累计雨量', dataIndex: 'total_mm', render: (value: number, row: RainfallGridStation) => row.no_data ? <Tag>无有效观测</Tag> : `${value.toFixed(1)} mm` },
+                      { title: '权重', dataIndex: 'weight', render: (value: number, row: RainfallGridStation) => row.no_data ? '—' : `${(value * 100).toFixed(1)}%` },
+                      { title: '有效样本', dataIndex: 'samples', render: (value: number) => `${value} 条` },
+                    ]}
+                  />
+                </Col>
+              </Row>
+              <div className="section-row">
+                <RainfallGrid grid={areal.data.grid || []} stations={areal.data.stations} bbox={areal.data.bbox || null} />
+              </div>
+            </>
           )}
           <Typography.Paragraph type="secondary" className="boundary-note">{areal.data?.note || '面雨量为估算值，不是专业洪水预报结果。'}</Typography.Paragraph>
         </Card>

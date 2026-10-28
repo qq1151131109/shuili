@@ -1,0 +1,380 @@
+import { EditOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography, message } from 'antd';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import dayjs, { type Dayjs } from 'dayjs';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { api, jsonBody } from '../../api/client';
+import { PageHeader } from '../../components/PageChrome';
+import { useAuth } from '../../auth/AuthProvider';
+import { useSite } from '../../sites/SiteProvider';
+import { formatBusinessTime, formatValue } from '../../utils/display';
+import { GateOperationPanel } from './GateOperationPanel';
+
+type Plan = {
+  id: number;
+  site_id: number;
+  plan_year: number;
+  plan_type: string;
+  title: string;
+  flood_limit_level: number | null;
+  normal_level: number | null;
+  dead_level: number | null;
+  crest_level: number | null;
+  max_discharge: number | null;
+  approved_by: string;
+  approved_on: string | null;
+  status: string;
+  note: string;
+};
+
+type Order = {
+  id: number;
+  order_no: string;
+  title: string;
+  instruction: string;
+  basis: string;
+  target_level: number | null;
+  target_opening_pct: number | null;
+  status: string;
+  drafted_by: string;
+  issued_by: string;
+  issued_at: string | null;
+  acknowledged_by: string;
+  acknowledged_at: string | null;
+  closed_by: string;
+  closed_at: string | null;
+  feedback: string;
+  created_at: string;
+};
+
+type Summary = {
+  active_plan: Plan | null;
+  open_orders: number;
+  awaiting_ack: number;
+  closed_30d: number;
+  linked_operations: number;
+  note: string;
+};
+
+const PLAN_TYPES: Record<string, string> = { annual: '年度计划', flood: '汛期计划', benefit: '兴利计划', emergency: '应急调度' };
+const PLAN_STATUS: Record<string, { text: string; color: string }> = {
+  draft: { text: '草稿', color: 'default' },
+  active: { text: '生效', color: 'success' },
+  archived: { text: '已归档', color: 'default' },
+};
+const ORDER_STATUS: Record<string, { text: string; color: string }> = {
+  draft: { text: '拟令', color: 'default' },
+  issued: { text: '已下达', color: 'processing' },
+  acknowledged: { text: '已回令', color: 'blue' },
+  closed: { text: '已关闭', color: 'success' },
+  cancelled: { text: '已取消', color: 'default' },
+};
+const TAB_KEYS = ['plans', 'orders', 'gates'] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+
+export function DispatchPage() {
+  const { siteId } = useSite();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [tab, setTab] = useState<TabKey>(TAB_KEYS.includes(tabParam as TabKey) ? (tabParam as TabKey) : 'plans');
+  useEffect(() => {
+    if (tabParam && TAB_KEYS.includes(tabParam as TabKey)) setTab(tabParam as TabKey);
+  }, [tabParam]);
+
+  const canManage = user?.role === 'admin' || user?.role === 'manager';
+  const canAck = user?.role !== 'viewer';
+  const [planOpen, setPlanOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<Plan | null>(null);
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [closing, setClosing] = useState<Order | null>(null);
+  const [ticketing, setTicketing] = useState<Order | null>(null);
+  const [planForm] = Form.useForm();
+  const [orderForm] = Form.useForm();
+  const [closeForm] = Form.useForm();
+  const [ticketForm] = Form.useForm();
+
+  const summary = useQuery({ queryKey: ['dispatch-summary', siteId], queryFn: () => api<Summary>(`/api/dispatch/summary?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const plans = useQuery({ queryKey: ['dispatch-plans', siteId], queryFn: () => api<Plan[]>(`/api/dispatch/plans?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const orders = useQuery({ queryKey: ['dispatch-orders', siteId], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
+
+  async function refresh() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['dispatch-summary', siteId] }),
+      qc.invalidateQueries({ queryKey: ['dispatch-plans', siteId] }),
+      qc.invalidateQueries({ queryKey: ['dispatch-orders', siteId] }),
+    ]);
+  }
+
+  function changeTab(key: string) {
+    setTab(key as TabKey);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', key);
+    setSearchParams(next, { replace: true });
+  }
+
+  function openPlan(row?: Plan) {
+    setEditingPlan(row || null);
+    planForm.setFieldsValue(row ? { ...row, approved_on: row.approved_on ? dayjs(row.approved_on) : null } : {
+      plan_year: dayjs().year(),
+      plan_type: 'annual',
+      status: 'draft',
+      approved_by: '',
+      note: '',
+    });
+    setPlanOpen(true);
+  }
+
+  const savePlan = useMutation({
+    mutationFn: (values: Record<string, unknown>) => {
+      const payload = { ...values, approved_on: values.approved_on ? (values.approved_on as Dayjs).format('YYYY-MM-DD') : null };
+      if (editingPlan) {
+        return api(`/api/dispatch/plans/${editingPlan.id}`, { method: 'PATCH', body: jsonBody(payload) });
+      }
+      return api('/api/dispatch/plans', { method: 'POST', body: jsonBody({ site_id: siteId, ...payload }) });
+    },
+    onSuccess: async () => {
+      message.success(editingPlan ? '调度计划已更新' : '调度计划已登记');
+      setPlanOpen(false);
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '保存失败'),
+  });
+
+  const createOrder = useMutation({
+    mutationFn: (values: Record<string, unknown>) => api('/api/dispatch/orders', { method: 'POST', body: jsonBody({ site_id: siteId, ...values }) }),
+    onSuccess: async () => {
+      message.success('调度指令已拟制，下一步是下达');
+      setOrderOpen(false);
+      orderForm.resetFields();
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '拟令失败'),
+  });
+
+  function orderAction(id: number, action: string, payload: Record<string, unknown> = {}, success = '指令状态已更新') {
+    return api(`/api/dispatch/orders/${id}/${action}`, { method: 'POST', body: jsonBody(payload) })
+      .then(async () => { message.success(success); await refresh(); })
+      .catch((error) => message.error(error instanceof Error ? error.message : '操作失败'));
+  }
+
+  const closeOrder = useMutation({
+    mutationFn: ({ id, feedback }: { id: number; feedback: string }) => api(`/api/dispatch/orders/${id}/close`, { method: 'POST', body: jsonBody({ feedback }) }),
+    onSuccess: async () => {
+      message.success('指令已关闭并留存复盘');
+      setClosing(null);
+      closeForm.resetFields();
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '关闭失败'),
+  });
+
+  const createTicket = useMutation({
+    mutationFn: (values: Record<string, unknown>) => api('/api/ops/gate/operations', {
+      method: 'POST',
+      body: jsonBody({ site_id: siteId, dispatch_order_id: ticketing?.id, ...values }),
+    }),
+    onSuccess: async () => {
+      message.success('已按调度指令开票，等待批准');
+      setTicketing(null);
+      ticketForm.resetFields();
+      await qc.invalidateQueries({ queryKey: ['gate-operations', siteId] });
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '开票失败'),
+  });
+
+  const planRows = plans.data || [];
+  const orderRows = orders.data || [];
+  const activePlan = summary.data?.active_plan;
+
+  return (
+    <div className="page-wrap">
+      <PageHeader
+        title="调度运用"
+        description="调度计划、调度指令与闸门操作票；预报只作参考，指令由有权限人员下达和关闭"
+        extra={canManage && <Space wrap>
+          <Button icon={<PlusOutlined />} onClick={() => openPlan()}>登记计划</Button>
+          <Button type="primary" icon={<SendOutlined />} onClick={() => { orderForm.resetFields(); setOrderOpen(true); }}>拟调度指令</Button>
+        </Space>}
+      />
+
+      {summary.isError ? <Alert type="error" showIcon message="调度信息加载失败" /> : (
+        <Row gutter={[12, 12]}>
+          <Col xs={12} xl={6}><Card size="small"><Statistic title="生效调度计划" value={activePlan ? `${activePlan.plan_year} ${PLAN_TYPES[activePlan.plan_type] || activePlan.plan_type}` : '未登记'} valueStyle={{ fontSize: 20, color: activePlan ? undefined : '#bd3d39' }} /></Card></Col>
+          <Col xs={12} xl={6}><Card size="small"><Statistic title="待回令" value={summary.data?.awaiting_ack ?? 0} suffix="条" valueStyle={{ color: summary.data?.awaiting_ack ? '#d46b08' : undefined }} /></Card></Col>
+          <Col xs={12} xl={6}><Card size="small"><Statistic title="执行中指令" value={summary.data?.open_orders ?? 0} suffix="条" /></Card></Col>
+          <Col xs={12} xl={6}><Card size="small"><Statistic title="近 30 天关闭" value={summary.data?.closed_30d ?? 0} suffix="条" /></Card></Col>
+        </Row>
+      )}
+
+      {!activePlan && !plans.isLoading && (
+        <Alert
+          className="section-row"
+          type="warning"
+          showIcon
+          message="尚未登记生效调度计划"
+          description="没有计划也可以下达指令，但迎检和复盘会缺少依据。建议先登记年度调度运用计划。"
+          action={canManage && <Button size="small" onClick={() => openPlan()}>登记计划</Button>}
+        />
+      )}
+
+      <Card className="section-row" size="small">
+        <Tabs
+          activeKey={tab}
+          onChange={changeTab}
+          items={[
+            {
+              key: 'plans',
+              label: `调度计划 ${planRows.length}`,
+              children: (
+                <>
+                  {activePlan ? (
+                    <Descriptions className="section-row" size="small" bordered column={{ xs: 1, sm: 2, xl: 4 }}>
+                      <Descriptions.Item label="汛限水位">{activePlan.flood_limit_level != null ? `${formatValue(activePlan.flood_limit_level)} m` : '未登记'}</Descriptions.Item>
+                      <Descriptions.Item label="正常蓄水位">{activePlan.normal_level != null ? `${formatValue(activePlan.normal_level)} m` : '未登记'}</Descriptions.Item>
+                      <Descriptions.Item label="死水位">{activePlan.dead_level != null ? `${formatValue(activePlan.dead_level)} m` : '未登记'}</Descriptions.Item>
+                      <Descriptions.Item label="最大下泄">{activePlan.max_discharge != null ? `${formatValue(activePlan.max_discharge)} m³/s` : '未登记'}</Descriptions.Item>
+                    </Descriptions>
+                  ) : null}
+                  <Table
+                    rowKey="id"
+                    size="small"
+                    loading={plans.isLoading}
+                    dataSource={planRows}
+                    pagination={false}
+                    scroll={{ x: 1100 }}
+                    columns={[
+                      { title: '年度', dataIndex: 'plan_year', width: 80 },
+                      { title: '类型', dataIndex: 'plan_type', width: 100, render: (value) => PLAN_TYPES[value] || value },
+                      { title: '计划名称', dataIndex: 'title' },
+                      { title: '汛限', dataIndex: 'flood_limit_level', width: 90, render: (value) => value != null ? `${formatValue(value)} m` : '—' },
+                      { title: '正常蓄水位', dataIndex: 'normal_level', width: 110, render: (value) => value != null ? `${formatValue(value)} m` : '—' },
+                      { title: '批准单位', dataIndex: 'approved_by', width: 150, render: (value) => value || '—' },
+                      { title: '批准日期', dataIndex: 'approved_on', width: 110, render: (value) => value || '—' },
+                      { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={PLAN_STATUS[value]?.color}>{PLAN_STATUS[value]?.text || value}</Tag> },
+                      ...(canManage ? [{ title: '操作', width: 90, render: (_v: unknown, row: Plan) => <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openPlan(row)}>编辑</Button> }] : []),
+                    ]}
+                    expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary">{row.note || '未填写说明'}</Typography.Paragraph> }}
+                    locale={{ emptyText: '尚未登记调度计划' }}
+                  />
+                </>
+              ),
+            },
+            {
+              key: 'orders',
+              label: `调度指令 ${orderRows.length}`,
+              children: (
+                <Table
+                  rowKey="id"
+                  size="small"
+                  loading={orders.isLoading}
+                  dataSource={orderRows}
+                  pagination={{ pageSize: 10, hideOnSinglePage: true }}
+                  scroll={{ x: 1100 }}
+                  columns={[
+                    { title: '指令号', dataIndex: 'order_no', width: 120 },
+                    { title: '标题', dataIndex: 'title', ellipsis: true },
+                    { title: '目标', width: 180, render: (_v, row) => [row.target_level != null ? `${formatValue(row.target_level)} m` : '', row.target_opening_pct != null ? `开度 ${formatValue(row.target_opening_pct, 1)}%` : ''].filter(Boolean).join(' / ') || '—' },
+                    { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={ORDER_STATUS[value]?.color}>{ORDER_STATUS[value]?.text || value}</Tag> },
+                    { title: '下达', width: 150, render: (_v, row) => row.issued_at ? `${row.issued_by || '—'} · ${formatBusinessTime(row.issued_at)}` : '未下达' },
+                    { title: '回令', width: 150, render: (_v, row) => row.acknowledged_at ? `${row.acknowledged_by || '—'} · ${formatBusinessTime(row.acknowledged_at)}` : '未回令' },
+                    {
+                      title: '操作', width: 220, render: (_v, row) => (
+                        <Space size={2} wrap>
+                          {canManage && row.status === 'draft' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'issue', {}, '指令已下达')}>下达</Button>}
+                          {canAck && row.status === 'issued' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'acknowledge', {}, '回令已登记')}>回令</Button>}
+                          {canManage && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { closeForm.resetFields(); setClosing(row); }}>关闭</Button>}
+                          {canAck && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { ticketForm.setFieldsValue({ operation_type: 'adjust', target_opening_pct: row.target_opening_pct ?? 0, reason: `按调度指令 ${row.order_no} 开票：${row.title}`, note: '' }); setTicketing(row); }}>开票</Button>}
+                          {canManage && ['draft', 'issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" danger onClick={() => Modal.confirm({ title: '取消调度指令', content: '取消后不能恢复，请确认。', okText: '取消指令', cancelText: '返回', onOk: () => orderAction(row.id, 'cancel', { note: '人工取消' }, '指令已取消') })}>取消</Button>}
+                        </Space>
+                      ),
+                    },
+                  ]}
+                  expandable={{
+                    expandedRowRender: (row) => (
+                      <Descriptions column={2} size="small">
+                        <Descriptions.Item label="指令内容" span={2}>{row.instruction || '—'}</Descriptions.Item>
+                        <Descriptions.Item label="调度依据" span={2}>{row.basis || '—'}</Descriptions.Item>
+                        <Descriptions.Item label="拟令人">{row.drafted_by || '—'}</Descriptions.Item>
+                        <Descriptions.Item label="关闭人 / 时间">{row.closed_at ? `${row.closed_by || '—'} · ${formatBusinessTime(row.closed_at)}` : '未关闭'}</Descriptions.Item>
+                        <Descriptions.Item label="执行结果 / 复盘" span={2}>{row.feedback || '—'}</Descriptions.Item>
+                      </Descriptions>
+                    ),
+                  }}
+                  locale={{ emptyText: '尚未下达调度指令' }}
+                />
+              ),
+            },
+            {
+              key: 'gates',
+              label: '闸门操作票',
+              children: <GateOperationPanel onChanged={() => void refresh()} />,
+            },
+          ]}
+        />
+      </Card>
+
+      <Typography.Paragraph type="secondary" className="boundary-note">
+        调度指令和操作票都要求人工下达、回令、执行和关闭；预报、纳雨能力与正反演结果只作为会商参考，不得直接作为调度依据。
+      </Typography.Paragraph>
+
+      <Modal title={editingPlan ? '编辑调度计划' : '登记调度计划'} open={planOpen} onCancel={() => setPlanOpen(false)} onOk={() => void planForm.submit()} okText="保存" confirmLoading={savePlan.isPending} width={640} destroyOnClose>
+        <Form form={planForm} layout="vertical" onFinish={(values) => savePlan.mutate(values)}>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="plan_year" label="年度" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} min={2000} max={2100} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="plan_type" label="类型" rules={[{ required: true }]}><Select options={Object.entries(PLAN_TYPES).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="status" label="状态" rules={[{ required: true }]}><Select options={Object.entries(PLAN_STATUS).map(([value, label]) => ({ value, label: label.text }))} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="title" label="计划名称" rules={[{ required: true, message: '请填写计划名称' }]}><Input placeholder="例如：2026 年度调度运用计划" /></Form.Item>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="flood_limit_level" label="汛限水位（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="normal_level" label="正常蓄水位（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="dead_level" label="死水位（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="crest_level" label="坝顶高程（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="max_discharge" label="最大下泄（m³/s）"><InputNumber style={{ width: '100%' }} min={0} step={0.1} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="approved_on" label="批准日期"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="approved_by" label="批准单位"><Input placeholder="例如：县水利局" /></Form.Item>
+          <Form.Item name="note" label="说明"><Input.TextArea rows={3} placeholder="计划依据、控制要求或需要说明的边界" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="拟调度指令" open={orderOpen} onCancel={() => setOrderOpen(false)} onOk={() => void orderForm.submit()} okText="保存为拟令" confirmLoading={createOrder.isPending} width={620} destroyOnClose>
+        <Alert type="info" showIcon className="section-row" message="拟令保存后还需“下达”；下达、回令、关闭都会留痕。" />
+        <Form form={orderForm} layout="vertical" onFinish={(values) => createOrder.mutate(values)}>
+          <Form.Item name="title" label="指令标题" rules={[{ required: true, message: '请填写指令标题' }]}><Input placeholder="例如：强降雨过程预泄指令" /></Form.Item>
+          <Form.Item name="instruction" label="指令内容" rules={[{ required: true, message: '请填写指令内容' }]}><Input.TextArea rows={3} placeholder="明确闸门、开度、目标水位和时限" /></Form.Item>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="target_level" label="目标水位（m）"><InputNumber style={{ width: '100%' }} step={0.01} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="target_opening_pct" label="目标开度（%）"><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.5} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="basis" label="调度依据"><Input.TextArea rows={2} placeholder="年度计划、会商结论或上级指令文号；不要把预报结果写成确定性依据" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="关闭调度指令" open={Boolean(closing)} onCancel={() => setClosing(null)} onOk={() => void closeForm.submit()} okText="关闭并留存" confirmLoading={closeOrder.isPending} destroyOnClose>
+        <Typography.Paragraph type="secondary">{closing ? `${closing.order_no} · ${closing.title}` : ''}；请填写实际执行结果与复盘说明。</Typography.Paragraph>
+        <Form form={closeForm} layout="vertical" onFinish={(values) => closing && closeOrder.mutate({ id: closing.id, feedback: values.feedback })}>
+          <Form.Item name="feedback" label="执行结果 / 复盘" rules={[{ required: true, message: '请填写执行结果与复盘说明' }]}><Input.TextArea rows={4} placeholder="实际开度、库水位变化、下游情况、存在的问题" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="按指令开闸门操作票" open={Boolean(ticketing)} onCancel={() => setTicketing(null)} onOk={() => void ticketForm.submit()} okText="提交批准" confirmLoading={createTicket.isPending} destroyOnClose>
+        <Typography.Paragraph type="secondary">{ticketing ? `${ticketing.order_no} · ${ticketing.title}` : ''}</Typography.Paragraph>
+        <Form form={ticketForm} layout="vertical" onFinish={(values) => createTicket.mutate(values)}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="operation_type" label="操作类型" rules={[{ required: true }]}><Select options={Object.entries({ open: '开闸', close: '关闸', adjust: '调整开度' }).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="target_opening_pct" label="目标开度（%）" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.5} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="reason" label="操作原因" rules={[{ required: true, message: '请填写操作原因' }]}><Input.TextArea rows={3} /></Form.Item>
+          <Form.Item name="note" label="备注"><Input /></Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  );
+}

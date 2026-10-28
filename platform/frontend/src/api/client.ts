@@ -146,6 +146,24 @@ export async function streamSse(
   for (const item of tail.events) onEvent(item);
 }
 
+/** 读取服务端生成的 HTML（报表/简报），带 401 刷新重试。 */
+export async function apiText(path: string): Promise<string> {
+  let response = await send(path, {}, accessToken);
+  if (response.status === 401) {
+    const fresh = await ensureSession();
+    if (fresh) response = await send(path, {}, fresh);
+  }
+  if (!response.ok) {
+    let message = `请求失败（${response.status}）`;
+    try {
+      const detail = await response.json();
+      if (detail && typeof detail === 'object' && 'detail' in detail) message = String((detail as { detail?: unknown }).detail);
+    } catch { /* 保持默认消息 */ }
+    throw new ApiError(response.status, message);
+  }
+  return response.text();
+}
+
 export async function download(path: string, filename: string): Promise<void> {
   let response = await send(path, {}, accessToken);
   if (response.status === 401) {

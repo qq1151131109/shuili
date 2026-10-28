@@ -160,6 +160,31 @@ def fetch_rainfall(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.get("/weather")
+def weather_now(
+    site_id: int,
+    force: bool = False,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """当前气象要素与未来 48 小时气温/降水。
+
+    返回气象模式的分析/预报值，不是本站气象站实测；未配置数据源时明确返回
+    configured=false，不补造数值。
+    """
+    site = _site(db, user, site_id)
+    info = weather.provider_info()
+    status = weather.status_for(db, site.id)
+    if not info["configured"]:
+        return {"configured": False, "provider": info, "status": status, "note": info["note"]}
+    try:
+        data = weather.current_weather(site, force=force)
+    except weather.WeatherError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    data["status"] = status
+    return data
+
+
 @router.post("/rainfall", status_code=201)
 def import_rainfall(
     payload: RainfallForecastIn,

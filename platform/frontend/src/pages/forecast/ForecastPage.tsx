@@ -110,6 +110,14 @@ type InflowResult = {
   hours: number;
   storage_model?: string;
   outflow_source?: string;
+  outflow_station?: string | null;
+  outflow_measured_intervals?: number;
+  outflow_compare?: {
+    measured_mean_m3s: number;
+    curve_mean_m3s: number;
+    difference_pct: number | null;
+    samples: number;
+  } | null;
   points: InflowPoint[];
   summary?: {
     latest_inflow_m3s: number;
@@ -735,7 +743,7 @@ export function ForecastPage() {
     <Card className="section-row" title={`水位过程线 · ${params.hours} 小时`} extra={forecast.isFetching && <Spin size="small" />}>
       {forecast.isError ? <Empty description="水位预报加载失败，请查看上方错误详情" /> : <ForecastChart data={forecastData?.configured ? forecastData.series : undefined} loading={forecast.isLoading} warning={forecastData?.warning} thresholds={forecastData?.thresholds} />}
     </Card>
-    <Card className="section-row" title="入库流量反推 · 近 24 小时" extra={<Space><Tag>{inflowData?.storage_model || '未计算'}</Tag>{!!inflowData?.summary?.suspect_intervals && <Tag color="warning">剔除 {inflowData.summary.suspect_intervals} 个跳变</Tag>}</Space>}>
+    <Card className="section-row" title="入库流量反推 · 近 24 小时" extra={<Space wrap><Tag>{inflowData?.storage_model || '未计算'}</Tag><Tag color={inflowData?.outflow_station ? 'blue' : undefined}>出库：{inflowData?.outflow_source || '未计算'}</Tag>{!!inflowData?.summary?.suspect_intervals && <Tag color="warning">剔除 {inflowData.summary.suspect_intervals} 个跳变</Tag>}</Space>}>
       {inflowQuery.isError ? <Alert type="error" showIcon message="入库流量反推失败" description={inflowQuery.error instanceof Error ? inflowQuery.error.message : '请求失败'} /> : inflowQuery.isLoading ? <Spin tip="正在反推入库流量…" /> : !inflowData?.available ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={inflowData?.reason || '暂无可反推的水位序列'} />
       ) : (
@@ -746,6 +754,21 @@ export function ForecastPage() {
             <Col xs={12} xl={6}><Statistic title="平均入库" value={inflowData.summary?.mean_inflow_m3s ?? '—'} precision={2} suffix="m³/s" /></Col>
             <Col xs={12} xl={6}><Statistic title="24h 入库水量" value={inflowData.summary?.total_inflow_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
           </Row>
+          {inflowData.outflow_compare && (
+            <Row gutter={[16, 16]} className="section-row">
+              <Col xs={12} xl={8}><Statistic title="实测出库均值" value={inflowData.outflow_compare.measured_mean_m3s} precision={2} suffix="m³/s" /></Col>
+              <Col xs={12} xl={8}><Statistic title="曲线推算出库均值" value={inflowData.outflow_compare.curve_mean_m3s} precision={2} suffix="m³/s" /></Col>
+              <Col xs={12} xl={8}>
+                <Statistic
+                  title="实测与曲线差异"
+                  value={inflowData.outflow_compare.difference_pct ?? '—'}
+                  precision={1}
+                  suffix="%"
+                  valueStyle={{ color: Math.abs(inflowData.outflow_compare.difference_pct ?? 0) > 30 ? '#cf1322' : undefined }}
+                />
+              </Col>
+            </Row>
+          )}
           <InflowChart points={inflowData.points} />
           <Typography.Paragraph type="secondary" className="boundary-note">{inflowData.note}</Typography.Paragraph>
         </>

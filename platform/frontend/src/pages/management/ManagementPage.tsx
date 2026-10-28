@@ -1,11 +1,12 @@
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Typography, message } from 'antd';
+import { DeleteOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import type { TableProps } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
+import { useAuth } from '../../auth/AuthProvider';
 
 type ManagementRecord = {
   id: number;
@@ -16,6 +17,7 @@ type ManagementRecord = {
   occurred_on: string | null;
   note: string;
   file_url: string;
+  file_name?: string;
   created_at: string;
 };
 type RecordValues = { category: string; title: string; status: string; occurred_on?: string | null; note?: string; file_url?: string };
@@ -37,6 +39,8 @@ const categoryName = (value: string) => categories.find((category) => category.v
 
 export function ManagementPage() {
   const { siteId } = useSite();
+  const { user } = useAuth();
+  const canEdit = user?.role === 'admin' || user?.role === 'manager';
   const client = useQueryClient();
   const [category, setCategory] = useState<string>();
   const [open, setOpen] = useState(false);
@@ -98,6 +102,17 @@ export function ManagementPage() {
       message.error(error instanceof Error ? error.message : '删除失败');
     }
   }
+  async function uploadAttachment(record: ManagementRecord, file: File) {
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      await api(`/api/management-records/${record.id}/attachment`, { method: 'POST', body });
+      message.success('附件已上传');
+      await client.invalidateQueries({ queryKey: ['management-records', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '附件上传失败');
+    }
+  }
 
   const columns: TableProps<ManagementRecord>['columns'] = [
     { title: '类别', dataIndex: 'category', width: 100, render: (value: string) => <Tag>{categoryName(value)}</Tag> },
@@ -105,15 +120,16 @@ export function ManagementPage() {
     { title: '状态', dataIndex: 'status', width: 100, render: (value: string) => { const item = statuses.find((status) => status.value === value); return <Tag color={item?.color}>{item?.label || value}</Tag>; } },
     { title: '日期', dataIndex: 'occurred_on', width: 120, render: (value: string | null) => value || '—' },
     { title: '备注', dataIndex: 'note', render: (value: string) => value || '—' },
-    { title: '附件', dataIndex: 'file_url', width: 140, render: (value: string) => value ? <Typography.Link href={value} target="_blank" rel="noreferrer">查看附件</Typography.Link> : <Typography.Text type="secondary">—</Typography.Text> },
-    { title: '操作', key: 'actions', width: 150, fixed: 'right', render: (_value: unknown, record: ManagementRecord) => <Space>
+    { title: '附件', dataIndex: 'file_url', width: 170, render: (value: string, record) => value ? <Typography.Link href={value} target="_blank" rel="noreferrer">{record.file_name || '查看附件'}</Typography.Link> : <Typography.Text type="secondary">—</Typography.Text> },
+    ...(canEdit ? [{ title: '操作', key: 'actions', width: 230, fixed: 'right' as const, render: (_value: unknown, record: ManagementRecord) => <Space>
+      <Upload showUploadList={false} beforeUpload={(file) => { void uploadAttachment(record, file); return false; }}><Button type="link" icon={<UploadOutlined />}>上传附件</Button></Upload>
       <Button type="link" icon={<EditOutlined />} onClick={() => startEdit(record)}>编辑</Button>
       <Button type="link" danger icon={<DeleteOutlined />} onClick={() => Modal.confirm({ title: '删除台账记录', content: `确定删除「${record.title}」吗？此操作不可撤销。`, okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: () => remove(record) })}>删除</Button>
-    </Space> },
+    </Space> }] : []),
   ];
 
   return <div className="page-wrap">
-    <PageHeader title="管理台账" description="制度、培训、资金、预案、演练与复核资料" extra={<Button type="primary" icon={<PlusOutlined />} onClick={startCreate} disabled={!siteId}>新增记录</Button>} />
+    <PageHeader title="管理台账" description="制度、培训、资金、预案、演练与复核资料，可上传原件附件" extra={canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={startCreate} disabled={!siteId}>新增记录</Button>} />
     {query.isError && <Alert className="section-row" type="error" showIcon message="管理台账加载失败" description={query.error instanceof Error ? query.error.message : '请求失败，请稍后重试'} />}
     <Card className="section-row" title={`台账记录 ${query.data?.length || 0} 条`} extra={<Select allowClear value={category} placeholder="全部分类" style={{ width: 160 }} options={categories} onChange={setCategory} />}>
       <Table<ManagementRecord> rowKey="id" loading={query.isLoading || query.isFetching} dataSource={query.data || []} columns={columns} scroll={{ x: 980 }} pagination={{ pageSize: 10, showSizeChanger: true }} locale={{ emptyText: '暂无台账记录' }} />

@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
@@ -159,8 +159,9 @@ function batchSummary(rows: IngestBatch[]) {
   }), { accepted: 0, duplicates: 0, rejected: 0 });
 }
 
-export function ReportingPage() {
+export function IngestPage({ initialTab = 'batches' }: { initialTab?: 'batches' | 'rejected' }) {
   const { siteId } = useSite();
+  const [tab, setTab] = useState<string>(initialTab);
   const batches = useQuery({
     queryKey: ['ingest-batches', siteId],
     queryFn: () => api<IngestBatch[]>(`/api/ingest/batches?site_id=${siteId}&limit=200`),
@@ -173,76 +174,89 @@ export function ReportingPage() {
   });
   const names = stationsById(stations.data);
   const rows = batches.data || [];
+  const rejectedRows = rows.filter((row) => row.rejected > 0);
+  const rejectedTotal = rejectedRows.reduce((sum, row) => sum + row.rejected, 0);
   const sum = batchSummary(rows);
   return (
     <div className="page-wrap">
-      <PageHeader title="监测信息报送" description="按批次统计接收、重复与拦截数量；原始报文在报文查询中查看。" />
-      <Row gutter={[12, 12]}>
-        <Col xs={12} xl={6}><Card size="small"><Statistic title="报送批次" value={rows.length} /></Card></Col>
-        <Col xs={12} xl={6}><Card size="small"><Statistic title="接收" value={sum.accepted} /></Card></Col>
-        <Col xs={12} xl={6}><Card size="small"><Statistic title="重复" value={sum.duplicates} /></Card></Col>
-        <Col xs={12} xl={6}><Card size="small"><Statistic title="拦截" value={sum.rejected} /></Card></Col>
-      </Row>
-      {batches.isError ? <Alert className="section-row" type="error" showIcon message="报送批次加载失败" /> : (
-        <Card size="small" title="批次列表" className="section-row">
-          <Table
-            rowKey="id"
-            size="small"
-            loading={batches.isLoading}
-            dataSource={rows}
-            pagination={{ pageSize: 10, hideOnSinglePage: true }}
-            scroll={{ x: 1000 }}
-            columns={[
-              { title: '批次号', dataIndex: 'batch_id', width: 190 },
-              { title: '来源', dataIndex: 'source', width: 110, render: (value) => enumLabel(value) },
-              { title: '测站', dataIndex: 'station_id', width: 160, render: (value) => names.get(value)?.name || `#${value}` },
-              { title: '接收', dataIndex: 'accepted', width: 80 },
-              { title: '重复', dataIndex: 'duplicates', width: 80 },
-              { title: '拦截', dataIndex: 'rejected', width: 80 },
-              { title: '数据时间', width: 230, render: (_v, row) => row.first_ts ? `${formatBusinessTime(row.first_ts)} ~ ${formatBusinessTime(row.last_ts)}` : '—' },
-              { title: '接收时间', dataIndex: 'created_at', width: 150, render: (value) => formatBusinessTime(value) },
-            ]}
-            locale={{ emptyText: '尚无监测信息报送批次' }}
-          />
-        </Card>
+      <PageHeader title="数据接入" description="SL651、接口与批量接入的批次、重复和拦截统计；原始报文在“水情监测”查看。" extra={<Tag>共 {rows.length} 个批次</Tag>} />
+      {batches.isError ? <Alert type="error" showIcon message="接入批次加载失败" /> : (
+        <>
+          <Row gutter={[12, 12]}>
+            <Col xs={12} xl={6}><Card size="small"><Statistic title="接入批次" value={rows.length} /></Card></Col>
+            <Col xs={12} xl={6}><Card size="small"><Statistic title="接收" value={sum.accepted} /></Card></Col>
+            <Col xs={12} xl={6}><Card size="small"><Statistic title="重复" value={sum.duplicates} /></Card></Col>
+            <Col xs={12} xl={6}><Card size="small"><Statistic title="拦截" value={sum.rejected} valueStyle={{ color: sum.rejected ? '#bd3d39' : undefined }} /></Card></Col>
+          </Row>
+          <Card className="section-row" size="small">
+            <Tabs
+              activeKey={tab}
+              onChange={setTab}
+              items={[
+                {
+                  key: 'batches',
+                  label: `批次列表 ${rows.length}`,
+                  children: (
+                    <Table
+                      rowKey="id"
+                      size="small"
+                      loading={batches.isLoading}
+                      dataSource={rows}
+                      pagination={{ pageSize: 10, hideOnSinglePage: true }}
+                      scroll={{ x: 1000 }}
+                      columns={[
+                        { title: '批次号', dataIndex: 'batch_id', width: 190 },
+                        { title: '来源', dataIndex: 'source', width: 110, render: (value) => enumLabel(value) },
+                        { title: '测站', dataIndex: 'station_id', width: 160, render: (value) => names.get(value)?.name || `#${value}` },
+                        { title: '接收', dataIndex: 'accepted', width: 80 },
+                        { title: '重复', dataIndex: 'duplicates', width: 80 },
+                        { title: '拦截', dataIndex: 'rejected', width: 80 },
+                        { title: '数据时间', width: 230, render: (_v, row) => row.first_ts ? `${formatBusinessTime(row.first_ts)} ~ ${formatBusinessTime(row.last_ts)}` : '—' },
+                        { title: '接收时间', dataIndex: 'created_at', width: 150, render: (value) => formatBusinessTime(value) },
+                      ]}
+                      locale={{ emptyText: '尚无监测信息接入批次' }}
+                    />
+                  ),
+                },
+                {
+                  key: 'rejected',
+                  label: `拦截数据 ${rejectedTotal}`,
+                  children: (
+                    <>
+                      <Typography.Paragraph type="secondary">只统计被拦截的记录数；平台不保存被拒绝的原始报文，避免脏数据进入监测主链。</Typography.Paragraph>
+                      <Table
+                        rowKey="id"
+                        size="small"
+                        loading={batches.isLoading}
+                        dataSource={rejectedRows}
+                        pagination={{ pageSize: 10, hideOnSinglePage: true }}
+                        columns={[
+                          { title: '批次号', dataIndex: 'batch_id', width: 200 },
+                          { title: '来源', dataIndex: 'source', width: 120, render: (value) => enumLabel(value) },
+                          { title: '拦截条数', dataIndex: 'rejected', width: 110 },
+                          { title: '接收条数', dataIndex: 'accepted', width: 110 },
+                          { title: '接收时间', dataIndex: 'created_at', width: 160, render: (value) => formatBusinessTime(value) },
+                        ]}
+                        locale={{ emptyText: '没有拦截记录' }}
+                      />
+                    </>
+                  ),
+                },
+              ]}
+            />
+          </Card>
+        </>
       )}
     </div>
   );
 }
 
+export function ReportingPage() {
+  return <IngestPage initialTab="batches" />;
+}
+
 export function RejectedPage() {
-  const { siteId } = useSite();
-  const batches = useQuery({
-    queryKey: ['ingest-batches', siteId],
-    queryFn: () => api<IngestBatch[]>(`/api/ingest/batches?site_id=${siteId}&limit=200`),
-    enabled: Boolean(siteId),
-  });
-  const rows = (batches.data || []).filter((row) => row.rejected > 0);
-  const total = rows.reduce((sum, row) => sum + row.rejected, 0);
-  return (
-    <div className="page-wrap">
-      <PageHeader title="拦截数据" description="只统计被拦截的记录数；平台不保存被拒绝的原始报文。" extra={<Tag>{`累计拦截 ${total} 条`}</Tag>} />
-      {batches.isError ? <Alert type="error" showIcon message="拦截记录加载失败" /> : (
-        <Card size="small" title={`含拦截的批次 ${rows.length} 个`}>
-          <Table
-            rowKey="id"
-            size="small"
-            loading={batches.isLoading}
-            dataSource={rows}
-            pagination={{ pageSize: 10, hideOnSinglePage: true }}
-            columns={[
-              { title: '批次号', dataIndex: 'batch_id', width: 200 },
-              { title: '来源', dataIndex: 'source', width: 120, render: (value) => enumLabel(value) },
-              { title: '拦截条数', dataIndex: 'rejected', width: 110 },
-              { title: '接收条数', dataIndex: 'accepted', width: 110 },
-              { title: '接收时间', dataIndex: 'created_at', width: 160, render: (value) => formatBusinessTime(value) },
-            ]}
-            locale={{ emptyText: '没有拦截记录' }}
-          />
-        </Card>
-      )}
-    </div>
-  );
+  return <IngestPage initialTab="rejected" />;
 }
 
 export function VideoChannelsPage() {

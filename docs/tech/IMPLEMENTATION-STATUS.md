@@ -25,11 +25,12 @@
 | Agent 助手 | 全局抽屉（顶栏 + Ctrl/⌘+K）；pydantic-ai 多轮 agent、9 只读工具、SSE 流式、ThoughtChain 步骤留痕、会话按用户/水库隔离；未配置 LLM 降级本地规则 | `services/agent/*`、`POST /api/assistant/chat`、`pages` 由 `src/assistant/AssistantDrawer.tsx` 替代独立页；`tests/test_agent.py`；迁移 `d4e5f6a7b8c9`（4 表） |
 | 技能包与 MCP | 3 个内置演示技能（SKILL.md 渐进披露）；Agent 扩展页上传/启停/删除技能包、登记/测试/启用 MCP 服务（仅服务端调用） | `/api/assistant/skills*`、`/api/assistant/mcp*`、`pages/aiextensions/ExtensionCenterPage.tsx` |
 | 管理与排障 | 用户、审计日志、系统状态、CSV 导出 | `/api/audit-logs`、`/api/health`、`/api/meta`、`/api/metrics` |
-| 多库与面雨量 | 多库横向概览、面雨量算术平均估算 | `/api/dashboard/multi-site`、`/api/dashboard/areal-rainfall` |
+| 多库与面雨量 | 多库横向概览；多站面雨量算术平均/格网近似泰森多边形、1/3/24h 窗口、站点权重、IDW 降雨分布网格 | `app/services/areal.py`、`/api/dashboard/multi-site`、`/api/dashboard/areal-rainfall`、`pages/monitoring/RainfallGrid.tsx` |
 | 孪生回放与定位 | 240 点快照时间轴、播放/倍速/回到实时、平台告警点击定位三维测点 | `demos/reservoir-twin/common/replay.js`、`ReplayPanel.vue`、`AlarmList.vue`；浏览器实测 + `checks/replay.mjs` |
 | 视频水尺值守（第 1 期） | 4 个水尺点位、识别记录、读数诊断、人工复核留痕、水尺标定台账、样图/上传识别（经独立 gauge 服务）；样图多帧合成演示视频与模拟演示图均明确标注；实时视频未接入时不展示直播画面 | `api/video_gauge.py`、`video_channels`/`gauge_calibrations`/`gauge_readings`、`pages/video-gauge/VideoGaugePage.tsx`、`gauge/scripts/make_demo_assets.py`；桌面 1280×720 实测；GB28181/云台/切片仍为外部依赖 |
 | 视频与曲线收口（2026-10-28） | 视频水位超限接入统一预警（规则“视频水位超汛限”，仅质量正常的视频观测触发）；视频通道新增/编辑/绑定测站/离线预览；库容曲线 CSV 导入与特征水位校核；泄流曲线录入与出库流量试算 | `api/operations.py`、`api/video_gauge.py`、`pages/devices/DevicesPages.tsx`、`pages/registry/RegistryPages.tsx`；`tests/test_video_gauge.py`、`tests/test_video_sync.py`；浏览器实测 |
 | 工情与库容（2026-10-28） | 闸门启闭操作票（申请/批准/执行/取消，执行结果人工填写，不按遥测补造）；水位—库容曲线录入与演示概化；纳雨能力、入库反推、目标水位反推使用库容曲线；视频复核确认后写入 `measurements`（`source=video`，样例/模拟与未率定标定标为可疑，不进入过程线） | `models.GateOperation`、`api/operations.py`、`api/video_gauge.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/forecast/ForecastExtensions.tsx`；`tests/test_capacity.py`、`tests/test_gate_operations.py`、`tests/test_video_sync.py`；迁移 `f8a9b0c1d2e3` |
+| 调度与值班闭环（2026-10-29） | 按“监测→预报→预警→调度决策→闸门操作→记录复盘→报表”补齐：调度计划（年度/汛期/兴利/应急、特征水位、最大下泄）、调度指令（拟令/下达/回令/关闭/取消，可关联操作票）、操作票迁入调度运用；值班安排、交接班、叫应台账与叫应率（按人工应答口径，发送成功不计应答）；知识库/管理台账附件上传 | `models.DispatchPlan/DispatchOrder/DutyShift/CalloutRecord`、`api/dispatch.py`、`api/duty.py`、`pages/dispatch/*`、`pages/duty/*`、迁移 `c9d0e1f2a3b4`；`tests/test_dispatch.py`、`tests/test_duty.py`、`tests/test_attachments.py`；桌面 1440×900 浏览器实测 |
 | 信息架构（2026-10-28） | 按四川水库管理系统对齐一级模块；新增综合监测扩展、运行管理扩展、设备管理、预测预报扩展共 22 个页面：工情、气象、白蚁、入侵、数据质量、水库名录、库容曲线、安全鉴定、病险、除险加固、降等报废、督查、考核、设备监控、测站、视频通道、报送、拦截、纳雨、监测预警、正反演、溃坝影响；有接口的 13 个页面直连现有 API（工情、数据质量、水库名录、库容曲线、安全鉴定、除险加固、设备监控、测站、视频通道、报送、拦截、纳雨能力、正反演），其余 9 个只登记接入清单，不展示示意数据 | `layouts/AppLayout.tsx`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/devices/DevicesPages.tsx`、`pages/forecast/ForecastExtensions.tsx`、`components/ModulePlaceholder.tsx`；浏览器逐页实测 + `scripts/e2e_smoke.py` |
 | 体验 | 中文 locale、打印样式、演示数据角标、移动端全页 390×844 无横向溢出 | 浏览器实测（见 §2） |
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
@@ -56,7 +57,7 @@
 | 运维体检 | `GET /api/ops/summary`；资产/工单/鉴定/测站/巡检/隐患汇总，0–100 健康分与问题清单 |
 | 流量推算 | `DischargeCurve`、`/api/ops/discharge`；坝前水位-出库流量曲线，未率定明确警告 |
 | 闸门开度 | 新测点 `QS-GATE-01`（metric=gate）、`/api/ops/gate`；总览/管护页展示 |
-| 简化洪水预报 | `app/services/forecast.py`、`/api/forecast/reservoir`；水量平衡 + 预报/情景面雨量 + 库容曲线；超汛限/坝顶警告；`/api/forecast/rainfall` 导入预报、`/rainfall/fetch` 拉取 Open-Meteo 免费源；`/api/forecast/warning` 生成预报预警 |
+| 简化洪水预报 | `app/services/forecast.py`、`/api/forecast/reservoir`；水量平衡 + 预报/情景面雨量 + 库容曲线；超汛限/坝顶警告；`/api/forecast/rainfall` 导入预报、`/rainfall/fetch` 拉取 Open-Meteo 免费源；`/weather` 返回气象模式当前要素；`/api/forecast/warning` 生成预报预警；有 `flow` 测站时优先用实测出库 |
 | 库容曲线/入库反推 | `CapacityCurve`、`ForecastRun`；`/api/forecast/capacity-curve`、`/inflow`、`/reverse`、`/run`、`/accuracy`；曲库插值、纳雨能力、入库流量反推、预报留痕与 MAE/RMSE | 实测断面率定、专业模型 |
 | 自动预报/到报率 | `forecast_jobs`、`/api/monitoring/completeness`；定时拉气象、算水位、留痕、同步预警；按测站间隔算应有/实际/缺报/完整率 | 授权气象源、现场网络 |
 | 闸门情景预演 | `/api/forecast/rehearsal`；开度线性缩放出库流量，输出降幅/下泄量，标注非调度依据 |
@@ -159,14 +160,14 @@
 | 16 | 数据底板 | 🟡 | 三维同源产物 `/twin-app/` 接入平台实时数据；平台与三维双向定位/视角/巡航；一张图含堤防/危险源 | 真实 DEM/倾斜摄影/BIM/水下地形；真实视频源 |
 | 17 | 等保/密码/信创 | ❌ | 已有 RBAC、审计、登录锁定、密码策略、安全头 | 等保测评、国密、麒麟/统信/达梦/金仓适配 |
 | 18 | 一张图/驾驶舱 | ✅ | 单库工程一张图：地图优先、离线库区底图、六态与质量回退、视频点/隐患/巡查轨迹、测距测面框选全屏、统一搜索/深链、24h 过程线、结论卡 | 客户影像/测绘底图；实时视频；时间回放；多库监管一张图 |
-| 19 | 雨水情测报 | ✅ | 总览、测站、时序、水位/雨量月报、页面 | 真实设备与比测 |
+| 19 | 雨水情测报 | ✅ | 总览、测站、时序、多站面雨量/泰森多边形/降雨分布、实测出库流量对照、水位/雨量月报、水情月报（HTML/Word）、水情简报、页面 | 真实设备与比测、授权气象源 |
 | 20 | 安全监测 | 🟡 | 渗压/位移接入、时序、预警、汇总报表、页面 | 浸润线、相关图、完整整编 |
 | 21 | 视频监控平台 | ❌ | 同 #6 | 同 #6 |
 | 22 | 监测预警 | ✅ | 阈值/变化率/趋势/外推/复合；四级/冷却/抑制/自动恢复/确认关闭/审计；未确认升级叫应；Webhook + 短信留痕；`/metrics` 计数 | 短信实名模板报备、与现场预案联动 |
 | 23 | 智能巡检 | ✅ | 点位/路线/任务/记录/照片/隐患/QR/离线队列/轨迹 | 真机现场验收、轨迹纠偏、考核 |
 | 24 | 六项机制 | ✅ | 危险源/L×C/研判/防范/队伍物资/处置/责任；差距清单 | 与地方风险清单模板对齐 |
 | 25 | 矩阵四专题 | ✅ | 四全/四制/四预/四管页面；台账/知识库驱动；预报预演有简化模型 | 正式预案/演练资料、专业模型 |
-| 26 | 洪水预报/联合调度 | 🟡 | 简化水量平衡 + 库容曲线 + 预报面雨量导入/Open-Meteo 联调源 + 入库反推 + 预报预警闭环 + 预报误差 + 反向推演 + 闸门预演，显著标注非调度依据 | 专业模型合作、多库联合调度、淹没推演、授权气象源 |
+| 26 | 洪水预报/联合调度 | 🟡 | 简化水量平衡 + 库容曲线 + 预报面雨量导入/Open-Meteo 联调源 + 实测出库/入库反推 + 预报预警闭环 + 预报误差 + 反向推演 + 闸门预演 + 预报成果进月报/简报/省报包，显著标注非调度依据 | 专业模型合作、多库联合调度、淹没推演、授权气象源 |
 | 27 | 移动端 | ✅ | PWA、离线壳、拍照、离线队列、扫码、轨迹 | 原生壳、真机弱网验收 |
 | 28 | Agent 助手 | ✅ | Agent 助手：多轮 + 9 工具 + SSE + 留痕 + 技能包 + MCP 扩展；未配置降级本地 | 行业语料、评测集、私有化模型、真实 MCP 服务联调 |
 | 29 | 堤防运管专题 | ✅ | 分段台账/风险/责任人/巡查/地图图层 | 真实堤防测绘与桩号坐标 |

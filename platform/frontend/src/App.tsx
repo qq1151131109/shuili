@@ -48,10 +48,14 @@ const StationsPage = lazy(() => import('./pages/devices/DevicesPages').then((m) 
 const ReportingPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.ReportingPage })));
 const RejectedPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.RejectedPage })));
 const VideoChannelsPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.VideoChannelsPage })));
+const BriefingPage = lazy(() => import('./pages/forecast/BriefingPage').then((m) => ({ default: m.BriefingPage })));
 const RainCapacityPage = lazy(() => import('./pages/forecast/ForecastExtensions').then((m) => ({ default: m.RainCapacityPage })));
 const ForecastWatchPage = lazy(() => import('./pages/forecast/ForecastExtensions').then((m) => ({ default: m.ForecastWatchPage })));
 const InversionPage = lazy(() => import('./pages/forecast/ForecastExtensions').then((m) => ({ default: m.InversionPage })));
 const DamBreakPage = lazy(() => import('./pages/forecast/ForecastExtensions').then((m) => ({ default: m.DamBreakPage })));
+const DispatchPage = lazy(() => import('./pages/dispatch/DispatchPage').then((m) => ({ default: m.DispatchPage })));
+const DutyPage = lazy(() => import('./pages/duty/DutyPage').then((m) => ({ default: m.DutyPage })));
+const IngestPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.IngestPage })));
 
 function ProtectedRoutes() {
   const { user, loading } = useAuth();
@@ -69,6 +73,7 @@ function ProtectedRoutes() {
             <Route path="/" element={<Navigate to={user?.role === 'inspector' ? '/inspection' : '/overview'} replace />} />
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/alarms" element={<AlarmsPage />} />
+            <Route path="/duty" element={<DutyPage />} />
             <Route path="/monitoring/rain" element={<MonitoringPage kind="rain" />} />
             <Route path="/monitoring/safety" element={<MonitoringPage kind="safety" />} />
             <Route path="/monitoring/gate" element={<GatePage />} />
@@ -89,10 +94,13 @@ function ProtectedRoutes() {
             <Route path="/devices/reporting" element={<ReportingPage />} />
             <Route path="/devices/rejected" element={<RejectedPage />} />
             <Route path="/devices/video" element={<VideoChannelsPage />} />
+            <Route path="/devices/ingest" element={<IngestPage initialTab="batches" />} />
+            <Route path="/forecast/briefing" element={<BriefingPage />} />
             <Route path="/forecast/capacity" element={<RainCapacityPage />} />
             <Route path="/forecast/watch" element={<ForecastWatchPage />} />
             <Route path="/forecast/inversion" element={<InversionPage />} />
             <Route path="/forecast/dambreak" element={<DamBreakPage />} />
+            <Route path="/dispatch" element={<DispatchPage />} />
             <Route path="/knowledge" element={<KnowledgePage />} />
             <Route path="/matrix" element={<MatrixPage />} />
             <Route path="/risk" element={<RiskPage />} />

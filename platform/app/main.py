@@ -40,6 +40,8 @@ from .api import (
     auth,
     core,
     dike,
+    dispatch,
+    duty,
     forecast,
     ingest,
     inspections,
@@ -265,6 +267,8 @@ def create_app() -> FastAPI:
         dike.router,
         risk.router,
         operations.router,
+        dispatch.router,
+        duty.router,
         quality.router,
         stations.router,
         knowledge.router,
@@ -398,19 +402,29 @@ def create_app() -> FastAPI:
 
     @app.get("/uploads/{path:path}", include_in_schema=False)
     def serve_upload(path: str, request: Request, db: Session = Depends(get_db)):
+        # 显式 Bearer 优先于附件 Cookie：同一浏览器里可能有其他会话的 Cookie，
+        # API 客户端带 Bearer 时不能被它覆盖。
+        authorization = request.headers.get("Authorization", "")
         cookie_token = request.cookies.get("ros_upload")
-        if cookie_token:
+        if authorization.lower().startswith("bearer "):
+            user = user_from_token(authorization[7:].strip(), db)
+        elif cookie_token:
             user = user_from_scoped_token(cookie_token, db, "upload")
         else:
-            authorization = request.headers.get("Authorization", "")
-            if not authorization.lower().startswith("bearer "):
-                raise HTTPException(status_code=401, detail="未登录")
-            user = user_from_token(authorization[7:].strip(), db)
+            raise HTTPException(status_code=401, detail="未登录")
         candidate = (upload_dir / path).resolve()
         if not candidate.is_relative_to(upload_dir):
             raise HTTPException(status_code=404, detail="附件不存在")
         parts = Path(path).parts
-        if len(parts) >= 2 and parts[0] in {"inspections", "certificates", "video-gauge"}:
+        if (
+            len(parts) >= 2
+            and parts[0] in {"inspections", "certificates", "video-gauge", "knowledge", "management"}
+            and parts[1] == "global"
+            and parts[0] == "knowledge"
+        ):
+            # 全局制度/规范对所有登录用户可见，与知识库列表口径一致
+            pass
+        elif len(parts) >= 2 and parts[0] in {"inspections", "certificates", "video-gauge", "knowledge", "management"}:
             try:
                 site_id = int(parts[1])
             except ValueError as exc:

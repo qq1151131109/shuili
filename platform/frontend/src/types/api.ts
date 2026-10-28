@@ -188,6 +188,8 @@ export interface KnowledgeDocument {
   content: string;
   tags: string[];
   source?: string | null;
+  file_url?: string;
+  file_name?: string;
 }
 
 export interface InspectionPoint {

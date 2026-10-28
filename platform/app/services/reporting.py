@@ -18,10 +18,109 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
-from ..models import Alarm, Measurement, ProvincePushLog, Site, Station
+from ..models import Alarm, ForecastRun, Measurement, ProvincePushLog, Site, Station
+from . import areal, capacity, forecast, forecast_runs, rainfall_forecast
 from .metrics import unit_for
 
 USER_AGENT = "reservoir-os-reporting/1.0"
+
+
+def _hydrology_snapshot(db: Session, site: Site) -> dict:
+    """省报附加的水情块：面雨量、降雨预报、预报留痕、误差与纳雨能力。
+
+    所有字段都带 available/source 标记；未接入或未计算时明确为空，不用 0 冒充。
+    """
+    observed = areal.estimate(db, site.id, 24, method="arithmetic", windows=(1, 3, 24), with_grid=False)
+    rain = rainfall_forecast.latest_forecast(db, site.id, hours=24)
+
+    latest_run = db.scalars(
+        select(ForecastRun)
+        .where(ForecastRun.site_id == site.id)
+        .order_by(ForecastRun.issued_at.desc(), ForecastRun.id.desc())
+        .limit(1)
+    ).first()
+    run_payload = None
+    if latest_run is not None:
+        predicted = latest_run.predicted or []
+        peak = max(
+            (point for point in predicted if isinstance(point.get("level"), (int, float))),
+            key=lambda point: point["level"],
+            default=None,
+        )
+        run_payload = {
+            "available": True,
+            "issued_at": latest_run.issued_at.isoformat(),
+            "hours": latest_run.hours,
+            "model": latest_run.model,
+            "current_level": latest_run.current_level,
+            "rain_source": latest_run.rain_source,
+            "rain_is_demo": latest_run.rain_is_demo,
+            "total_rain_mm": latest_run.total_rain_mm,
+            "peak_level": round(peak["level"], 3) if peak else None,
+            "peak_ts": peak.get("ts") if peak else None,
+        }
+
+    accuracy = forecast_runs.accuracy(db, site.id, limit=20)
+    accuracy_rows = [row for row in accuracy.get("runs", []) if row.get("mae_m") is not None]
+    accuracy_payload = None
+    if accuracy_rows:
+        weights = [max(1, int(row.get("matched") or 1)) for row in accuracy_rows]
+        weight_sum = sum(weights)
+        accuracy_payload = {
+            "runs": len(accuracy_rows),
+            "samples": sum(int(row.get("matched") or 0) for row in accuracy_rows),
+            "mae_m": round(sum(row["mae_m"] * weight for row, weight in zip(accuracy_rows, weights)) / weight_sum, 3),
+            "rmse_m": round(sum(row["rmse_m"] * weight for row, weight in zip(accuracy_rows, weights)) / weight_sum, 3),
+            "bias_m": round(sum(row["bias_m"] * weight for row, weight in zip(accuracy_rows, weights)) / weight_sum, 3),
+        }
+
+    water = forecast.latest_water(db, site.id)
+    curve = capacity.curve_for_site(db, site.id)
+    rain_capacity = None
+    if water is not None and site.flood_limit_level is not None:
+        rain_capacity = capacity.rain_capacity(
+            site, curve, float(water[1]), site.flood_limit_level, 0.35
+        )
+        rain_capacity["capacity_curve_calibrated"] = bool(curve and curve.calibrated)
+
+    return {
+        "areal_rainfall": {
+            "available": bool(observed.get("available")),
+            "hours": 24,
+            "mean_mm": observed.get("mean_mm"),
+            "method": observed.get("method_label"),
+            "window_totals": observed.get("window_totals") or {},
+            "stations": [
+                {
+                    "station_id": row["station_id"],
+                    "station_name": row["station_name"],
+                    "total_mm": row["total_mm"],
+                    "samples": row["samples"],
+                    "no_data": row["no_data"],
+                }
+                for row in observed.get("stations") or []
+            ],
+            "note": observed.get("note"),
+        },
+        "rainfall_forecast": {
+            "available": bool(rain.get("available")),
+            "source": rain.get("source"),
+            "source_label": rain.get("source_label"),
+            "is_demo": bool(rain.get("is_demo")),
+            "issued_at": rain.get("issued_at"),
+            "valid_to": rain.get("valid_to"),
+            "stale": rain.get("stale"),
+            "totals": rain.get("totals") or {},
+            "note": rain.get("note") or rain.get("reason"),
+        },
+        "forecast": run_payload,
+        "accuracy": accuracy_payload,
+        "rain_capacity": rain_capacity,
+        "disclaimer": (
+            "预报成果由平台简化水量平衡模型计算，不是专业洪水预报，不得作为调度依据，"
+            "不得以水文机构名义对外发布。"
+        ),
+    }
 
 
 def build_payload(db: Session, site: Site) -> dict:
@@ -58,7 +157,7 @@ def build_payload(db: Session, site: Site) -> dict:
         .limit(50)
     ).all()
     return {
-        "version": "1.0",
+        "version": "1.1",
         "batch_id": uuid.uuid4().hex,
         "generated_at": platform_now().isoformat(),
         "site": {
@@ -87,6 +186,7 @@ def build_payload(db: Session, site: Site) -> dict:
             "measurement_count": len(measurements),
             "open_alarms": len(alarms),
         },
+        "hydrology": _hydrology_snapshot(db, site),
     }
 
 

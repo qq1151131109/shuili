@@ -170,6 +170,107 @@ def fetch_open_meteo(site: Site) -> list[dict]:
     return [{"valid_at": key, "mm": value} for key, value in sorted(points.items())]
 
 
+_WEATHER_CACHE: dict[int, tuple[float, dict]] = {}
+WIND_LABELS = ["北", "东北", "东", "东南", "南", "西南", "西", "西北"]
+
+
+def _number(value, digits: int) -> float | None:
+    try:
+        if value is None:
+            return None
+        return round(float(value), digits)
+    except (TypeError, ValueError):
+        return None
+
+
+def _wind_label(degrees) -> str:
+    try:
+        return WIND_LABELS[int(((float(degrees) % 360) + 22.5) // 45) % 8]
+    except (TypeError, ValueError):
+        return "—"
+
+
+def current_weather(site: Site, *, force: bool = False) -> dict:
+    """当前气象要素与未来 48 小时气温/降水。
+
+    返回的是气象模式的分析/预报值，不是本站气象站实测；页面必须按此口径标注。
+    结果在进程内短时缓存，避免每次打开页面都请求外部服务。
+    """
+    info = provider_info()
+    if not info["configured"]:
+        return {"configured": False, "provider": info, "note": info["note"]}
+    if site.lon is None or site.lat is None:
+        raise WeatherError("水库未登记经纬度，无法拉取气象数据")
+    now = platform_now()
+    ttl_seconds = min(max(1, settings.weather_cache_minutes), 10) * 60
+    cached = _WEATHER_CACHE.get(site.id)
+    if cached and not force and now.timestamp() - cached[0] < ttl_seconds:
+        return cached[1]
+
+    params = {
+        "latitude": site.lat,
+        "longitude": site.lon,
+        "current": "temperature_2m,relative_humidity_2m,precipitation,surface_pressure,wind_speed_10m,wind_direction_10m",
+        "hourly": "precipitation,temperature_2m",
+        "timezone": settings.timezone,
+        "forecast_days": 2,
+    }
+    try:
+        with httpx.Client(
+            timeout=settings.weather_timeout_seconds,
+            transport=httpx.HTTPTransport(local_address="0.0.0.0"),
+        ) as client:
+            response = client.get(settings.weather_api_base, params=params)
+        response.raise_for_status()
+        payload = response.json()
+    except httpx.HTTPError as exc:
+        raise WeatherError(f"气象数据请求失败：{exc}") from exc
+    except ValueError as exc:
+        raise WeatherError("气象数据返回的不是有效 JSON") from exc
+    if payload.get("error"):
+        raise WeatherError(f"气象数据返回错误：{payload.get('reason') or '未知原因'}")
+
+    current = payload.get("current") or {}
+    hourly = payload.get("hourly") or {}
+    times = hourly.get("time") or []
+    rains = hourly.get("precipitation") or []
+    temps = hourly.get("temperature_2m") or []
+    hourly_points = []
+    for index, raw_time in enumerate(times):
+        try:
+            ts = datetime.fromisoformat(str(raw_time))
+        except ValueError:
+            continue
+        if ts < now - timedelta(hours=1) or ts > now + timedelta(hours=48):
+            continue
+        hourly_points.append(
+            {
+                "ts": ts.isoformat(),
+                "precipitation_mm": max(0.0, float(rains[index] or 0)) if index < len(rains) else None,
+                "temperature_c": _number(temps[index] if index < len(temps) else None, 1),
+            }
+        )
+    result = {
+        "configured": True,
+        "provider": info,
+        "fetched_at": now.isoformat(),
+        "observation_time": str(current.get("time") or ""),
+        "current": {
+            "temperature_c": _number(current.get("temperature_2m"), 1),
+            "humidity_pct": _number(current.get("relative_humidity_2m"), 0),
+            "precipitation_mm": _number(current.get("precipitation"), 2),
+            "pressure_hpa": _number(current.get("surface_pressure"), 1),
+            "wind_speed_ms": _number(current.get("wind_speed_10m"), 1),
+            "wind_direction_deg": _number(current.get("wind_direction_10m"), 0),
+            "wind_direction_label": _wind_label(current.get("wind_direction_10m")),
+        },
+        "hourly": hourly_points,
+        "note": "Open-Meteo 模式分析/预报值，不是本站气象站实测；仅用于联调演示，不能作为气象部门正式产品引用。",
+    }
+    _WEATHER_CACHE[site.id] = (now.timestamp(), result)
+    return result
+
+
 def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
     info = provider_info()
     if not info["configured"]:

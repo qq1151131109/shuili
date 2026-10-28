@@ -140,3 +140,219 @@ INTEGRITY_TEMPLATE = Environment(autoescape=True).from_string(
 <div class="stamp">编制单位（盖章）：{{ site.manager or '____________' }}<br>报告日期：{{ year }} 年 {{ month }} 月 __ 日</div>
 </body></html>"""
 )
+
+
+HYDROLOGY_TEMPLATE = Environment(autoescape=True).from_string(
+    """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>{{ site.name }} 水情月报（{{ year }}年{{ month }}月）</title>
+<style>
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:32px;color:#1f2937;}
+  h1{font-size:22px;text-align:center;margin-bottom:4px}
+  h2{font-size:16px;margin-top:26px;border-left:4px solid #1f4e78;padding-left:8px}
+  .meta{text-align:center;color:#6b7280;margin-bottom:20px}
+  table{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px}
+  th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:center}
+  th{background:#1f4e78;color:#fff}
+  .note{color:#6b7280;font-size:12px;margin-top:8px}
+  .warn{color:#b45309;font-size:12px;margin-top:8px}
+  .kpi{display:flex;gap:12px;margin-top:10px;flex-wrap:wrap}
+  .kpi div{flex:1;min-width:170px;border:1px solid #e5e7eb;border-radius:6px;padding:10px}
+  .kpi b{display:block;font-size:20px;color:#1f4e78}
+  .chart{width:100%;max-width:760px;border:1px solid #e5e7eb;border-radius:6px;margin:8px 0}
+  .sign{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .sign div{border:1px solid #d1d5db;padding:14px;min-height:72px}
+  .stamp{margin-top:18px;text-align:right;color:#6b7280}
+</style></head><body>
+<h1>{{ site.name }} 水情月报</h1>
+<div class="meta">{{ year }} 年 {{ month }} 月 · 生成时间 {{ generated_at }}</div>
+
+<h2>一、雨情</h2>
+{% if rain_rows %}
+<table><tr><th>雨量站</th><th>月雨量（mm）</th><th>最大日雨量（mm）</th><th>最大日雨量日期</th><th>雨日（≥0.1mm）</th><th>有效样本</th></tr>
+{% for row in rain_rows %}
+<tr><td>{{ row.name }}</td><td>{{ row.total_mm }}</td><td>{{ row.max_daily_mm }}</td><td>{{ row.max_day }}</td><td>{{ row.rain_days }}</td><td>{{ row.samples }}</td></tr>
+{% endfor %}
+</table>
+<div class="kpi">
+  <div><b>{{ areal_total_mm if areal_total_mm is not none else '—' }}</b>月面雨量（mm，算术平均）</div>
+  <div><b>{{ max_daily_mm if max_daily_mm is not none else '—' }}</b>单站最大日雨量（mm）</div>
+</div>
+<p class="note">月面雨量为各雨量站月累计雨量的算术平均；站点稀疏时只反映趋势，不是专业面雨量分析成果。</p>
+{% else %}
+<p class="note">本月无有效雨量观测，无法统计雨情。</p>
+{% endif %}
+
+<h2>二、水情</h2>
+{% if water_rows %}
+<table><tr><th>水位站</th><th>月最低（m）</th><th>月最高（m）</th><th>月平均（m）</th><th>月末水位（m）</th><th>样本</th></tr>
+{% for row in water_rows %}
+<tr><td>{{ row.name }}</td><td>{{ row.min }}</td><td>{{ row.max }}</td><td>{{ row.avg }}</td><td>{{ row.last }}</td><td>{{ row.count }}</td></tr>
+{% endfor %}
+</table>
+<div class="kpi">
+  <div><b>{{ current_storage_wan_m3 if current_storage_wan_m3 is not none else '—' }}</b>月末蓄水量（万m³）</div>
+  <div><b>{{ storage_pct if storage_pct is not none else '—' }}{{ '%' if storage_pct is not none else '' }}</b>占总库容</div>
+  <div><b>{{ '已率定' if capacity_curve and capacity_curve.calibrated else ('未率定' if capacity_curve else '未录入') }}</b>库容曲线状态</div>
+</div>
+{% if current_storage_wan_m3 is not none and not (capacity_curve and capacity_curve.calibrated) %}
+<p class="warn">蓄水量由未率定库容曲线换算，存在系统偏差，只作趋势参考。</p>
+{% endif %}
+{% else %}
+<p class="note">本月无有效水位观测。</p>
+{% endif %}
+
+<h2>三、预报与误差</h2>
+{% if accuracy %}
+<div class="kpi">
+  <div><b>{{ accuracy.runs }}</b>本月参与检验的预报次数</div>
+  <div><b>{{ accuracy.mae_m }}</b>平均绝对误差 MAE（m）</div>
+  <div><b>{{ accuracy.rmse_m }}</b>均方根误差 RMSE（m）</div>
+  <div><b>{{ accuracy.bias_m }}</b>平均偏差 Bias（m）</div>
+  <div><b>{{ accuracy.samples }}</b>对比样本</div>
+</div>
+{% else %}
+<p class="note">本月没有已到期可检验的预报留痕，误差统计从下次记录预报后开始积累。</p>
+{% endif %}
+{% if run_rows %}
+<table><tr><th>发布时间</th><th>预见期</th><th>雨量来源</th><th>预见期雨量（mm）</th><th>起报水位（m）</th><th>预报峰值（m）</th><th>峰值时间</th></tr>
+{% for run in run_rows %}
+<tr><td>{{ run.issued_at }}</td><td>{{ run.hours }} h</td><td>{{ run.rain_source }}{{ '（演示）' if run.rain_is_demo else '' }}</td><td>{{ run.total_rain_mm }}</td><td>{{ run.current_level }}</td><td>{{ run.peak_level if run.peak_level is not none else '—' }}</td><td>{{ run.peak_ts }}</td></tr>
+{% endfor %}
+</table>
+<p class="note">仅列本月最近 {{ run_rows | length }} 次预报留痕，共 {{ run_count }} 次；{{ accuracy_note }}</p>
+{% else %}
+<p class="note">本月没有预报留痕。</p>
+{% endif %}
+<p class="warn">{{ disclaimer }}</p>
+
+<h2>四、纳雨能力</h2>
+{% if rain_capacity and rain_capacity.available %}
+<div class="kpi">
+  <div><b>{{ rain_capacity.capacity_mm if rain_capacity.capacity_mm is not none else '—' }}</b>剩余纳雨能力（mm）</div>
+  <div><b>{{ rain_capacity.remaining_storage_wan_m3 }}</b>剩余调蓄库容（万m³）</div>
+  <div><b>{{ rain_capacity.runoff_coeff if rain_capacity.runoff_coeff is not none else '—' }}</b>采用径流系数</div>
+</div>
+<p class="note">{{ rain_capacity.reason or '按库容曲线、集雨面积和径流系数估算，未计入前期土壤含水量与降雨时空分布。' }}</p>
+{% else %}
+<p class="note">{{ rain_capacity.reason if rain_capacity else '缺少当前水位或汛限水位，无法估算纳雨能力。' }}</p>
+{% endif %}
+
+<h2>五、预警</h2>
+<p>本月触发预警 {{ alarm_counts.total }} 条，其中一级 {{ alarm_counts.level1 }} 条、预报预警 {{ alarm_counts.forecast }} 条，期末未闭环 {{ alarm_counts.open }} 条。</p>
+{% if alarms %}
+<table><tr><th>时间</th><th>级别</th><th>内容</th><th>状态</th></tr>
+{% for alarm in alarms %}
+<tr><td>{{ alarm.triggered_at.strftime('%m-%d %H:%M') }}</td><td>{{ alarm.level }} 级</td><td>{{ alarm.message }}</td><td>{{ alarm.status }}</td></tr>
+{% endfor %}
+</table>
+{% else %}
+<p class="note">本月无预警。</p>
+{% endif %}
+
+<h2>六、附图</h2>
+{% for chart in charts %}
+<p><b>{{ chart.title }}</b></p>
+<img class="chart" src="data:image/png;base64,{{ chart.b64 }}" alt="{{ chart.title }}">
+{% else %}
+<p class="note">本月无可绘制的过程线。</p>
+{% endfor %}
+
+<h2>七、声明与签署</h2>
+<p class="warn">{{ disclaimer }}</p>
+<div class="sign">
+  <div><b>编制人</b><br><br>日期：____年__月__日</div>
+  <div><b>校核人</b><br><br>日期：____年__月__日</div>
+</div>
+<div class="stamp">编制单位（盖章）：{{ site.manager or '____________' }}<br>报告日期：{{ year }} 年 {{ month }} 月 __ 日</div>
+</body></html>"""
+)
+
+
+BRIEFING_TEMPLATE = Environment(autoescape=True).from_string(
+    """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>{{ site.name }} 水情简报</title>
+<style>
+  @page{size:A4;margin:12mm}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;padding:18px;color:#1f2937;background:#f5f7f9;font-size:12px}
+  .sheet{max-width:210mm;margin:0 auto;background:#fff;padding:18px 22px;border:1px solid #dbe3ea;border-radius:4px}
+  h1{font-size:20px;text-align:center;margin:0 0 4px}
+  .meta{text-align:center;color:#6b7280;margin-bottom:14px}
+  h2{font-size:14px;margin:16px 0 6px;border-left:4px solid #1f4e78;padding-left:8px}
+  table{border-collapse:collapse;width:100%;font-size:12px}
+  th,td{border:1px solid #d1d5db;padding:5px 7px;text-align:center}
+  th{background:#1f4e78;color:#fff;font-weight:600}
+  .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+  .kpi div{border:1px solid #e5e7eb;border-radius:4px;padding:8px}
+  .kpi span{display:block;color:#6b7280}
+  .kpi b{display:block;font-size:17px;color:#1f4e78;margin-top:2px}
+  .conclusion{border:1px solid #bcd5e6;background:#f2f8fc;border-radius:4px;padding:10px;line-height:1.7}
+  .warn{color:#b45309}
+  .note{color:#6b7280;font-size:11px;line-height:1.6}
+  .sign{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+  .sign div{border:1px solid #d1d5db;padding:10px;min-height:56px}
+  @media print{body{background:#fff;padding:0}.sheet{border:none;max-width:none;padding:0}}
+</style></head><body><div class="sheet">
+<h1>{{ site.name }} 水情简报</h1>
+<div class="meta">{{ site.code }} · {{ site.region or '—' }} · 简报时段 {{ period_label }} · 生成时间 {{ generated_at }}</div>
+
+<h2>一、当前水情</h2>
+<div class="kpi">
+  <div><span>库水位</span><b>{{ current_level if current_level is not none else '—' }} m</b></div>
+  <div><span>距汛限</span><b>{{ flood_gap_text }}</b></div>
+  <div><span>蓄水量</span><b>{{ current_storage_wan_m3 if current_storage_wan_m3 is not none else '—' }} 万m³</b></div>
+  <div><span>水位趋势</span><b>{{ trend_text }}</b></div>
+</div>
+<p class="note">水位观测时间 {{ water_ts or '—' }}；蓄水量由{{ '已率定' if capacity_curve and capacity_curve.calibrated else '未率定' }}库容曲线换算。</p>
+
+<h2>二、雨情</h2>
+<table><tr><th>时段</th><th>面雨量（mm）</th><th>说明</th></tr>
+<tr><td>近 1 小时</td><td>{{ observed_totals['1h'] if observed_totals else '—' }}</td><td rowspan="3">实况面雨量按{{ areal_method }}估算</td></tr>
+<tr><td>近 3 小时</td><td>{{ observed_totals['3h'] if observed_totals else '—' }}</td></tr>
+<tr><td>近 24 小时</td><td>{{ observed_totals['24h'] if observed_totals else '—' }}</td></tr>
+<tr><td>未来 1 小时（预报）</td><td>{{ forecast_totals['1h'] if forecast_totals else '—' }}</td><td rowspan="3">预报雨量来源：{{ rain_source_label or '暂无有效预报' }}</td></tr>
+<tr><td>未来 3 小时（预报）</td><td>{{ forecast_totals['3h'] if forecast_totals else '—' }}</td></tr>
+<tr><td>未来 24 小时（预报）</td><td>{{ forecast_totals['24h'] if forecast_totals else '—' }}</td></tr>
+</table>
+{% if rain_forecast_note %}<p class="note">{{ rain_forecast_note }}</p>{% endif %}
+
+<h2>三、预报结论</h2>
+{% if forecast %}
+<div class="kpi">
+  <div><span>预计最高水位</span><b>{{ forecast.peak_level }} m</b></div>
+  <div><span>峰值时间</span><b>{{ forecast.peak_ts }}</b></div>
+  <div><span>预见期</span><b>{{ forecast.hours }} h</b></div>
+  <div><span>预见期雨量</span><b>{{ forecast.rain_total_mm }} mm</b></div>
+</div>
+<p class="note">模型：{{ forecast.model }}；起报水位 {{ forecast.current_level }} m；{{ forecast.flood_text }}</p>
+{% else %}
+<p class="note">{{ forecast_reason or '当前没有可用的预报成果。' }}</p>
+{% endif %}
+
+<h2>四、纳雨能力</h2>
+<p>{{ capacity_text }}</p>
+
+<h2>五、预警与工程状态</h2>
+<p>未闭环预警 {{ alarm_counts.open }} 条（一级 {{ alarm_counts.level1 }} 条，预报预警 {{ alarm_counts.forecast }} 条）；测站在线 {{ station_online }}/{{ station_total }}{% if gate_text %}；{{ gate_text }}{% endif %}。</p>
+{% if alarms %}
+<table><tr><th>时间</th><th>级别</th><th>内容</th><th>状态</th></tr>
+{% for alarm in alarms %}
+<tr><td>{{ alarm.triggered_at.strftime('%m-%d %H:%M') }}</td><td>{{ alarm.level }} 级</td><td>{{ alarm.message }}</td><td>{{ alarm.status }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+
+<h2>六、值班结论</h2>
+<div class="conclusion">{{ conclusion }}</div>
+<p class="warn">{{ disclaimer }}</p>
+
+<h2>七、签批</h2>
+<div class="sign">
+  <div><b>值班人</b><br><br>日期：____年__月__日</div>
+  <div><b>审核人</b><br><br>日期：____年__月__日</div>
+  <div><b>带班领导</b><br><br>日期：____年__月__日</div>
+</div>
+<p class="note">本简报由平台根据已接入测站与预报留痕自动生成，供值班会商参考；对外发布须按《水文条例》由有权机构统一发布。</p>
+</div></body></html>"""
+)

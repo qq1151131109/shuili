@@ -268,7 +268,7 @@ export function OverviewPage() {
               </div>
               <div className={`conclusion-item ${data?.open_alarms ? 'warn' : ''}`}>
                 <strong>{alarmConclusion}</strong>
-                <span>未处置不等于未闭环；进入预警页可确认、关闭并查看叫应记录。</span>
+                <span>未处置不等于未闭环；进入预警页可确认、关闭并查看通知记录，叫应应答在值班交接中登记。</span>
               </div>
               <div className={`conclusion-item ${offline.length ? 'warn' : ''}`}>
                 <strong>{stationConclusion}</strong>
@@ -283,6 +283,7 @@ export function OverviewPage() {
             </div>
             <Space wrap className="quick-actions">
               <Button size="small" type="primary" onClick={() => navigate('/alarms')}>处置预警</Button>
+              <Button size="small" onClick={() => navigate('/duty')}>值班交接</Button>
               <Button size="small" onClick={() => navigate('/inspection')}>去巡检</Button>
               <Button size="small" onClick={() => navigate('/profile')}>一库一档</Button>
             </Space>

@@ -386,8 +386,8 @@ export function VideoGaugePage() {
   return (
     <div className="page-wrap vg-page">
       <PageHeader
-        title="视频水尺"
-        description="水尺点位、识别记录与人工复核"
+        title="视频识别复核"
+        description="视频是水位采集手段；这里管理点位、标定、识别记录与人工复核，确认后写入监测主链"
         extra={
           <Space wrap>
             <Tag color={onlineChannels > 0 ? 'success' : 'default'}>{onlineChannels > 0 ? '视频已接入' : '实时视频未接入'}</Tag>

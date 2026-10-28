@@ -65,6 +65,10 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "capacity_curves",
         "forecast_runs",
         "gate_operations",
+        "dispatch_plans",
+        "dispatch_orders",
+        "duty_shifts",
+        "callout_records",
     } <= tables
     columns = {
         row[1]
@@ -118,7 +122,11 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
     reading_columns = {row[1] for row in connection.execute("pragma table_info(gauge_readings)")}
     assert "measurement_id" in reading_columns
     operation_columns = {row[1] for row in connection.execute("pragma table_info(gate_operations)")}
-    assert {"operation_type", "target_opening_pct", "after_opening_pct", "status", "approver"} <= operation_columns
+    assert {"operation_type", "target_opening_pct", "after_opening_pct", "status", "approver", "dispatch_order_id"} <= operation_columns
+    knowledge_columns = {row[1] for row in connection.execute("pragma table_info(knowledge_docs)")}
+    assert {"file_url", "file_name"} <= knowledge_columns
+    management_columns = {row[1] for row in connection.execute("pragma table_info(management_records)")}
+    assert "file_name" in management_columns
     measurement_indexes = {
         row[1] for row in connection.execute("pragma index_list(measurements)")
     }

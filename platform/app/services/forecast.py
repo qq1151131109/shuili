@@ -123,6 +123,36 @@ def water_station(db: Session, site_id: int) -> Station | None:
     ).first()
 
 
+def flow_station(db: Session, site_id: int) -> Station | None:
+    """出库流量测站。有实测时优先于水位—流量曲线。"""
+    return db.scalars(
+        select(Station).where(Station.site_id == site_id, Station.metric == "flow").order_by(Station.id)
+    ).first()
+
+
+def latest_outflow(db: Session, site_id: int, max_age_hours: float = 3.0) -> tuple | None:
+    """最近一条有效出库流量实测 (ts, value, station_name)，过旧视为不可用。"""
+    station = flow_station(db, site_id)
+    if station is None:
+        return None
+    row = db.execute(
+        select(Measurement.ts, Measurement.value)
+        .where(
+            Measurement.site_id == site_id,
+            Measurement.station_id == station.id,
+            Measurement.metric == "flow",
+            Measurement.quality == "ok",
+        )
+        .order_by(Measurement.ts.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    if platform_now() - row[0] > timedelta(hours=max_age_hours):
+        return None
+    return (row[0], float(row[1]), station.name)
+
+
 def discharge_curve(db: Session, site_id: int, station_id: int | None = None) -> DischargeCurve | None:
     """坝前水位—出库流量曲线。"""
     return _curve(db, site_id, station_id)
@@ -188,9 +218,21 @@ def build_forecast(
         rain_source = "用户设定情景" if rain_mm is not None else "近期实测延续"
     total_rain = round(sum(profile), 2)
     curve = _curve(db, site.id, station.id if station else None)
-    base_outflow = _curve_flow(curve, current_level) if outflow_m3s is None else max(0.0, outflow_m3s)
-    if base_outflow <= 0 and outflow_m3s is None:
-        base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
+    measured = latest_outflow(db, site.id) if outflow_m3s is None else None
+    if outflow_m3s is not None:
+        base_outflow = max(0.0, outflow_m3s)
+        outflow_source = "用户指定出库流量"
+    elif measured is not None:
+        base_outflow = max(0.0, measured[1])
+        outflow_source = f"出库流量实测（{measured[2]}）"
+    else:
+        base_outflow = _curve_flow(curve, current_level)
+        outflow_source = "水位-流量曲线" if curve else "默认估计"
+        if base_outflow <= 0:
+            # 当前水位低于泄流曲线起点时，按最小下泄估计，避免外推成完全不泄流。
+            base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
+            if curve is not None:
+                outflow_source = "水位-流量曲线（低于泄流起点，按最小下泄估计）"
     base_inflow = max(0.0, slope * surface * 1e6 / 3600)
     recession = max(0.0, -slope * surface * 1e6 / 3600)
     dead_level = site.dead_level if site.dead_level is not None else current_level - 10
@@ -260,15 +302,18 @@ def build_forecast(
         warnings.append("预报最高水位达到或超过坝顶高程，属极端情景，必须立即组织人工会商并按预案处置。")
     elif site.flood_limit_level is not None and summary["max_level"] >= site.flood_limit_level:
         warnings.append("预报最高水位超过汛限水位，应提前会商预泄方案并报调度权限单位批准。")
-    if curve is None:
-        warnings.append("未配置水位-流量曲线，出库流量采用默认估计值。")
-    elif not curve.calibrated:
-        warnings.append("水位-流量曲线未率定，流量与库水位变化存在系统偏差。")
-    if curve is not None and (
-        (curve.min_level is not None and current_level < curve.min_level)
-        or (curve.max_level is not None and current_level > curve.max_level)
-    ):
-        warnings.append("当前水位超出水位-流量曲线适用范围，出库流量推算不可靠。")
+    if measured is not None and platform_now() - measured[0] > timedelta(hours=1):
+        warnings.append("出库流量实测已超过 1 小时未更新，按最近实测值延续，需人工核对闸门运用。")
+    if measured is None:
+        if curve is None:
+            warnings.append("未配置水位-流量曲线，也没有出库流量实测，出库流量采用默认估计值。")
+        elif not curve.calibrated:
+            warnings.append("水位-流量曲线未率定，流量与库水位变化存在系统偏差。")
+        if curve is not None and (
+            (curve.min_level is not None and current_level < curve.min_level)
+            or (curve.max_level is not None and current_level > curve.max_level)
+        ):
+            warnings.append("当前水位超出水位-流量曲线适用范围，出库流量推算不可靠。")
     if hit_dead:
         warnings.append("演算触及死水位，实际调度受放水设施能力限制，结果偏保守。")
     if rain_meta and rain_meta.get("is_demo"):
@@ -289,7 +334,9 @@ def build_forecast(
         "rain_source": rain_source,
         "base_inflow_m3s": round(base_inflow, 3),
         "base_outflow_m3s": round(base_outflow + recession, 3),
-        "outflow_source": "水位-流量曲线" if curve else "默认估计",
+        "outflow_source": outflow_source,
+        "outflow_measured_at": measured[0].isoformat() if measured else None,
+        "outflow_measured_m3s": round(measured[1], 3) if measured else None,
         "curve_id": curve.id if curve else None,
         "curve_calibrated": curve.calibrated if curve else False,
         "storage_model": "库容曲线" if capacity_curve is not None else "库面面积估算",

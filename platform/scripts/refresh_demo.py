@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import platform_now  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import Measurement, Site, Station  # noqa: E402
+from app.seed import DEMO_STATION_OFFSETS, _seed_hydrology_stations  # noqa: E402
 from app.services.capacity import seed_demo_capacity_curve  # noqa: E402
 from app.services.rainfall_forecast import seed_demo_forecast  # noqa: E402
 
@@ -27,11 +28,14 @@ OFFSETS = {
     "QS-WL-UP": (-0.006, 0.004),
     "QS-WL-DOWN": (0.005, -0.003),
     "QS-RG": (0.000, 0.002),
+    "QS-RG-02": DEMO_STATION_OFFSETS["QS-RG-02"],
+    "QS-RG-03": DEMO_STATION_OFFSETS["QS-RG-03"],
     "QS-PZ-01": (-0.001, 0.001),
     "QS-PZ-02": (0.001, 0.001),
     "QS-GNSS-01": (0.000, 0.005),
     "QS-VIDEO-01": (0.002, 0.000),
     "QS-GATE-01": (0.003, 0.001),
+    "QS-Q-OUT": DEMO_STATION_OFFSETS["QS-Q-OUT"],
 }
 
 
@@ -45,6 +49,13 @@ def value_for(code: str, ts, last: bool) -> float | None:
         if last:
             return 0.0
         return 0.0 if random.random() < 0.9 else round(random.uniform(0.2, 2.4), 1)
+    if code in {"QS-RG-02", "QS-RG-03"}:
+        if last:
+            return 0.0
+        factor = 1.15 if code == "QS-RG-02" else 0.85
+        return 0.0 if random.random() < 0.9 else round(random.uniform(0.2, 2.4) * factor, 1)
+    if code == "QS-Q-OUT":
+        return round(max(0.0, 2.2 + 1.1 * math.sin(phase / 3 + 0.4) + random.uniform(-0.15, 0.15)), 3)
     if code == "QS-PZ-01":
         return round(98.0 + 6.0 * math.sin(phase / 5) + random.uniform(-0.8, 0.8), 3)
     if code == "QS-PZ-02":
@@ -75,6 +86,7 @@ def main() -> None:
         site = db.get(Site, args.site_id) if args.site_id else db.scalars(select(Site).order_by(Site.id)).first()
         if site is None:
             raise SystemExit("没有可刷新的水库；请先初始化演示数据。")
+        _seed_hydrology_stations(db, site)
         stations = db.scalars(select(Station).where(Station.site_id == site.id).order_by(Station.id)).all()
         if not stations:
             raise SystemExit("该水库没有测站。")

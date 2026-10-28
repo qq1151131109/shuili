@@ -463,6 +463,7 @@ class ManagementRecordOut(ORMModel):
     occurred_on: date | None
     note: str
     file_url: str
+    file_name: str = ""
     created_at: datetime
 
 
@@ -1012,6 +1013,8 @@ class KnowledgeDocOut(ORMModel):
     content: str
     tags: list[str]
     source: str
+    file_url: str = ""
+    file_name: str = ""
     updated_at: datetime
     created_at: datetime
 
@@ -1253,6 +1256,7 @@ class DischargeCurveIn(BaseModel):
 class GateOperationCreate(BaseModel):
     site_id: int
     station_id: int | None = None
+    dispatch_order_id: int | None = None
     operation_type: str = Field(default="adjust", pattern="^(open|close|adjust)$")
     target_opening_pct: float = Field(ge=0, le=100)
     planned_at: datetime | None = None
@@ -1277,6 +1281,7 @@ class GateOperationOut(ORMModel):
     id: int
     site_id: int
     station_id: int
+    dispatch_order_id: int | None = None
     gate_name: str
     operation_type: str
     before_opening_pct: float | None
@@ -1295,3 +1300,161 @@ class GateOperationOut(ORMModel):
     note: str
     created_at: datetime
     updated_at: datetime
+
+
+# ---------- 调度运用 ----------
+class DispatchPlanCreate(BaseModel):
+    site_id: int
+    plan_year: int = Field(default=2026, ge=2000, le=2100)
+    plan_type: str = Field(default="annual", pattern="^(annual|flood|benefit|emergency)$")
+    title: str = Field(default="", max_length=200)
+    flood_limit_level: float | None = None
+    normal_level: float | None = None
+    dead_level: float | None = None
+    crest_level: float | None = None
+    max_discharge: float | None = Field(default=None, ge=0)
+    approved_by: str = Field(default="", max_length=128)
+    approved_on: date | None = None
+    status: str = Field(default="draft", pattern="^(draft|active|archived)$")
+    note: str = Field(default="", max_length=2000)
+
+
+class DispatchPlanUpdate(BaseModel):
+    plan_year: int | None = Field(default=None, ge=2000, le=2100)
+    plan_type: str | None = Field(default=None, pattern="^(annual|flood|benefit|emergency)$")
+    title: str | None = Field(default=None, max_length=200)
+    flood_limit_level: float | None = None
+    normal_level: float | None = None
+    dead_level: float | None = None
+    crest_level: float | None = None
+    max_discharge: float | None = Field(default=None, ge=0)
+    approved_by: str | None = Field(default=None, max_length=128)
+    approved_on: date | None = None
+    status: str | None = Field(default=None, pattern="^(draft|active|archived)$")
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class DispatchPlanOut(ORMModel):
+    id: int
+    site_id: int
+    plan_year: int
+    plan_type: str
+    title: str
+    flood_limit_level: float | None
+    normal_level: float | None
+    dead_level: float | None
+    crest_level: float | None
+    max_discharge: float | None
+    approved_by: str
+    approved_on: date | None
+    status: str
+    note: str
+    file_url: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class DispatchOrderCreate(BaseModel):
+    site_id: int
+    title: str = Field(default="", max_length=200)
+    instruction: str = Field(default="", max_length=2000)
+    basis: str = Field(default="", max_length=1000)
+    target_level: float | None = None
+    target_opening_pct: float | None = Field(default=None, ge=0, le=100)
+
+
+class DispatchOrderAction(BaseModel):
+    note: str = Field(default="", max_length=1000)
+
+
+class DispatchOrderClose(BaseModel):
+    feedback: str = Field(min_length=1, max_length=2000)
+
+
+class DispatchOrderOut(ORMModel):
+    id: int
+    site_id: int
+    order_no: str
+    title: str
+    instruction: str
+    basis: str
+    target_level: float | None
+    target_opening_pct: float | None
+    status: str
+    drafted_by: str
+    issued_by: str
+    issued_at: datetime | None
+    acknowledged_by: str
+    acknowledged_at: datetime | None
+    closed_by: str
+    closed_at: datetime | None
+    feedback: str
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------- 值班交接与叫应 ----------
+class DutyShiftCreate(BaseModel):
+    site_id: int
+    shift_date: date
+    shift_type: str = Field(default="day", pattern="^(day|night|full)$")
+    leader: str = Field(default="", max_length=64)
+    leader_phone: str = Field(default="", max_length=32)
+    members: str = Field(default="", max_length=255)
+    status: str = Field(default="planned", pattern="^(planned|on_duty|handed_over)$")
+    handover_note: str = Field(default="", max_length=2000)
+    incoming_note: str = Field(default="", max_length=2000)
+
+
+class DutyShiftHandover(BaseModel):
+    handover_note: str = Field(default="", max_length=2000)
+    incoming_note: str = Field(default="", max_length=2000)
+
+
+class DutyShiftOut(ORMModel):
+    id: int
+    site_id: int
+    shift_date: date
+    shift_type: str
+    leader: str
+    leader_phone: str
+    members: str
+    status: str
+    handover_note: str
+    incoming_note: str
+    started_at: datetime | None
+    ended_at: datetime | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class CalloutCreate(BaseModel):
+    site_id: int
+    alarm_id: int | None = None
+    person_name: str = Field(min_length=1, max_length=64)
+    person_role: str = Field(default="", max_length=64)
+    phone: str = Field(default="", max_length=32)
+    channel: str = Field(default="phone", pattern="^(phone|sms|voice|wecom)$")
+    notified_at: datetime | None = None
+    note: str = Field(default="", max_length=500)
+
+
+class CalloutAnswer(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class CalloutOut(ORMModel):
+    id: int
+    site_id: int
+    alarm_id: int | None
+    person_name: str
+    person_role: str
+    phone: str
+    channel: str
+    notified_at: datetime
+    answered: bool
+    answered_at: datetime | None
+    note: str
+    recorded_by: str
+    created_at: datetime

@@ -16,8 +16,12 @@ from .models import (
     Alarm,
     AlarmRule,
     Asset,
+    CalloutRecord,
     DikeSegment,
     DischargeCurve,
+    DispatchOrder,
+    DispatchPlan,
+    DutyShift,
     GateOperation,
     GaugeCalibration,
     GaugeReading,
@@ -58,12 +62,21 @@ DEMO_STATION_OFFSETS = {
     "QS-WL-UP": (-0.0036, 0.0025),
     "QS-WL-DOWN": (0.0044, -0.0035),
     "QS-RG": (0.0004, 0.0008),
+    "QS-RG-02": (-0.0022, -0.0013),
+    "QS-RG-03": (0.0037, -0.0024),
     "QS-PZ-01": (0.0006, -0.0007),
     "QS-PZ-02": (0.0010, -0.0010),
     "QS-GNSS-01": (0.0012, 0.0015),
     "QS-VIDEO-01": (-0.0001, 0.0011),
     "QS-GATE-01": (0.0014, -0.0001),
+    "QS-Q-OUT": (0.0048, -0.0028),
 }
+# 多站雨量与出库流量测站：新库直接种入，旧演示库由 _seed_hydrology_stations 补齐。
+HYDROLOGY_STATION_DEFS = [
+    ("QS-RG-02", "3120010009", "库区雨量站", "rainfall", "rainfall", "mm", "翻斗式雨量计", 0.0, 300.0, "±4%"),
+    ("QS-RG-03", "3120010010", "下游雨量站", "rainfall", "rainfall", "mm", "翻斗式雨量计", 0.0, 300.0, "±4%"),
+    ("QS-Q-OUT", "3120010011", "出库流量站", "flow", "flow", "m³/s", "雷达流速仪", 0.0, 300.0, "±5%"),
+]
 DEMO_INSPECTION_OFFSETS = [
     (0.0002, 0.0010),
     (-0.0006, 0.0004),
@@ -93,9 +106,12 @@ def seed_if_empty(db: Session) -> bool:
         if site is not None:
             _backfill_demo_last_seen(db, site)
             _repair_demo_geometry(db, site)
+            _seed_hydrology_stations(db, site)
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
             _seed_gate_operations(db, site)
+            _seed_dispatch(db, site)
+            _seed_duty(db, site)
             seed_demo_capacity_curve(db, site)
             seed_demo_forecast(db, site)
             db.commit()
@@ -110,6 +126,70 @@ def seed_if_empty(db: Session) -> bool:
         seed_demo_forecast(db, site)
         db.commit()
     return True
+
+
+def _seed_hydrology_stations(db: Session, site: Site) -> None:
+    """旧演示库补齐多站雨量与出库流量测站，并回填 7 天观测。"""
+    existing = {
+        station.code: station
+        for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
+    }
+    now = platform_now()
+    created: list[Station] = []
+    for code, telemetry, name, stype, metric, unit, model, rmin, rmax, acc in HYDROLOGY_STATION_DEFS:
+        if code in existing:
+            continue
+        offset_lon, offset_lat = DEMO_STATION_OFFSETS.get(code, (0.0, 0.0))
+        station = Station(
+            site_id=site.id,
+            code=code,
+            telemetry_code=telemetry,
+            name=name,
+            type=stype,
+            metric=metric,
+            unit=unit,
+            model=model,
+            manufacturer="演示厂商",
+            range_min=rmin,
+            range_max=rmax,
+            accuracy=acc,
+            status="online",
+            last_seen_at=now,
+            install_date=date(2024, 3, 1),
+            lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
+            lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
+        )
+        db.add(station)
+        db.flush()
+        existing[code] = station
+        created.append(station)
+    for station in created:
+        has_rows = db.scalars(
+            select(Measurement.id).where(Measurement.station_id == station.id).limit(1)
+        ).first()
+        if has_rows:
+            continue
+        for hour_offset in range(7 * 24, 0, -1):
+            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+            phase = 2 * math.pi * (ts.hour / 24)
+            if station.metric == "rainfall":
+                factor = 1.15 if station.code == "QS-RG-02" else 0.85
+                value = 0.0 if random.random() < 0.82 else round(random.uniform(0.4, 8.0) * factor, 1)
+            else:
+                value = round(max(0.0, 2.2 + 1.1 * math.sin(phase / 3 + 0.4) + random.uniform(-0.15, 0.15)), 3)
+            db.add(
+                Measurement(
+                    site_id=site.id,
+                    station_id=station.id,
+                    metric=station.metric,
+                    ts=ts,
+                    value=value,
+                    quality="ok",
+                    source="seed",
+                )
+            )
+    if created:
+        db.flush()
 
 
 def _backfill_demo_last_seen(db: Session, site: Site) -> None:
@@ -236,6 +316,7 @@ def _seed(db: Session) -> None:
             user.site_ids = [site.id]
 
     station_defs = [
+        *HYDROLOGY_STATION_DEFS,
         ("QS-WL-UP", "3120010001", "上游水位站", "water_level", "water_level", "m", "雷达水位计", 180.0, 189.0, "±1cm"),
         ("QS-WL-DOWN", "3120010002", "下游水位站", "water_level", "water_level_down", "m", "压力式水位计", 165.0, 170.0, "±2cm"),
         ("QS-RG", "3120010003", "坝上雨量站", "rainfall", "rainfall", "mm", "翻斗式雨量计", 0.0, 300.0, "±4%"),
@@ -344,6 +425,10 @@ def _seed(db: Session) -> None:
         level = 184.2 + 0.55 * math.sin(phase) + 0.35 * math.sin(phase / 3) + random.uniform(-0.02, 0.02)
         down = 167.3 + 0.15 * math.sin(phase + 0.6) + random.uniform(-0.01, 0.01)
         rain = 0.0 if random.random() < 0.82 else round(random.uniform(0.5, 9.0), 1)
+        # 多站雨量按空间差异缩放；出库流量按闸门运用给出一条平稳的实测序列。
+        rain_upper = round(rain * random.uniform(1.05, 1.25), 1) if rain > 0 else 0.0
+        rain_lower = round(rain * random.uniform(0.75, 0.95), 1) if rain > 0 else 0.0
+        flow = round(max(0.0, 2.2 + 1.1 * math.sin(phase / 3 + 0.4) + random.uniform(-0.15, 0.15)), 3)
         pz1 = 98 + 8 * math.sin(phase / 5) + random.uniform(-1.2, 1.2)
         pz2 = 94 + 6 * math.sin(phase / 6) + random.uniform(-1.0, 1.0)
         disp = 3.5 + 1.2 * math.sin(phase / 8) + random.uniform(-0.3, 0.3)
@@ -352,6 +437,9 @@ def _seed(db: Session) -> None:
             ("QS-WL-UP", "water_level", level),
             ("QS-WL-DOWN", "water_level_down", down),
             ("QS-RG", "rainfall", rain),
+            ("QS-RG-02", "rainfall", rain_upper),
+            ("QS-RG-03", "rainfall", rain_lower),
+            ("QS-Q-OUT", "flow", flow),
             ("QS-PZ-01", "pore_pressure", pz1),
             ("QS-PZ-02", "pore_pressure", pz2),
             ("QS-GNSS-01", "displacement", disp),
@@ -950,6 +1038,8 @@ def _seed_operations(
     db.flush()
     _seed_video_gauge(db, site)
     _seed_gate_operations(db, site)
+    _seed_dispatch(db, site)
+    _seed_duty(db, site)
 
 
 def _seed_video_gauge(db: Session, site: Site) -> None:
@@ -1175,6 +1265,177 @@ def _seed_gate_operations(db: Session, site: Site) -> None:
                 reason="闸门检修前关闭，检修完成后再恢复。",
                 status="approved", applicant="李文", approver="张建国", approval_note="同意，检修期间加强巡查。",
                 applied_at=now - timedelta(hours=20), approved_at=now - timedelta(hours=18), note="演示记录",
+            ),
+        ]
+    )
+    db.flush()
+
+
+def _seed_dispatch(db: Session, site: Site) -> None:
+    """演示调度计划与指令：一条生效计划、一条已关闭指令、一条待回令、一条拟令。"""
+    if site.code != "QS001":
+        return
+    if db.scalars(select(DispatchPlan.id).where(DispatchPlan.site_id == site.id)).first() is not None:
+        return
+    now = platform_now()
+    plan = DispatchPlan(
+        site_id=site.id,
+        plan_year=now.year,
+        plan_type="annual",
+        title=f"{now.year} 年度调度运用计划",
+        flood_limit_level=site.flood_limit_level or 185.0,
+        normal_level=site.normal_level or 186.5,
+        dead_level=site.dead_level or 178.0,
+        crest_level=site.crest_elevation or 189.0,
+        max_discharge=120.0,
+        approved_by="临安区水利局",
+        approved_on=(now - timedelta(days=60)).date(),
+        status="active",
+        note="演示登记：按已批准年度计划展示关键控制水位与最大下泄流量；平台不自动执行调度。",
+    )
+    db.add(plan)
+    db.flush()
+
+    executed = db.scalars(
+        select(GateOperation)
+        .where(GateOperation.site_id == site.id, GateOperation.status == "executed")
+        .order_by(GateOperation.executed_at.desc())
+    ).first()
+    closed = DispatchOrder(
+        site_id=site.id,
+        order_no=f"DD-{now.year}-001",
+        title="降雨前预泄调度指令",
+        instruction="将溢洪道闸门开度由 35% 调整至 40%，控制库水位不高于 184.80 m。",
+        basis="年度调度运用计划；气象预报未来 24 小时面雨量 38 mm。",
+        target_level=184.8,
+        target_opening_pct=40.0,
+        status="closed",
+        drafted_by="李文",
+        issued_by="李文",
+        issued_at=now - timedelta(days=2, hours=4),
+        acknowledged_by="王强",
+        acknowledged_at=now - timedelta(days=2, hours=3, minutes=40),
+        closed_by="李文",
+        closed_at=now - timedelta(days=2),
+        feedback="已按指令执行，实际开度 40.5%，库水位回落至 184.62 m；下游河道无异常。",
+    )
+    db.add(closed)
+    db.flush()
+    if executed is not None:
+        executed.dispatch_order_id = closed.id
+
+    db.add_all(
+        [
+            DispatchOrder(
+                site_id=site.id,
+                order_no=f"DD-{now.year}-002",
+                title="强降雨过程预泄指令",
+                instruction="视降雨落区将闸门开度调整至 45%，库水位控制在汛限 185.00 m 以下。",
+                basis="监测预报预警；当前水位低于汛限 0.6 m。",
+                target_level=185.0,
+                target_opening_pct=45.0,
+                status="issued",
+                drafted_by="王强",
+                issued_by="李文",
+                issued_at=now - timedelta(hours=2),
+            ),
+            DispatchOrder(
+                site_id=site.id,
+                order_no=f"DD-{now.year}-003",
+                title="周末低水位运行安排（拟令）",
+                instruction="周末维持当前开度，不安排新的泄流；加强坝下巡查。",
+                basis="未来 48 小时无明显降雨过程。",
+                target_level=184.5,
+                status="draft",
+                drafted_by="王强",
+            ),
+        ]
+    )
+    db.flush()
+
+
+def _seed_duty(db: Session, site: Site) -> None:
+    """演示值班交接与叫应台账：今日在岗、昨日已交接、三条叫应记录。"""
+    if site.code != "QS001":
+        return
+    if db.scalars(select(DutyShift.id).where(DutyShift.site_id == site.id)).first() is not None:
+        return
+    now = platform_now()
+    today = now.date()
+    morning = now.replace(hour=8, minute=0, second=0, microsecond=0)
+    db.add_all(
+        [
+            DutyShift(
+                site_id=site.id,
+                shift_date=today,
+                shift_type="full",
+                leader="李文",
+                leader_phone="13800000002",
+                members="王强（带班）、赵敏（巡查）",
+                status="on_duty",
+                started_at=morning,
+                created_by="李文",
+            ),
+            DutyShift(
+                site_id=site.id,
+                shift_date=today - timedelta(days=1),
+                shift_type="day",
+                leader="王强",
+                leader_phone="13800000003",
+                members="赵敏（巡查）",
+                status="handed_over",
+                handover_note="坝顶及下游坝坡巡查正常；溢洪道闸门开度 40.5%；19:00 后雨量 8.4 mm。",
+                incoming_note="关注夜间降雨，明早复核库水位与闸门开度；渗压计 1 号数值略升，已安排复测。",
+                started_at=morning - timedelta(days=1),
+                ended_at=now.replace(hour=20, minute=0, second=0, microsecond=0) - timedelta(days=1),
+                created_by="王强",
+            ),
+        ]
+    )
+    db.flush()
+    alarm = db.scalars(
+        select(Alarm).where(Alarm.site_id == site.id).order_by(Alarm.triggered_at.desc())
+    ).first()
+    notified = now - timedelta(hours=3)
+    db.add_all(
+        [
+            CalloutRecord(
+                site_id=site.id,
+                alarm_id=alarm.id if alarm is not None else None,
+                person_name="李文",
+                person_role="带班领导",
+                phone="13800000002",
+                channel="phone",
+                notified_at=notified,
+                answered=True,
+                answered_at=notified + timedelta(minutes=4),
+                note="已确认预警，安排加密巡查。",
+                recorded_by="王强",
+            ),
+            CalloutRecord(
+                site_id=site.id,
+                alarm_id=alarm.id if alarm is not None else None,
+                person_name="赵敏",
+                person_role="巡查员",
+                phone="13800000004",
+                channel="sms",
+                notified_at=notified,
+                answered=True,
+                answered_at=notified + timedelta(minutes=11),
+                note="短信回复收到，已到坝上。",
+                recorded_by="王强",
+            ),
+            CalloutRecord(
+                site_id=site.id,
+                alarm_id=alarm.id if alarm is not None else None,
+                person_name="张建国",
+                person_role="技术负责人",
+                phone="13800000005",
+                channel="phone",
+                notified_at=now - timedelta(hours=2),
+                answered=False,
+                note="未接通，已安排重拨。",
+                recorded_by="王强",
             ),
         ]
     )

@@ -34,11 +34,15 @@ VIEWS = {
     "twin": "定位测点",
     "video-gauge": "水尺点位",
     "capacity": "库容曲线",
-    "monitoring/gate": "启闭记录",
+    "monitoring/gate": "当前开度",
     "forecast/capacity": "纳雨能力",
     "forecast/inversion": "正反演分析",
     "devices/video": "绑定测站",
+    "devices/ingest": "接入批次",
     "registry": "水库名录",
+    "duty": "叫应台账",
+    "dispatch": "调度计划",
+    "monitoring/weather": "接入清单",
 }
 
 

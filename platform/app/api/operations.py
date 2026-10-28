@@ -15,6 +15,7 @@ from ..models import (
     Asset,
     AssetEvent,
     DischargeCurve,
+    DispatchOrder,
     GateOperation,
     Hazard,
     InspectionTask,
@@ -884,11 +885,19 @@ def create_gate_operation(
     station = _gate_station(db, payload.site_id, payload.station_id)
     if payload.operation_type not in {"open", "close", "adjust"}:
         raise HTTPException(status_code=422, detail="操作类型不合法")
+    dispatch_order_id = payload.dispatch_order_id
+    if dispatch_order_id is not None:
+        order = db.get(DispatchOrder, dispatch_order_id)
+        if order is None or order.site_id != payload.site_id:
+            raise HTTPException(status_code=422, detail="调度指令不存在或不属于该水库")
+        if order.status not in {"issued", "acknowledged"}:
+            raise HTTPException(status_code=409, detail="只有已下达的调度指令可以关联操作票")
     now = platform_now()
     record = GateOperation(
         site_id=payload.site_id,
         station_id=station.id,
         gate_name=station.name,
+        dispatch_order_id=dispatch_order_id,
         operation_type=payload.operation_type,
         before_opening_pct=_gate_opening(db, station),
         target_opening_pct=payload.target_opening_pct,

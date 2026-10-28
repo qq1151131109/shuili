@@ -1,4 +1,4 @@
-import { AppstoreOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -17,31 +17,37 @@ type NavGroup = { name: string; key: string; icon: ReactNode; children: NavItem[
 
 const groups: NavGroup[] = [
   { name: '值班台', key: 'duty', icon: <DashboardOutlined />, children: [
-    { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
+    { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/duty', name: '值班交接' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
   ]},
-  { name: '综合监测', key: 'monitoring', icon: <CloudOutlined />, children: [
+  { name: '监测感知', key: 'monitoring', icon: <CloudOutlined />, children: [
     { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/gate', name: '工情监测' }, { path: '/monitoring/safety', name: '安全监测' },
-    { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' }, { path: '/monitoring/weather', name: '气象监测' }, { path: '/monitoring/quality', name: '数据质量' },
+    { path: '/video-gauge', name: '视频识别复核', icon: <VideoCameraOutlined /> }, { path: '/monitoring/weather', name: '气象监测' },
+    { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' },
+  ]},
+  { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, children: [
+    { path: '/forecast', name: '水情预报' }, { path: '/forecast/briefing', name: '水情简报' }, { path: '/forecast/capacity', name: '纳雨能力' },
+    { path: '/forecast/watch', name: '监测预报预警' }, { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/dambreak', name: '溃坝影响' },
+  ]},
+  { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, children: [
+    { path: '/dispatch', name: '调度工作台' },
+  ]},
+  { name: '安全应急', key: 'safety', icon: <SafetyCertificateOutlined />, children: [
+    { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' },
+    { path: '/decommission', name: '降等报废' }, { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' },
+  ]},
+  { name: '监督考核', key: 'supervision', icon: <AuditOutlined />, children: [
+    { path: '/supervision', name: '运行管理督查' }, { path: '/assessment', name: '考核评价' }, { path: '/matrix', name: '运行管理矩阵' },
+  ]},
+  { name: '档案与资料', key: 'archive', icon: <BookOutlined />, children: [
+    { path: '/profile', name: '一库一档' }, { path: '/registry', name: '水库名录' }, { path: '/capacity', name: '库容曲线' },
+    { path: '/management', name: '管理台账' }, { path: '/reports', name: '报表' }, { path: '/knowledge', name: '知识库' },
+  ]},
+  { name: '设备与管护', key: 'devices', icon: <ClusterOutlined />, children: [
+    { path: '/devices', name: '设备运行监控' }, { path: '/devices/stations', name: '测站管理' }, { path: '/devices/video', name: '视频通道' },
+    { path: '/devices/ingest', name: '数据接入' }, { path: '/monitoring/quality', name: '数据质量' }, { path: '/operations', name: '管护运维' },
   ]},
   { name: '综合展现', key: 'visual', icon: <AppstoreOutlined />, children: [
     { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> },
-  ]},
-  { name: '运行管理', key: 'operations', icon: <ToolOutlined />, children: [
-    { path: '/profile', name: '一库一档' }, { path: '/registry', name: '水库名录' }, { path: '/capacity', name: '库容曲线' },
-    { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' }, { path: '/decommission', name: '降等报废' },
-    { path: '/supervision', name: '运行管理督查' }, { path: '/assessment', name: '考核评价' },
-    { path: '/operations', name: '管护运维' }, { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/matrix', name: '运行管理矩阵' },
-  ]},
-  { name: '设备管理', key: 'devices', icon: <ClusterOutlined />, children: [
-    { path: '/devices', name: '设备运行监控' }, { path: '/devices/stations', name: '测站管理' }, { path: '/devices/video', name: '视频通道' },
-    { path: '/devices/reporting', name: '监测信息报送' }, { path: '/devices/rejected', name: '拦截数据' },
-  ]},
-  { name: '预测预报', key: 'forecast', icon: <LineChartOutlined />, children: [
-    { path: '/forecast', name: '水情预报' }, { path: '/forecast/capacity', name: '纳雨能力' }, { path: '/forecast/watch', name: '监测预报预警' },
-    { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/dambreak', name: '溃坝影响' },
-  ]},
-  { name: '资料协同', key: 'collaboration', icon: <BookOutlined />, children: [
-    { path: '/reports', name: '报表' }, { path: '/management', name: '管理台账' }, { path: '/knowledge', name: '知识库' },
   ]},
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },

@@ -293,3 +293,145 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
     document.save(buffer)
     buffer.seek(0)
     return buffer
+
+
+def hydrology_report_docx(db: Session, site: Site, year: int, month: int) -> BytesIO:
+    """水情月报 Word：雨情、水情、预报误差、纳雨能力与预警。"""
+    import base64
+
+    from .hydrology import _hydrology_context
+
+    ctx = _hydrology_context(db, site, year, month)
+    document = Document()
+    normal = document.styles["Normal"]
+    normal.font.name = "宋体"
+    normal.font.size = Pt(10.5)
+    normal._element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+
+    title = document.add_heading(f"{site.name} 水情月报", level=0)
+    title.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    meta = document.add_paragraph(f"{year} 年 {month} 月 · 生成时间 {ctx['generated_at']}")
+    meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    document.core_properties.title = f"{site.name} 水情月报 {year}-{month:02d}"
+    document.core_properties.author = "水库管理平台"
+
+    document.add_heading("一、雨情", level=1)
+    if ctx["rain_rows"]:
+        table = document.add_table(rows=1, cols=6)
+        table.style = "Table Grid"
+        for index, header in enumerate(["雨量站", "月雨量(mm)", "最大日雨量(mm)", "最大日雨量日期", "雨日", "有效样本"]):
+            table.rows[0].cells[index].text = header
+        for row in ctx["rain_rows"]:
+            cells = table.add_row().cells
+            for index, key in enumerate(("name", "total_mm", "max_daily_mm", "max_day", "rain_days", "samples")):
+                cells[index].text = str(row[key])
+        document.add_paragraph(
+            f"月面雨量（算术平均）：{ctx['areal_total_mm'] if ctx['areal_total_mm'] is not None else '-'} mm；"
+            f"单站最大日雨量：{ctx['max_daily_mm'] if ctx['max_daily_mm'] is not None else '-'} mm。"
+        )
+    else:
+        document.add_paragraph("本月无有效雨量观测。")
+
+    document.add_heading("二、水情", level=1)
+    if ctx["water_rows"]:
+        table = document.add_table(rows=1, cols=6)
+        table.style = "Table Grid"
+        for index, header in enumerate(["水位站", "月最低(m)", "月最高(m)", "月平均(m)", "月末水位(m)", "样本"]):
+            table.rows[0].cells[index].text = header
+        for row in ctx["water_rows"]:
+            cells = table.add_row().cells
+            for index, key in enumerate(("name", "min", "max", "avg", "last", "count")):
+                cells[index].text = str(row[key])
+        curve = ctx["capacity_curve"]
+        curve_text = "已率定" if curve and curve.calibrated else ("未率定" if curve else "未录入")
+        document.add_paragraph(
+            f"月末蓄水量：{ctx['current_storage_wan_m3'] if ctx['current_storage_wan_m3'] is not None else '-'} 万m³，"
+            f"占总库容 {ctx['storage_pct'] if ctx['storage_pct'] is not None else '-'}%；库容曲线状态：{curve_text}。"
+        )
+    else:
+        document.add_paragraph("本月无有效水位观测。")
+
+    document.add_heading("三、预报与误差", level=1)
+    if ctx["accuracy"]:
+        accuracy = ctx["accuracy"]
+        document.add_paragraph(
+            f"本月参与检验的预报 {accuracy['runs']} 次；MAE {accuracy['mae_m']} m，"
+            f"RMSE {accuracy['rmse_m']} m，Bias {accuracy['bias_m']} m，对比样本 {accuracy['samples']} 个。"
+        )
+    else:
+        document.add_paragraph("本月没有已到期可检验的预报留痕。")
+    if ctx["run_rows"]:
+        table = document.add_table(rows=1, cols=7)
+        table.style = "Table Grid"
+        for index, header in enumerate(["发布时间", "预见期", "雨量来源", "预见期雨量(mm)", "起报水位(m)", "预报峰值(m)", "峰值时间"]):
+            table.rows[0].cells[index].text = header
+        for row in ctx["run_rows"]:
+            cells = table.add_row().cells
+            values = [
+                row["issued_at"], f"{row['hours']} h", row["rain_source"] + ("（演示）" if row["rain_is_demo"] else ""),
+                row["total_rain_mm"], row["current_level"],
+                row["peak_level"] if row["peak_level"] is not None else "-", row["peak_ts"],
+            ]
+            for index, value in enumerate(values):
+                cells[index].text = str(value)
+    else:
+        document.add_paragraph("本月没有预报留痕。")
+    document.add_paragraph(ctx["disclaimer"])
+
+    document.add_heading("四、纳雨能力", level=1)
+    rain_capacity = ctx["rain_capacity"]
+    if rain_capacity and rain_capacity.get("available"):
+        document.add_paragraph(
+            f"剩余纳雨能力：{rain_capacity.get('capacity_mm') if rain_capacity.get('capacity_mm') is not None else '-'} mm；"
+            f"剩余调蓄库容：{rain_capacity.get('remaining_storage_wan_m3')} 万m³；"
+            f"径流系数：{rain_capacity.get('runoff_coeff') if rain_capacity.get('runoff_coeff') is not None else '-'}。"
+        )
+        if rain_capacity.get("reason"):
+            document.add_paragraph(rain_capacity["reason"])
+    else:
+        document.add_paragraph(rain_capacity.get("reason") if rain_capacity else "缺少当前水位或汛限水位，无法估算纳雨能力。")
+
+    document.add_heading("五、预警", level=1)
+    counts = ctx["alarm_counts"]
+    document.add_paragraph(
+        f"本月触发预警 {counts['total']} 条，其中一级 {counts['level1']} 条、预报预警 {counts['forecast']} 条，"
+        f"期末未闭环 {counts['open']} 条。"
+    )
+    if ctx["alarms"]:
+        table = document.add_table(rows=1, cols=4)
+        table.style = "Table Grid"
+        for index, header in enumerate(["时间", "级别", "内容", "状态"]):
+            table.rows[0].cells[index].text = header
+        for alarm in ctx["alarms"]:
+            cells = table.add_row().cells
+            cells[0].text = alarm.triggered_at.strftime("%Y-%m-%d %H:%M")
+            cells[1].text = f"{alarm.level} 级"
+            cells[2].text = alarm.message
+            cells[3].text = alarm.status
+
+    document.add_heading("六、附图", level=1)
+    if ctx["charts"]:
+        for chart in ctx["charts"]:
+            caption = document.add_paragraph(chart["title"])
+            caption.runs[0].bold = True
+            document.add_picture(BytesIO(base64.b64decode(chart["b64"])), width=Inches(6.2))
+    else:
+        document.add_paragraph("本月无可绘制的过程线。")
+
+    document.add_page_break()
+    document.add_heading("七、声明与签署", level=1)
+    document.add_paragraph(ctx["disclaimer"])
+    sign_table = document.add_table(rows=2, cols=4)
+    sign_table.style = "Table Grid"
+    for row_index, (label_a, label_b) in enumerate((("编制人", "日期"), ("校核人", "日期"))):
+        cells = sign_table.rows[row_index].cells
+        cells[0].text = label_a
+        cells[2].text = label_b
+    stamp = document.add_paragraph(f"编制单位（盖章）：{site.manager or '________________'}")
+    stamp.paragraph_format.space_before = Pt(30)
+    document.add_paragraph(f"报告日期：{year} 年 {month} 月 ____ 日")
+
+    buffer = BytesIO()
+    document.save(buffer)
+    buffer.seek(0)
+    return buffer

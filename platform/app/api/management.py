@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -8,6 +8,7 @@ from ..db import get_db
 from ..models import ManagementRecord, Site, User
 from ..schemas import ManagementRecordCreate, ManagementRecordOut
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services.attachments import save_attachment
 from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api/management-records", tags=["management"])
@@ -80,6 +81,25 @@ def update_record(
     db.commit()
     db.refresh(record)
     return ManagementRecordOut.model_validate(record)
+
+
+@router.post("/{record_id}/attachment")
+async def upload_record_attachment(
+    record_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """上传制度、预案、培训、资金等台账原件。"""
+    record = db.get(ManagementRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="台账不存在")
+    ensure_site_access(user, record.site_id)
+    saved = await save_attachment(file, "management", record.site_id)
+    record.file_url = saved["url"]
+    record.file_name = saved["name"]
+    db.commit()
+    return saved
 
 
 @router.delete("/{record_id}")

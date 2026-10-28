@@ -348,6 +348,7 @@ class ManagementRecord(Base):
     occurred_on: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str] = mapped_column(Text, default="")
     file_url: Mapped[str] = mapped_column(String(255), default="")
+    file_name: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
 
 
@@ -670,6 +671,9 @@ class KnowledgeDoc(Base):
     content: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[list[str]] = mapped_column(JSON, default=list)
     source: Mapped[str] = mapped_column(String(255), default="")
+    # 迎检用的原始附件（制度、预案、鉴定报告扫描件），正文只作检索摘要
+    file_url: Mapped[str] = mapped_column(String(255), default="")
+    file_name: Mapped[str] = mapped_column(String(255), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, onupdate=platform_now)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
@@ -979,6 +983,8 @@ class GateOperation(Base):
     site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
     station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
     gate_name: Mapped[str] = mapped_column(String(128), default="")
+    # 由调度指令发起的操作票保留指令来源，便于"指令-操作-执行"对账
+    dispatch_order_id: Mapped[int | None] = mapped_column(ForeignKey("dispatch_orders.id"), index=True)
     operation_type: Mapped[str] = mapped_column(String(16), default="adjust")  # open/close/adjust
     before_opening_pct: Mapped[float | None] = mapped_column(Float)
     target_opening_pct: Mapped[float] = mapped_column(Float)
@@ -996,3 +1002,108 @@ class GateOperation(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DispatchPlan(Base):
+    """调度计划：登记管理单位编制、主管部门批准的关键控制参数。
+
+    平台只登记与展示，不自动生成调度指令，也不替代有调度权限单位的决定。
+    """
+
+    __tablename__ = "dispatch_plans"
+    __table_args__ = (Index("ix_dispatch_plan_site_year", "site_id", "plan_year"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    plan_year: Mapped[int] = mapped_column(Integer, default=2026)
+    plan_type: Mapped[str] = mapped_column(String(16), default="annual")  # annual/flood/benefit/emergency
+    title: Mapped[str] = mapped_column(String(200), default="")
+    flood_limit_level: Mapped[float | None] = mapped_column(Float)
+    normal_level: Mapped[float | None] = mapped_column(Float)
+    dead_level: Mapped[float | None] = mapped_column(Float)
+    crest_level: Mapped[float | None] = mapped_column(Float)
+    max_discharge: Mapped[float | None] = mapped_column(Float)
+    approved_by: Mapped[str] = mapped_column(String(128), default="")
+    approved_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft/active/archived
+    note: Mapped[str] = mapped_column(Text, default="")
+    file_url: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DispatchOrder(Base):
+    """调度指令：拟令、下达、回令、执行关闭全程留痕。
+
+    指令由有权限的人员下达和关闭；平台不根据预报结果自动生成或自动执行指令。
+    """
+
+    __tablename__ = "dispatch_orders"
+    __table_args__ = (Index("ix_dispatch_order_site_issued", "site_id", "issued_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    order_no: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    instruction: Mapped[str] = mapped_column(Text, default="")
+    basis: Mapped[str] = mapped_column(Text, default="")
+    target_level: Mapped[float | None] = mapped_column(Float)
+    target_opening_pct: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft/issued/acknowledged/closed/cancelled
+    drafted_by: Mapped[str] = mapped_column(String(64), default="")
+    issued_by: Mapped[str] = mapped_column(String(64), default="")
+    issued_at: Mapped[datetime | None] = mapped_column(DateTime)
+    acknowledged_by: Mapped[str] = mapped_column(String(64), default="")
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_by: Mapped[str] = mapped_column(String(64), default="")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    feedback: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DutyShift(Base):
+    """值班安排与交接班记录：谁在岗、交接了什么、下一班需要注意什么。"""
+
+    __tablename__ = "duty_shifts"
+    __table_args__ = (Index("ix_duty_shift_site_date", "site_id", "shift_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    shift_date: Mapped[date] = mapped_column(Date, index=True)
+    shift_type: Mapped[str] = mapped_column(String(16), default="day")  # day/night/full
+    leader: Mapped[str] = mapped_column(String(64), default="")
+    leader_phone: Mapped[str] = mapped_column(String(32), default="")
+    members: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)  # planned/on_duty/handed_over
+    handover_note: Mapped[str] = mapped_column(Text, default="")
+    incoming_note: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class CalloutRecord(Base):
+    """叫应台账：通知了谁、是否应答、何时应答。
+
+    通知发送成功不等于对方应答，必须由值班人员补登应答结果。
+    """
+
+    __tablename__ = "callout_records"
+    __table_args__ = (Index("ix_callout_site_notified", "site_id", "notified_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    alarm_id: Mapped[int | None] = mapped_column(ForeignKey("alarms.id"), index=True)
+    person_name: Mapped[str] = mapped_column(String(64), default="")
+    person_role: Mapped[str] = mapped_column(String(64), default="")
+    phone: Mapped[str] = mapped_column(String(32), default="")
+    channel: Mapped[str] = mapped_column(String(16), default="phone")  # phone/sms/voice/wecom
+    notified_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    answered: Mapped[bool] = mapped_column(Boolean, default=False)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str] = mapped_column(Text, default="")
+    recorded_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
