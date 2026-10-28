@@ -4,7 +4,7 @@ import type { ChatMessage, ConversationSummary } from './types';
 
 let localId = 1;
 
-/** AI 问数状态机：SSE 事件流 → 消息列表；会话切换与新建。 */
+/** Agent 助手状态机：SSE 事件流 → 消息列表；会话切换与新建。 */
 export function useAgentChat(siteId: number | null) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);

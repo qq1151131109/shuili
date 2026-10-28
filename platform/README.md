@@ -72,9 +72,9 @@ scripts/build_console.sh
 - **离线巡检**：任务/路线/点位本地缓存；断网提交暂存 localStorage，联网自动同步；`client_uuid` 幂等，重试不重复入库。
 - **一张图增强**：测站/堤防/危险源图层开关、名称检索过滤、点击地图查询最近对象与直线距离。
 - **二维码扫描**：支持 BarcodeDetector 自动识别，浏览器不支持时手动输入二维码内容/点位编码。
-- **AI 问数 Agent（全局抽屉）**：顶栏「AI 问数」或 `Ctrl/⌘+K` 随时唤起；基于 [pydantic-ai](https://ai.pydantic.dev/) 的多轮对话 agent，9 个只读工具按需查询水位/雨量/预警/巡检/隐患/堤防/测站/管护/知识库，SSE 流式输出、工具步骤全程留痕、按用户与水库隔离；未配置 LLM 时降级为本地规则回答，不伪造模型结果。
-- **技能包（Agent Skills）**：内置 SL651 报文速查、汛限与预警分级、值班交接清单 3 个演示技能（SKILL.md 渐进披露，按需加载）；`AI 扩展` 页支持上传 zip/SKILL.md、启停与删除。
-- **MCP 扩展**：`AI 扩展` 页登记外部 MCP 服务（HTTP），先连通测试再启用；仅在服务端调用，浏览器不直连；管理端点仅 admin。
+- **Agent 助手（全局抽屉）**：顶栏「Agent 助手」或 `Ctrl/⌘+K` 随时唤起；基于 [pydantic-ai](https://ai.pydantic.dev/) 的多轮对话 agent，9 个只读工具按需查询水位/雨量/预警/巡检/隐患/堤防/测站/管护/知识库，SSE 流式输出、工具步骤全程留痕、按用户与水库隔离；未配置 LLM 时降级为本地规则回答，不伪造模型结果。
+- **技能包（Agent Skills）**：内置 SL651 报文速查、汛限与预警分级、值班交接清单 3 个演示技能（SKILL.md 渐进披露，按需加载）；`Agent 扩展` 页支持上传 zip/SKILL.md、启停与删除。
+- **MCP 扩展**：`Agent 扩展` 页登记外部 MCP 服务（HTTP），先连通测试再启用；仅在服务端调用，浏览器不直连；管理端点仅 admin。
 - **AI 助手 + RAG（旧接口保留）**：平台数据确定性回答 + 知识库（中文双字切分 + IDF）检索；配置 OpenAI 兼容 LLM 后把命中原文作为事实上下文，减少编造。
 - **知识库**：规范/制度/预案/演练/手册登记与检索；演示文档来源标注“平台演示文档”，不冒充正式规范。
 
@@ -87,7 +87,7 @@ scripts/build_console.sh
 
 ## 页面
 
-侧边栏：总览、数字孪生、一张图、运行管理矩阵、风险防控、堤防运管、管护运维、预报预演、知识库、管理台账、雨水情、安全监测、预警、巡检、报表；顶栏「AI 问数」全局抽屉（Ctrl/⌘+K）；系统管理下「AI 扩展」（admin）。
+侧边栏：总览、数字孪生、一张图、运行管理矩阵、风险防控、堤防运管、管护运维、预报预演、知识库、管理台账、雨水情、安全监测、预警、巡检、报表；顶栏「Agent 助手」全局抽屉（Ctrl/⌘+K）；系统管理下「Agent 扩展」（admin）。
 
 ## SL651 设备模拟
 
@@ -212,7 +212,7 @@ scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
 | GET/POST | `/api/reporting/*` | 省市上报状态/推送/重试/日志 |
 | GET | `/api/reports/*.xlsx`、`/integrity.html`、`/integrity.docx` | 报表 |
 | GET | `/api/matrix/overview`、`/api/assistant/ask` | 矩阵、助手（旧问答） |
-| POST | `/api/assistant/chat` | AI 问数 SSE 流式（事件：message_start/tool_call/tool_result/text_delta/message_end） |
+| POST | `/api/assistant/chat` | Agent 助手 SSE 流式（事件：message_start/tool_call/tool_result/text_delta/message_end） |
 | GET/DELETE | `/api/assistant/conversations*` | 会话列表、消息回放、删除 |
 | GET | `/api/assistant/capabilities` | 工具/技能/MCP 能力清单 |
 | GET/POST/PATCH/DELETE | `/api/assistant/skills`、`/api/assistant/mcp*` | 技能包与 MCP 服务管理（admin） |
@@ -226,7 +226,7 @@ OpenAPI：<http://127.0.0.1:8796/docs>
 - **洪水预报/联合调度**：当前为简化水量平衡外推，不是专业模型；不得作为调度依据。
 - **短信/企微/省市上报**：代码与留痕已实现，需客户提供网关、密钥、接口字段。
 - **等保/国密/信创/检测报告/软著**：未取得第三方测评或证书，需项目阶段投入。
-- **大模型**：AI 问数走 OpenAI 兼容接口（当前演示配置 DeepSeek）；未配置时降级为本地规则回答，只在站内明示。外部 MCP 服务结果标注来源，不冒充平台实测数据。
+- **大模型**：Agent 助手走 OpenAI 兼容接口（当前演示配置 DeepSeek）；未配置时降级为本地规则回答，只在站内明示。外部 MCP 服务结果标注来源，不冒充平台实测数据。
 - **SQLite 单机**：开发机短时基准约 1.9 万点/秒（100k 点、批量 500），但这不是生产容量承诺；多库/市级部署请切 PostgreSQL，并补 72 小时浸泡、混合负载与故障注入后再谈 SLA。
 - **数字孪生**：平台只向 iframe 传递 5 分钟有效、仅限 `/api/twin/*` 的 scoped token；三维应用默认同源 `/twin-app/`，CSP `frame-src 'self'`。如需外接其他三维地址，用 `TWIN_FRAME_ORIGINS` 配置来源并同步 `frame-src`，不要把完整登录 token 放进 URL 或 iframe 存储。
 - **附件**：巡检照片/检定证书不再匿名可访问；浏览器登录后通过 HttpOnly Cookie 读取，API 客户端可用 Bearer。

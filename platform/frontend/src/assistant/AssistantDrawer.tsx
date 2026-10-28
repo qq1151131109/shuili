@@ -74,7 +74,7 @@ export function AssistantDrawer({ open, onClose }: { open: boolean; onClose: () 
       title={
         <Space>
           <RobotOutlined style={{ color: '#0f6b87' }} />
-          <span>AI 问数</span>
+          <span>Agent 助手</span>
           {capabilities.data && (
             <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
               {capabilities.data.llm_configured ? capabilities.data.model : '本地规则模式'}
@@ -92,7 +92,7 @@ export function AssistantDrawer({ open, onClose }: { open: boolean; onClose: () 
             会话
           </Button>
           <Button size="small" icon={<PlusOutlined />} onClick={newConversation}>
-            新问数
+            新对话
           </Button>
         </Space>
       }

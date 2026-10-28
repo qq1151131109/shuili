@@ -123,8 +123,8 @@ export function ExtensionCenterPage() {
 
   return <div className="page-wrap">
     <PageHeader
-      title="AI 扩展"
-      description="管理 AI 问数的内置工具、技能包与外部 MCP 服务；扩展按水库范围生效，来源全程留痕。"
+      title="Agent 扩展"
+      description="管理 Agent 助手的内置工具、技能包与外部 MCP 服务；扩展按水库范围生效，来源全程留痕。"
       extra={<Button icon={<ReloadOutlined />} onClick={() => invalidate()}>刷新</Button>}
     />
     {!llmConfigured && (
@@ -133,7 +133,7 @@ export function ExtensionCenterPage() {
         type="info"
         showIcon
         message="未配置大模型"
-        description="AI 问数当前为本地规则模式（可在任意页面随手问固定口径问题）。在系统设置或环境变量配置 LLM_BASE_URL/LLM_API_KEY/LLM_MODEL 后，将自动启用多轮对话、工具调用与技能包加载。"
+        description="Agent 助手当前为本地规则模式（可在任意页面随手问固定口径问题）。在系统设置或环境变量配置 LLM_BASE_URL/LLM_API_KEY/LLM_MODEL 后，将自动启用多轮对话、工具调用与技能包加载。"
       />
     )}
     <Row gutter={[16, 16]}>

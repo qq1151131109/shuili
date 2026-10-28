@@ -30,7 +30,7 @@ const groups: NavGroup[] = [
   ]},
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },
-    { path: '/ai-extensions', name: 'AI 扩展', roles: ['admin'] },
+    { path: '/ai-extensions', name: 'Agent 扩展', roles: ['admin'] },
     { path: '/users', name: '用户管理', icon: <UserOutlined />, roles: ['admin'] },
     { path: '/audit', name: '操作日志', roles: ['admin'] },
     { path: '/system', name: '系统状态' },
@@ -127,8 +127,8 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
       </Sider>
       <Layout>
         <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
-          <Tooltip title="AI 问数（Ctrl/⌘ + K）">
-            <Button type="text" className="assistant-entry-btn" icon={<RobotOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开 AI 问数">AI 问数</Button>
+          <Tooltip title="Agent 助手（Ctrl/⌘ + K）">
+            <Button type="text" className="assistant-entry-btn" icon={<RobotOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开 Agent 助手">Agent 助手</Button>
           </Tooltip>
           <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
           <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
