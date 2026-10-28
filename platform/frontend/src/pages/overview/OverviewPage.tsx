@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Empty, Progress, Row, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Popover, Progress, Row, Space, Table, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
@@ -82,6 +82,18 @@ function statValue(value: number | null | undefined, unit: string, decimals = 2)
   return `${value.toFixed(decimals)} ${unit}`;
 }
 
+function sinceLabel(lastSeen?: string | null): string {
+  if (!lastSeen) return '从未到报';
+  const last = dayjs(lastSeen);
+  if (!last.isValid()) return '时间未知';
+  const minutes = Math.max(dayjs().diff(last, 'minute'), 0);
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时 ${minutes % 60} 分钟`;
+  return `${Math.floor(hours / 24)} 天 ${hours % 24} 小时`;
+}
+
 export function OverviewPage() {
   const { siteId, site, stations, sites, setSiteId } = useSite();
   const navigate = useNavigate();
@@ -92,7 +104,7 @@ export function OverviewPage() {
   });
   const alarms = useQuery({
     queryKey: ['overview-alarms', siteId],
-    queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&status=open&limit=6`),
+    queryFn: () => api<Alarm[]>(`/api/alarms?site_id=${siteId}&status=open,acked&limit=6`),
     enabled: Boolean(siteId),
   });
   const waterStation = stations.find((station: Station) => ['water_level', 'water_level_up'].includes(station.metric));
@@ -151,14 +163,23 @@ export function OverviewPage() {
       <PageHeader
         title="总览"
         description={`${site?.name || ''} · 值班结论`}
-        extra={<Space><Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text><Button onClick={() => navigate('/meeting')}>会商模式</Button></Space>}
+        extra={<Space wrap><Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text><Button onClick={() => navigate('/meeting')}>会商模式</Button></Space>}
       />
       <div className="overview-kpis">
         <div className="overview-kpi"><span>当前水位</span><strong style={{ color: water !== null && flood !== null && water >= flood ? '#bd3d39' : undefined }}>{statValue(water, 'm')}</strong><small>{floodConclusion}</small></div>
         <div className="overview-kpi"><span>最新雨量</span><strong>{statValue(rain, 'mm', 1)}</strong><small>{data?.latest_rainfall?.station_name || '暂无雨量站'}</small></div>
         <div className="overview-kpi"><span>距汛限</span><strong>{floodDiff === null ? '暂无数据' : floodDiff < 0 ? `超限 ${Math.abs(floodDiff).toFixed(2)} m` : `${floodDiff.toFixed(2)} m`}</strong><small>{floodDiff !== null && floodDiff < 0 ? '已超限' : '余量'}</small></div>
         <div className="overview-kpi"><span>距坝顶</span><strong>{crestDiff === null ? '暂无数据' : crestDiff < 0 ? `超顶 ${Math.abs(crestDiff).toFixed(2)} m` : `${crestDiff.toFixed(2)} m`}</strong><small>{crestDiff !== null && crestDiff < 0 ? '已超坝顶' : '余量'}</small></div>
-        <div className="overview-kpi"><span>未闭环预警</span><strong style={{ color: data?.open_alarms ? '#bd3d39' : undefined }}>{data?.open_alarms ?? '—'}<small> 条</small></strong><small>{alarmConclusion}</small></div>
+        <div
+          className="overview-kpi kpi-clickable"
+          role="link"
+          title="查看未闭环预警"
+          onClick={() => navigate('/alarms?status=open,acked')}
+        >
+          <span>未闭环预警</span>
+          <strong style={{ color: data?.open_alarms ? '#bd3d39' : undefined }}>{data?.open_alarms ?? '—'}<small> 条</small></strong>
+          <small>{alarmConclusion}</small>
+        </div>
         <div className="overview-kpi"><span>测站在线</span><strong>{online}<small> / {stations.length}</small></strong><small>{stationConclusion}</small></div>
       </div>
 
@@ -240,7 +261,10 @@ export function OverviewPage() {
               {(alarms.data || []).slice(0, 4).map((alarm) => (
                 <div className="overview-alarm" key={alarm.id}>
                   <Space size={6}>{levelTag(alarm.level)}<Typography.Text ellipsis={{ tooltip: alarm.message }}>{alarm.message}</Typography.Text></Space>
-                  <Typography.Text type="secondary">{formatBusinessTime(alarm.triggered_at)}</Typography.Text>
+                  <Space size={6}>
+                    {alarm.status === 'acked' && <Tag color="warning">已确认未闭环</Tag>}
+                    <Typography.Text type="secondary">{formatBusinessTime(alarm.triggered_at)}</Typography.Text>
+                  </Space>
                 </div>
               ))}
               {!alarms.data?.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前没有未处置预警" />}
@@ -272,14 +296,32 @@ export function OverviewPage() {
         </Card>
       )}
 
-      <Card title={`测站状态 ${online}/${stations.length} 在线`} className="section-row" extra={<Typography.Text type="secondary">离线测站不参与实时结论</Typography.Text>}>
+      <Card title={`测站状态 ${online}/${stations.length} 在线`} className="section-row" extra={<Typography.Text type="secondary">点击测站查看最后到报时间；离线测站不参与实时结论</Typography.Text>}>
         <div className="station-strip">
           {stations.map((station) => (
-            <div className={`station-chip ${station.status === 'online' ? 'online' : 'offline'}`} key={station.id}>
-              <i />
-              <span>{station.name}</span>
-              <small>{station.status === 'online' ? '在线' : enumLabel(station.status || 'offline')}</small>
-            </div>
+            <Popover
+              key={station.id}
+              trigger="click"
+              title={station.name}
+              content={
+                <div className="station-popover">
+                  <div><span>指标</span><b>{enumLabel(station.metric)}</b></div>
+                  <div><span>状态</span><b>{station.status === 'online' ? '在线' : enumLabel(station.status || 'offline')}</b></div>
+                  <div><span>最后到报</span><b>{station.last_seen_at ? formatBusinessTime(station.last_seen_at) : '无到报记录'}</b></div>
+                  <div>
+                    <span>{station.status === 'online' ? '距上次到报' : '已离线'}</span>
+                    <b style={{ color: station.status === 'online' ? undefined : '#bd3d39' }}>{sinceLabel(station.last_seen_at)}</b>
+                  </div>
+                  {station.expected_interval_minutes ? <div><span>期望采样间隔</span><b>{station.expected_interval_minutes} 分钟</b></div> : null}
+                </div>
+              }
+            >
+              <div className={`station-chip ${station.status === 'online' ? 'online' : 'offline'}`}>
+                <i />
+                <span>{station.name}</span>
+                <small>{station.status === 'online' ? '在线' : enumLabel(station.status || 'offline')}</small>
+              </div>
+            </Popover>
           ))}
           {!stations.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无测站" />}
         </div>

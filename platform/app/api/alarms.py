@@ -128,7 +128,7 @@ def update_rule(
 @router.get("/alarms", response_model=list[AlarmOut])
 def list_alarms(
     site_id: int | None = None,
-    status: str | None = None,
+    status: str | None = Query(default=None, description="状态过滤，支持逗号分隔多值，如 open,acked 表示未闭环"),
     level: int | None = None,
     before_id: int | None = Query(default=None, ge=1, description="游标：只返回 id 小于该值的记录"),
     limit: int = Query(default=100, ge=1, le=1000),
@@ -146,7 +146,8 @@ def list_alarms(
         if visible is not None:
             stmt = stmt.where(Alarm.site_id.in_(visible))
     if status:
-        stmt = stmt.where(Alarm.status == status)
+        statuses = [part.strip() for part in status.split(",") if part.strip()]
+        stmt = stmt.where(Alarm.status.in_(statuses))
     if level:
         stmt = stmt.where(Alarm.level == level)
     return [AlarmOut.model_validate(a) for a in db.scalars(stmt).all()]

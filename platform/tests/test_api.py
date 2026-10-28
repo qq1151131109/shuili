@@ -75,6 +75,16 @@ def test_alarm_ack_and_close(client, admin_headers, manager_headers, ingest_head
     assert closed.json()["status"] == "closed"
 
 
+def test_alarm_status_multi_value_filter(client, admin_headers):
+    open_alarms = client.get("/api/alarms?status=open&limit=1000", headers=admin_headers).json()
+    acked_alarms = client.get("/api/alarms?status=acked&limit=1000", headers=admin_headers).json()
+    unclosed = client.get("/api/alarms?status=open,acked&limit=1000", headers=admin_headers).json()
+    assert len(unclosed) == len(open_alarms) + len(acked_alarms)
+    assert {alarm["status"] for alarm in unclosed} <= {"open", "acked"}
+    single = client.get("/api/alarms?status=open&limit=1000", headers=admin_headers).json()
+    assert [alarm["id"] for alarm in single] == [alarm["id"] for alarm in open_alarms]
+
+
 def test_inspection_task_closes_when_all_points_recorded(client, admin_headers, inspector_headers, site_id):
     tasks = client.get(f"/api/inspection/tasks?site_id={site_id}", headers=admin_headers).json()
     task = next(t for t in tasks if t["status"] in {"pending", "in_progress"})

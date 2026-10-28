@@ -19,6 +19,7 @@ import {
 } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type Key } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
@@ -39,10 +40,24 @@ const statusMeta: Record<string, { color: string; label: string }> = {
 };
 const can = (role: string | undefined, values: string[]) => Boolean(role && values.includes(role));
 
+type AlarmFilter = 'all' | 'unclosed' | 'open' | 'acked' | 'closed';
+const alarmFilterLabels: Record<AlarmFilter, string> = {
+  all: '全部状态', unclosed: '未闭环（未处置+已确认）', open: '未处置', acked: '已确认', closed: '已关闭',
+};
+
+function normalizeAlarmFilter(value: string | null): AlarmFilter {
+  if (!value) return 'all';
+  if (value === 'open,acked' || value === 'acked,open' || value === 'unclosed') return 'unclosed';
+  if (value === 'open' || value === 'acked' || value === 'closed') return value;
+  return 'all';
+}
+
 export function AlarmsPage() {
   const { siteId, stations } = useSite();
   const { user } = useAuth();
   const client = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState<AlarmFilter>(() => normalizeAlarmFilter(searchParams.get('status')));
   const [selected, setSelected] = useState<Alarm | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<Key[]>([]);
   const [ruleOpen, setRuleOpen] = useState(false);
@@ -62,6 +77,16 @@ export function AlarmsPage() {
   const manageable = can(user?.role, ['admin', 'manager']);
   const canAck = can(user?.role, ['admin', 'manager', 'inspector']);
   const rows = useMemo(() => [...(alarms.data || []), ...olderAlarms], [alarms.data, olderAlarms]);
+  const filteredRows = useMemo(() => {
+    if (statusFilter === 'all') return rows;
+    if (statusFilter === 'unclosed') return rows.filter((row) => row.status === 'open' || row.status === 'acked');
+    return rows.filter((row) => row.status === statusFilter);
+  }, [rows, statusFilter]);
+
+  function changeStatusFilter(value: AlarmFilter) {
+    setStatusFilter(value);
+    setSearchParams(value === 'all' ? {} : { status: value === 'unclosed' ? 'open,acked' : value }, { replace: true });
+  }
   const notificationRows = useMemo(() => [...(notifications.data || []), ...olderNotifications], [notifications.data, olderNotifications]);
 
   useEffect(() => {
@@ -216,7 +241,7 @@ export function AlarmsPage() {
         description="触发、叫应、确认、关闭全过程留痕"
         extra={<Space wrap>
           <Button icon={<SoundOutlined />} type={soundOn ? 'primary' : 'default'} onClick={() => { const next = !soundOn; setSoundOn(next); localStorage.setItem('ros_alarm_sound', next ? '1' : '0'); }}>{soundOn ? '声音提醒已开' : '开启声音提醒'}</Button>
-          <Button icon={<DownloadOutlined />} onClick={() => exportCsv('预警列表.csv', ['级别', '内容', '触发值', '触发时间', '状态', '升级次数'], rows.map((row) => [levelMeta[row.level]?.label || row.level, row.message, row.value, formatBusinessTime(row.triggered_at), statusMeta[row.status]?.label || row.status, row.escalation_count || 0]))}>导出 CSV</Button>
+          <Button icon={<DownloadOutlined />} onClick={() => exportCsv('预警列表.csv', ['级别', '内容', '触发值', '触发时间', '状态', '升级次数'], filteredRows.map((row) => [levelMeta[row.level]?.label || row.level, row.message, row.value, formatBusinessTime(row.triggered_at), statusMeta[row.status]?.label || row.status, row.escalation_count || 0]))}>导出 CSV</Button>
           {manageable && <Button type="primary" icon={<PlusOutlined />} onClick={() => openRule()}>新增规则</Button>}
         </Space>}
       />
@@ -230,15 +255,16 @@ export function AlarmsPage() {
       </div>
       <Card
         title={<Space>预警列表 <Tag color="red">{rows.filter((item) => item.status !== 'closed').length} 未闭环</Tag></Space>}
-        extra={<Space>{manageable && <><Button size="small" disabled={!selectedKeys.length} onClick={() => void batch('ack')}>批量确认</Button><Button size="small" danger disabled={!selectedKeys.length} onClick={() => void batch('close')}>批量关闭</Button></>}{rows.length >= 100 && <Button size="small" loading={loadingAlarms} onClick={() => void loadMoreAlarms()}>加载更多</Button>}</Space>}
+        extra={<Space><Select<AlarmFilter> size="small" style={{ minWidth: 190 }} value={statusFilter} onChange={changeStatusFilter} options={Object.entries(alarmFilterLabels).map(([value, label]) => ({ value: value as AlarmFilter, label }))} />{manageable && <><Button size="small" disabled={!selectedKeys.length} onClick={() => void batch('ack')}>批量确认</Button><Button size="small" danger disabled={!selectedKeys.length} onClick={() => void batch('close')}>批量关闭</Button></>}{rows.length >= 100 && <Button size="small" loading={loadingAlarms} onClick={() => void loadMoreAlarms()}>加载更多</Button>}</Space>}
       >
         <Table
           rowKey="id"
           loading={alarms.isLoading}
-          dataSource={rows}
+          dataSource={filteredRows}
           onRow={(record) => ({ onClick: () => setSelected(record) })}
           rowClassName="clickable-row"
           rowSelection={{ selectedRowKeys: selectedKeys, onChange: (keys) => setSelectedKeys(keys) }}
+          locale={{ emptyText: statusFilter === 'all' ? '暂无预警记录' : `当前筛选（${alarmFilterLabels[statusFilter]}）下暂无预警` }}
           columns={[
             { title: '级别', dataIndex: 'level', width: 90, render: (value: number) => <Tag color={levelMeta[value]?.color}>{levelMeta[value]?.label || `${value}级`}</Tag> },
             { title: '内容', dataIndex: 'message' },
