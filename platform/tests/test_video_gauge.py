@@ -266,3 +266,29 @@ def test_sample_recognition_is_bound_to_its_station(client, admin_headers, site_
     )
     assert res.status_code == 422
     assert "QS-WL-UP" in res.json()["detail"]
+
+
+def test_review_history_keeps_each_decision(client, admin_headers, site_id):
+    _, reading = _first_reading(client, admin_headers, site_id)
+    first = client.post(
+        f"/api/video-gauge/readings/{reading['id']}/review",
+        json={"decision": "confirmed", "note": "历史一：认可算法读数"},
+        headers=admin_headers,
+    )
+    assert first.status_code == 200, first.text
+    second = client.post(
+        f"/api/video-gauge/readings/{reading['id']}/review",
+        json={"decision": "corrected", "value_m": 0.37, "note": "历史二：人工改判"},
+        headers=admin_headers,
+    )
+    assert second.status_code == 200, second.text
+    history = client.get(f"/api/video-gauge/readings/{reading['id']}/reviews", headers=admin_headers)
+    assert history.status_code == 200, history.text
+    rows = history.json()
+    assert rows[0]["decision"] == "corrected"
+    assert rows[0]["value_m"] == 0.37
+    assert rows[0]["note"] == "历史二：人工改判"
+    assert rows[1]["decision"] == "confirmed"
+    assert rows[1]["note"] == "历史一：认可算法读数"
+    assert rows[0]["reviewer"]
+    assert rows[0]["reviewed_at"]

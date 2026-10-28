@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
 from ..db import get_db
-from ..models import GaugeCalibration, GaugeReading, Measurement, Station, User, VideoChannel
+from ..models import AuditLog, GaugeCalibration, GaugeReading, Measurement, Station, User, VideoChannel
 from ..schemas import (
     GaugeCalibrationCreate,
     GaugeCalibrationOut,
@@ -684,11 +684,30 @@ def review_reading(
         raise HTTPException(status_code=422, detail="复核结论不合法")
     if decision == "corrected" and payload.value_m is None:
         raise HTTPException(status_code=422, detail="修正读数时必须填写人工读数")
+    now = platform_now()
+    reviewer = user.full_name or user.username
     reading.review_status = decision
     reading.review_value_m = payload.value_m
     reading.review_note = payload.note
-    reading.reviewed_by = user.full_name or user.username
-    reading.reviewed_at = platform_now()
+    reading.reviewed_by = reviewer
+    reading.reviewed_at = now
+    db.add(
+        AuditLog(
+            username=reviewer,
+            action="review",
+            method="POST",
+            path=f"/api/video-gauge/readings/{reading.id}/review",
+            status_code=200,
+            object_type="gauge_reading",
+            object_id=str(reading.id),
+            detail={
+                "decision": decision,
+                "value_m": payload.value_m if decision == "corrected" else None,
+                "note": payload.note,
+            },
+            created_at=now,
+        )
+    )
     station = db.get(Station, reading.station_id)
     calibration = db.get(GaugeCalibration, reading.calibration_id) if reading.calibration_id else None
     if station is not None:
@@ -700,6 +719,38 @@ def review_reading(
     db.commit()
     db.refresh(reading)
     return reading
+
+
+@router.get("/readings/{reading_id}/reviews")
+def list_reading_reviews(
+    reading_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """复核历史：从审计表读取业务留痕，不覆盖上一次结论。"""
+    reading = db.get(GaugeReading, reading_id)
+    if reading is None:
+        raise HTTPException(status_code=404, detail="识别记录不存在")
+    ensure_site_access(user, reading.site_id)
+    rows = db.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == "review",
+            AuditLog.object_type == "gauge_reading",
+            AuditLog.object_id == str(reading_id),
+        )
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    ).all()
+    return [
+        {
+            "reviewer": row.username,
+            "reviewed_at": row.created_at.isoformat() if row.created_at else None,
+            "decision": (row.detail or {}).get("decision", ""),
+            "value_m": (row.detail or {}).get("value_m"),
+            "note": (row.detail or {}).get("note", ""),
+        }
+        for row in rows
+    ]
 
 
 def _diagnostics_for(db: Session, site_id: int, station_id: int | None = None) -> list[GaugeDiagnosticOut]:

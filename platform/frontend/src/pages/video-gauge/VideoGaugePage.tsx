@@ -32,6 +32,14 @@ type GaugeReading = {
   measurement_id: number | null;
 };
 
+type GaugeReviewHistory = {
+  reviewer: string;
+  reviewed_at: string | null;
+  decision: string;
+  value_m: number | null;
+  note: string;
+};
+
 type GaugePoint = {
   station_id: number;
   station_name: string;
@@ -240,6 +248,7 @@ export function VideoGaugePage() {
   const [imageMode, setImageMode] = useState<'video' | 'annotated' | 'original'>('video');
   const [recognizeOpen, setRecognizeOpen] = useState(false);
   const [reviewing, setReviewing] = useState<GaugeReading | null>(null);
+  const [historyReading, setHistoryReading] = useState<GaugeReading | null>(null);
   const [recognizeForm] = Form.useForm();
   const [reviewForm] = Form.useForm();
   const [calibrationForm] = Form.useForm();
@@ -265,6 +274,11 @@ export function VideoGaugePage() {
     queryKey: ['video-gauge-detail', siteId, activeId],
     queryFn: () => api<PointDetail>(`/api/video-gauge/points/${activeId}?site_id=${siteId}`),
     enabled: Boolean(siteId && activeId),
+  });
+  const reviews = useQuery({
+    queryKey: ['gauge-reviews', historyReading?.id],
+    queryFn: () => api<GaugeReviewHistory[]>(`/api/video-gauge/readings/${historyReading!.id}/reviews`),
+    enabled: Boolean(historyReading),
   });
 
   const lastSite = useRef(siteId);
@@ -330,6 +344,7 @@ export function VideoGaugePage() {
       setReviewing(null);
       reviewForm.resetFields();
       await refresh();
+      await qc.invalidateQueries({ queryKey: ['gauge-reviews'] });
     },
     onError: (error) => message.error(error instanceof Error ? error.message : '复核失败'),
   });
@@ -536,7 +551,7 @@ export function VideoGaugePage() {
                         <Table
                           rowKey="id"
                           size="small"
-                          scroll={{ x: 880 }}
+                          scroll={{ x: 980 }}
                           dataSource={readings}
                           pagination={{ pageSize: 6, hideOnSinglePage: true }}
                           columns={[
@@ -551,7 +566,14 @@ export function VideoGaugePage() {
                               <Space size={4}><Tag color={REVIEW_STATUS[value]?.color}>{REVIEW_STATUS[value]?.text || value}</Tag>{row.review_value_m != null && <span>{levelText(row.review_value_m)} m</span>}</Space>
                             ) },
                             { title: '监测', key: 'measurement', width: 100, render: (_: unknown, row: GaugeReading) => row.measurement_id ? <Tag color="cyan">已写入</Tag> : row.status === 'estimated' ? <Typography.Text type="secondary">{point?.comparable ? '待复核' : '未标定'}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text> },
-                            { title: '操作', key: 'actions', width: 80, render: (_: unknown, row: GaugeReading) => canReview && row.status === 'estimated' ? <Button type="link" size="small" onClick={() => openReview(row)}>{row.review_status === 'pending' ? '复核' : '改判'}</Button> : <Typography.Text type="secondary">—</Typography.Text> },
+                            {
+                              title: '操作', key: 'actions', width: 150, render: (_: unknown, row: GaugeReading) => (
+                                <Space size={4}>
+                                  {canReview && row.status === 'estimated' && <Button type="link" size="small" onClick={() => openReview(row)}>{row.review_status === 'pending' ? '复核' : '改判'}</Button>}
+                                  <Button type="link" size="small" onClick={() => setHistoryReading(row)}>历史</Button>
+                                </Space>
+                              ),
+                            },
                           ]}
                         />
                       </Card>
@@ -666,6 +688,31 @@ export function VideoGaugePage() {
             <Select options={sampleOptions.map((option) => ({ value: option.value, label: option.label }))} />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title={`复核历史 · 识别记录 #${historyReading?.id || ''}`}
+        open={Boolean(historyReading)}
+        onCancel={() => setHistoryReading(null)}
+        footer={null}
+        width={720}
+        destroyOnClose
+      >
+        <Table
+          rowKey={(row: GaugeReviewHistory) => `${row.reviewed_at || ''}-${row.decision}-${row.reviewer}`}
+          size="small"
+          loading={reviews.isLoading}
+          dataSource={reviews.data || []}
+          pagination={{ pageSize: 6, hideOnSinglePage: true }}
+          columns={[
+            { title: '复核时间', dataIndex: 'reviewed_at', width: 160, render: (value) => value ? formatBusinessTime(value) : '—' },
+            { title: '结论', dataIndex: 'decision', width: 100, render: (value) => <Tag color={REVIEW_STATUS[value]?.color}>{REVIEW_STATUS[value]?.text || value}</Tag> },
+            { title: '人工读数', dataIndex: 'value_m', width: 100, render: (value) => value == null ? '—' : `${levelText(value)} m` },
+            { title: '说明', dataIndex: 'note', render: (value) => value || '—' },
+            { title: '复核人', dataIndex: 'reviewer', width: 110, render: (value) => value || '—' },
+          ]}
+          locale={{ emptyText: '尚无复核记录' }}
+        />
       </Modal>
 
       <Modal title="人工复核" open={Boolean(reviewing)} onCancel={() => setReviewing(null)} onOk={() => void reviewForm.submit()} okText="保存复核" confirmLoading={review.isPending} destroyOnClose>
