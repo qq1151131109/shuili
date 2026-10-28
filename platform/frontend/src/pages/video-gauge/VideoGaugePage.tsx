@@ -28,6 +28,7 @@ type GaugeReading = {
   review_note: string;
   reviewed_by: string;
   reviewed_at: string | null;
+  measurement_id: number | null;
 };
 
 type GaugePoint = {
@@ -265,7 +266,10 @@ export function VideoGaugePage() {
 
   const review = useMutation({
     mutationFn: ({ id, values }: { id: number; values: { decision: string; value_m?: number | null; note?: string } }) =>
-      api<GaugeReading>(`/api/video-gauge/readings/${id}/review`, { method: 'POST', body: jsonBody(values) }),
+      api<GaugeReading>(`/api/video-gauge/readings/${id}/review`, {
+        method: 'POST',
+        body: jsonBody({ ...values, value_m: values.decision === 'corrected' ? values.value_m ?? null : null }),
+      }),
     onSuccess: async () => {
       message.success('复核已留痕');
       setReviewing(null);
@@ -401,6 +405,7 @@ export function VideoGaugePage() {
                               {latest && <Tag color={READING_STATUS[latest.status]?.color}>{READING_STATUS[latest.status]?.text || latest.status}</Tag>}
                               {latest?.source && SOURCE_LABEL[latest.source] && <Tag color={SOURCE_LABEL[latest.source].color}>{SOURCE_LABEL[latest.source].text}</Tag>}
                               {latest && <Tag color={REVIEW_STATUS[latest.review_status]?.color}>{REVIEW_STATUS[latest.review_status]?.text || latest.review_status}</Tag>}
+                              {latest?.measurement_id && <Tag color="cyan">已入监测</Tag>}
                             </Space>
                             <div className="vg-reading-meta">
                               <span>识别时间 <b>{latest ? formatBusinessTime(latest.captured_at) : '暂无'}</b></span>
@@ -408,6 +413,11 @@ export function VideoGaugePage() {
                               <span>刻度锚点 <b>{latest ? `${latest.anchors_count} 个` : '—'}</b></span>
                               <span>拟合残差 <b>{latest?.residual_m != null ? `${(latest.residual_m * 1000).toFixed(1)} mm` : '—'}</b></span>
                             </div>
+                            {latest && latest.status === 'estimated' && (
+                              latest.measurement_id
+                                ? <Typography.Paragraph type="secondary" className="vg-note" style={{ marginTop: 8 }}>已写入监测主链；质量按标定状态标记，可疑质量不会进入过程线。</Typography.Paragraph>
+                                : <Typography.Paragraph type="secondary" className="vg-note" style={{ marginTop: 8 }}>{point?.comparable ? '待人工复核后写入监测主链。' : '水尺未标定，暂不写入监测主链。'}</Typography.Paragraph>
+                            )}
                             {latest && latest.review_status === 'corrected' && (
                               <Alert type="success" showIcon message={`人工复核读数 ${levelText(latest.review_value_m)} m`} description={latest.review_note || `复核人：${latest.reviewed_by}`} />
                             )}
@@ -431,8 +441,8 @@ export function VideoGaugePage() {
                                 <Descriptions.Item label="偏差">{detail.data.compare.deviation != null ? `${detail.data.compare.deviation.toFixed(3)} m` : '—'}</Descriptions.Item>
                                 <Descriptions.Item label="可比性"><Tag color={detail.data.compare.comparable ? 'success' : 'gold'}>{detail.data.compare.comparable ? '同基准可比' : detail.data.compare.video_converted == null ? '基准未标定' : '仅参考'}</Tag></Descriptions.Item>
                               </Descriptions>
-                            ) : <Empty description="暂无本站水位可比数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-                            <Typography.Paragraph type="secondary" className="vg-note">{detail.data?.compare?.note || '填写水位基值与修正值并完成现场比测后，才能与雷达/人工水位同基准比较。'}</Typography.Paragraph>
+                            ) : <Empty description={point?.comparable ? '本站暂无雷达/人工水位观测' : '暂无本站水位可比数据'} image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                            <Typography.Paragraph type="secondary" className="vg-note">{detail.data?.compare?.note || (point?.comparable ? '水尺已标定，但本站没有可比的雷达/人工水位观测。' : '填写水位基值与修正值并完成现场比测后，才能与雷达/人工水位同基准比较。')}</Typography.Paragraph>
                           </Card>
                         </Col>
                         <Col xl={12} span={24}>
@@ -468,6 +478,7 @@ export function VideoGaugePage() {
                             { title: '复核', dataIndex: 'review_status', width: 120, render: (value, row) => (
                               <Space size={4}><Tag color={REVIEW_STATUS[value]?.color}>{REVIEW_STATUS[value]?.text || value}</Tag>{row.review_value_m != null && <span>{levelText(row.review_value_m)} m</span>}</Space>
                             ) },
+                            { title: '监测', key: 'measurement', width: 100, render: (_: unknown, row: GaugeReading) => row.measurement_id ? <Tag color="cyan">已写入</Tag> : row.status === 'estimated' ? <Typography.Text type="secondary">{point?.comparable ? '待复核' : '未标定'}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text> },
                             { title: '操作', key: 'actions', width: 80, render: (_: unknown, row: GaugeReading) => canReview && row.status === 'estimated' ? <Button type="link" size="small" onClick={() => openReview(row)}>{row.review_status === 'pending' ? '复核' : '改判'}</Button> : <Typography.Text type="secondary">—</Typography.Text> },
                           ]}
                         />

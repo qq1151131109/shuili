@@ -944,4 +944,38 @@ class GaugeReading(Base):
     review_note: Mapped[str] = mapped_column(Text, default="")
     reviewed_by: Mapped[str] = mapped_column(String(64), default="")
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 复核确认后写入监测主链的观测；样例/模拟演示或未标定时为空
+    measurement_id: Mapped[int | None] = mapped_column(Integer, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class GateOperation(Base):
+    """闸门启闭操作票：申请、批准、执行与取消全程留痕。
+
+    after_opening_pct 由执行人填写，平台不根据遥测自动补造执行结果。
+    """
+
+    __tablename__ = "gate_operations"
+    __table_args__ = (Index("ix_gate_operation_site_applied", "site_id", "applied_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    gate_name: Mapped[str] = mapped_column(String(128), default="")
+    operation_type: Mapped[str] = mapped_column(String(16), default="adjust")  # open/close/adjust
+    before_opening_pct: Mapped[float | None] = mapped_column(Float)
+    target_opening_pct: Mapped[float] = mapped_column(Float)
+    after_opening_pct: Mapped[float | None] = mapped_column(Float)
+    planned_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending/approved/executed/cancelled
+    applicant: Mapped[str] = mapped_column(String(64), default="")
+    approver: Mapped[str] = mapped_column(String(64), default="")
+    approval_note: Mapped[str] = mapped_column(Text, default="")
+    applied_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime)
+    executor: Mapped[str] = mapped_column(String(64), default="")
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

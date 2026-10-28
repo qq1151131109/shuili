@@ -563,7 +563,7 @@ def timeseries(
     rows = list(db.scalars(stmt.order_by(Measurement.ts.desc()).limit(limit)).all())
     rows.reverse()
     points = [
-        TimeseriesPoint(ts=r.ts, value=r.value)
+        TimeseriesPoint(ts=r.ts, value=r.value, source=r.source)
         for r in rows
         if r.quality == "ok"
     ]

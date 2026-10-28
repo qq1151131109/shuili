@@ -15,6 +15,7 @@ from ..models import (
     Asset,
     AssetEvent,
     DischargeCurve,
+    GateOperation,
     Hazard,
     InspectionTask,
     MaintenanceOrder,
@@ -36,6 +37,11 @@ from ..schemas import (
     AssetOut,
     DischargeCurveCreate,
     DischargeCurveOut,
+    GateOperationApprove,
+    GateOperationCancel,
+    GateOperationCreate,
+    GateOperationExecute,
+    GateOperationOut,
     MaintenanceComplete,
     MaintenanceOrderCreate,
     MaintenanceOrderOut,
@@ -825,6 +831,148 @@ def gate_state(
         "ts": measurement.ts.isoformat() if measurement else None,
         "source": measurement.source if measurement else "",
     }
+
+
+@router.get("/gate/operations", response_model=list[GateOperationOut])
+def list_gate_operations(
+    site_id: int,
+    status: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    ensure_site_access(user, site_id)
+    stmt = select(GateOperation).where(GateOperation.site_id == site_id)
+    if status:
+        stmt = stmt.where(GateOperation.status == status)
+    return db.scalars(
+        stmt.order_by(GateOperation.applied_at.desc(), GateOperation.id.desc()).limit(limit)
+    ).all()
+
+
+def _gate_station(db: Session, site_id: int, station_id: int | None) -> Station:
+    if station_id is not None:
+        station = db.get(Station, station_id)
+        if station is None or station.site_id != site_id or station.metric != "gate":
+            raise HTTPException(status_code=422, detail="闸门测点不存在或不属于该水库")
+        return station
+    station = db.scalars(
+        select(Station).where(Station.site_id == site_id, Station.metric == "gate").order_by(Station.id)
+    ).first()
+    if station is None:
+        raise HTTPException(status_code=422, detail="未接入闸门开度测点")
+    return station
+
+
+def _gate_opening(db: Session, station: Station) -> float | None:
+    measurement = db.scalars(
+        select(Measurement)
+        .where(Measurement.station_id == station.id, Measurement.metric == "gate")
+        .order_by(Measurement.ts.desc())
+        .limit(1)
+    ).first()
+    return measurement.value if measurement else None
+
+
+@router.post("/gate/operations", response_model=GateOperationOut, status_code=201)
+def create_gate_operation(
+    payload: GateOperationCreate,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+):
+    ensure_site_access(user, payload.site_id)
+    station = _gate_station(db, payload.site_id, payload.station_id)
+    if payload.operation_type not in {"open", "close", "adjust"}:
+        raise HTTPException(status_code=422, detail="操作类型不合法")
+    now = platform_now()
+    record = GateOperation(
+        site_id=payload.site_id,
+        station_id=station.id,
+        gate_name=station.name,
+        operation_type=payload.operation_type,
+        before_opening_pct=_gate_opening(db, station),
+        target_opening_pct=payload.target_opening_pct,
+        planned_at=payload.planned_at,
+        reason=payload.reason,
+        status="pending",
+        applicant=user.full_name or user.username,
+        applied_at=now,
+        note=payload.note,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def _operation_or_404(db: Session, operation_id: int, user: User) -> GateOperation:
+    record = db.get(GateOperation, operation_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="操作票不存在")
+    ensure_site_access(user, record.site_id)
+    return record
+
+
+@router.post("/gate/operations/{operation_id}/approve", response_model=GateOperationOut)
+def approve_gate_operation(
+    operation_id: int,
+    payload: GateOperationApprove,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+):
+    record = _operation_or_404(db, operation_id, user)
+    if record.status != "pending":
+        raise HTTPException(status_code=409, detail="只有待批准的操作票可以批准")
+    record.status = "approved"
+    record.approver = user.full_name or user.username
+    record.approval_note = payload.note
+    record.approved_at = platform_now()
+    record.updated_at = record.approved_at
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+@router.post("/gate/operations/{operation_id}/execute", response_model=GateOperationOut)
+def execute_gate_operation(
+    operation_id: int,
+    payload: GateOperationExecute,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+):
+    record = _operation_or_404(db, operation_id, user)
+    if record.status != "approved":
+        raise HTTPException(status_code=409, detail="操作票批准后才能登记执行")
+    record.status = "executed"
+    record.after_opening_pct = payload.after_opening_pct
+    record.executor = user.full_name or user.username
+    record.executed_at = platform_now()
+    record.updated_at = record.executed_at
+    if payload.note:
+        record.note = f"{record.note}；{payload.note}" if record.note else payload.note
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+@router.post("/gate/operations/{operation_id}/cancel", response_model=GateOperationOut)
+def cancel_gate_operation(
+    operation_id: int,
+    payload: GateOperationCancel,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+):
+    record = _operation_or_404(db, operation_id, user)
+    if record.status not in {"pending", "approved"}:
+        raise HTTPException(status_code=409, detail="已执行或已取消的操作票不能取消")
+    record.status = "cancelled"
+    record.note = f"{record.note}；取消：{payload.note}" if payload.note else f"{record.note}；已取消"
+    record.updated_at = platform_now()
+    db.commit()
+    db.refresh(record)
+    return record
 
 
 @router.get("/summary")

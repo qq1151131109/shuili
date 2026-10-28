@@ -18,6 +18,7 @@ from .models import (
     Asset,
     DikeSegment,
     DischargeCurve,
+    GateOperation,
     GaugeCalibration,
     GaugeReading,
     DisposalRecord,
@@ -94,6 +95,7 @@ def seed_if_empty(db: Session) -> bool:
             _repair_demo_geometry(db, site)
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
+            _seed_gate_operations(db, site)
             seed_demo_capacity_curve(db, site)
             seed_demo_forecast(db, site)
             db.commit()
@@ -947,6 +949,7 @@ def _seed_operations(
     )
     db.flush()
     _seed_video_gauge(db, site)
+    _seed_gate_operations(db, site)
 
 
 def _seed_video_gauge(db: Session, site: Site) -> None:
@@ -976,10 +979,12 @@ def _seed_video_gauge(db: Session, site: Site) -> None:
             select(Station).where(Station.site_id == site.id, Station.code == code)
         ).first()
         if existing is not None:
+            if existing.type == "video" and existing.metric == "video":
+                existing.metric = "water_level"
             return existing
         created = Station(
             site_id=site.id, code=code, telemetry_code=telemetry, name=name,
-            type="video", metric="video", unit="m", model="视频水尺",
+            type="video", metric="water_level", unit="m", model="视频水尺",
             manufacturer="演示厂商", status="offline", last_seen_at=None,
             install_date=date(2024, 3, 1),
             lon=(site.lon or DEMO_SITE_LON) + lon_offset,
@@ -1092,6 +1097,15 @@ def _seed_video_gauge(db: Session, site: Site) -> None:
         outlet, culvert, "放水涵洞水尺（待接入）",
         "尚未运行识别；接入视频后按预置位登记标定并抓拍。",
     )
+    if site.code == "QS001" and spill_cal.status == "sample" and spill_cal.base_value_m is None:
+        spill_cal.base_value_m = 184.0
+        spill_cal.status = "configured"
+        spill_cal.calibrated_by = "演示标定"
+        spill_cal.calibrated_at = platform_now()
+        spill_cal.note = (
+            "演示标定：按坝前水位基准概化为 184.00 m，不是现场比测成果；"
+            "现场需重新测量水尺零点并完成人工比测。"
+        )
 
     reading(upstream, top, top_cal, "camera", source="sample", minutes_ago=10)
     reading(downstream, lower, lower_cal, "pillars", source="sample", minutes_ago=12)
@@ -1099,5 +1113,48 @@ def _seed_video_gauge(db: Session, site: Site) -> None:
         spillway, spill, spill_cal, "simulated", source="simulated", minutes_ago=8,
         image="/video-gauge/simulated-gauge.jpg",
         annotated="/video-gauge/simulated-annotated.jpg",
+    )
+    db.flush()
+
+
+def _seed_gate_operations(db: Session, site: Site) -> None:
+    """演示闸门操作票：一条已执行、一条待批准、一条已批准待执行。"""
+    if site.code != "QS001":
+        return
+    if db.scalars(select(GateOperation.id).where(GateOperation.site_id == site.id)).first() is not None:
+        return
+    gate = db.scalars(
+        select(Station).where(Station.site_id == site.id, Station.metric == "gate").order_by(Station.id)
+    ).first()
+    if gate is None:
+        return
+    now = platform_now()
+    db.add_all(
+        [
+            GateOperation(
+                site_id=site.id, station_id=gate.id, gate_name=gate.name,
+                operation_type="adjust", before_opening_pct=35.0, target_opening_pct=40.0,
+                after_opening_pct=40.5, planned_at=now - timedelta(days=2),
+                reason="按调度指令调整溢洪道闸门开度，控制库水位涨幅。",
+                status="executed", applicant="王强", approver="李文", approval_note="同意，注意下游河道安全。",
+                applied_at=now - timedelta(days=2, hours=3), approved_at=now - timedelta(days=2, hours=2),
+                executor="王强", executed_at=now - timedelta(days=2, hours=1), note="演示记录",
+            ),
+            GateOperation(
+                site_id=site.id, station_id=gate.id, gate_name=gate.name,
+                operation_type="open", before_opening_pct=40.5, target_opening_pct=45.0,
+                planned_at=now + timedelta(days=1),
+                reason="降雨前预泄，按汛限水位控制要求降低库水位。",
+                status="pending", applicant="王强", applied_at=now - timedelta(hours=2), note="演示记录",
+            ),
+            GateOperation(
+                site_id=site.id, station_id=gate.id, gate_name=gate.name,
+                operation_type="close", before_opening_pct=40.5, target_opening_pct=35.0,
+                planned_at=now + timedelta(days=3),
+                reason="闸门检修前关闭，检修完成后再恢复。",
+                status="approved", applicant="李文", approver="张建国", approval_note="同意，检修期间加强巡查。",
+                applied_at=now - timedelta(hours=20), approved_at=now - timedelta(hours=18), note="演示记录",
+            ),
+        ]
     )
     db.flush()

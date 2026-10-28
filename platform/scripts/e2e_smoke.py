@@ -33,6 +33,10 @@ VIEWS = {
     "inspection": "巡检工作台",
     "twin": "定位测点",
     "video-gauge": "水尺点位",
+    "capacity": "库容曲线",
+    "monitoring/gate": "启闭记录",
+    "forecast/capacity": "纳雨能力",
+    "forecast/inversion": "正反演分析",
 }
 
 

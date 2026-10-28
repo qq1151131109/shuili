@@ -62,6 +62,9 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "video_channels",
         "gauge_calibrations",
         "gauge_readings",
+        "capacity_curves",
+        "forecast_runs",
+        "gate_operations",
     } <= tables
     columns = {
         row[1]
@@ -112,6 +115,10 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         row[1] for row in connection.execute("pragma table_info(video_channels)")
     }
     assert "preview_video_path" in channel_columns
+    reading_columns = {row[1] for row in connection.execute("pragma table_info(gauge_readings)")}
+    assert "measurement_id" in reading_columns
+    operation_columns = {row[1] for row in connection.execute("pragma table_info(gate_operations)")}
+    assert {"operation_type", "target_opening_pct", "after_opening_pct", "status", "approver"} <= operation_columns
     measurement_indexes = {
         row[1] for row in connection.execute("pragma index_list(measurements)")
     }

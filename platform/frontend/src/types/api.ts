@@ -169,6 +169,7 @@ export interface NotificationLog {
 export interface MetricPoint {
   ts: string;
   value: number;
+  source?: string;
 }
 
 export interface TimeSeries {

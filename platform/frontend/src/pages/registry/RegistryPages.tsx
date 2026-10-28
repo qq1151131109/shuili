@@ -1,8 +1,13 @@
-import { Alert, Card, Table, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { Alert, Button, Card, Col, Empty, Form, Input, Modal, Row, Space, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
+import { EditOutlined } from '@ant-design/icons';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import ReactECharts from 'echarts-for-react';
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { ModulePlaceholder } from '../../components/ModulePlaceholder';
+import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal, Site } from '../../types/api';
 import { formatBusinessTime, formatValue } from '../../utils/display';
@@ -51,21 +56,203 @@ export function RegistryPage() {
   );
 }
 
+type CapacityPoint = { level: number; storage_wan_m3: number };
+
+type CapacityCurve = {
+  id: number;
+  name: string;
+  points: CapacityPoint[];
+  calibrated: boolean;
+  source: string;
+  note: string;
+  updated_by: string;
+  updated_at: string | null;
+};
+
+type CapacityRain = {
+  available: boolean;
+  current_storage_wan_m3?: number;
+  flood_storage_wan_m3?: number;
+  remaining_storage_wan_m3?: number;
+  capacity_mm?: number | null;
+  reason?: string;
+};
+
+type CapacityResponse = {
+  available: boolean;
+  current_level: number | null;
+  curve: CapacityCurve | null;
+  rain_capacity: CapacityRain | null;
+};
+
+function parseCurveCsv(text: string): CapacityPoint[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.split(/[,\s]+/).map(Number))
+    .filter((parts) => parts.length >= 2 && parts.every((value) => Number.isFinite(value)))
+    .map(([level, storage_wan_m3]) => ({ level, storage_wan_m3 }))
+    .filter((point) => point.storage_wan_m3 >= 0)
+    .sort((a, b) => a.level - b.level);
+}
+
 export function CapacityPage() {
+  const { siteId } = useSite();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const canEdit = user?.role === 'admin' || user?.role === 'manager';
+  const [editing, setEditing] = useState(false);
+  const [form] = Form.useForm();
+
+  const capacity = useQuery({
+    queryKey: ['capacity-curve', siteId],
+    queryFn: () => api<CapacityResponse>(`/api/forecast/capacity-curve?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+
+  const save = useMutation({
+    mutationFn: (values: { name: string; csv: string; calibrated: boolean; note: string }) => {
+      const points = parseCurveCsv(values.csv);
+      if (points.length < 2) throw new Error('至少需要两个有效曲线点');
+      return api<{ saved: boolean }>('/api/forecast/capacity-curve', {
+        method: 'PUT',
+        body: jsonBody({
+          site_id: siteId,
+          name: values.name,
+          points,
+          calibrated: Boolean(values.calibrated),
+          source: 'manual',
+          note: values.note || '',
+        }),
+      });
+    },
+    onSuccess: async () => {
+      message.success('库容曲线已保存');
+      setEditing(false);
+      await qc.invalidateQueries({ queryKey: ['capacity-curve', siteId] });
+      await qc.invalidateQueries({ queryKey: ['rain-capacity', siteId] });
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '保存失败'),
+  });
+
+  const curve = capacity.data?.curve || null;
+  const rain = capacity.data?.rain_capacity;
+  const current = capacity.data?.current_level ?? null;
+  const points = curve?.points || [];
+  const sourceLabel = curve?.source === 'demo' ? '演示概化曲线' : curve?.source === 'design' ? '设计成果' : '人工录入';
+
+  function openEditor() {
+    form.setFieldsValue({
+      name: curve?.name || '水位—库容曲线',
+      csv: points.map((point) => `${point.level},${point.storage_wan_m3}`).join('\n'),
+      calibrated: curve?.calibrated || false,
+      note: curve?.note || '',
+    });
+    setEditing(true);
+  }
+
+  const option = points.length >= 2 ? {
+    animation: false,
+    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => typeof value === 'number' ? value.toFixed(1) : String(value) },
+    grid: { left: 52, right: 20, top: 34, bottom: 38, containLabel: true },
+    xAxis: { type: 'value', name: '水位 m', nameLocation: 'middle', nameGap: 28, min: points[0].level, max: points[points.length - 1].level, axisLabel: { formatter: (value: number) => value.toFixed(1) } },
+    yAxis: { type: 'value', name: '万m³', nameLocation: 'middle', nameGap: 42 },
+    series: [
+      {
+        type: 'line', smooth: false, showSymbol: false, connectNulls: false,
+        data: points.map((point) => [point.level, point.storage_wan_m3]),
+        lineStyle: { width: 2, color: '#0f6b87' },
+        areaStyle: { opacity: 0.12, color: '#0f6b87' },
+      },
+      ...(current !== null && rain?.current_storage_wan_m3 != null ? [{
+        type: 'scatter', symbolSize: 9,
+        data: [[current, rain.current_storage_wan_m3]],
+        itemStyle: { color: '#d46b08' },
+        label: { show: true, position: 'top', formatter: '当前水位' },
+      }] : []),
+    ],
+  } : null;
+
   return (
-    <ModulePlaceholder
-      spec={{
-        title: '库容曲线',
-        summary: '水位—面积—库容关系与特征库容；曲线未录入时不计算蓄水量和可蓄水量。',
-        status: '未录入',
-        items: [
-          { name: '水位—面积—库容曲线', source: '设计资料 / 竣工验收资料', status: '未录入' },
-          { name: '特征水位与特征库容', source: '一库一档', status: '未录入' },
-          { name: '泄流曲线', source: '管护运维 / 泄流曲线', status: '未配置' },
-        ],
-        related: [{ label: '一库一档', path: '/profile' }, { label: '管护运维', path: '/operations' }],
-      }}
-    />
+    <div className="page-wrap">
+      <PageHeader
+        title="库容曲线"
+        description="水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。"
+        extra={<Space wrap>
+          <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
+          {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
+        </Space>}
+      />
+      {capacity.isError ? <Alert type="error" showIcon message="库容曲线加载失败" /> : capacity.isLoading ? <Card loading /> : !curve ? (
+        <Card size="small">
+          <Empty description="尚未录入库容曲线" image={Empty.PRESENTED_IMAGE_SIMPLE}>
+            {canEdit && <Button type="primary" onClick={openEditor}>录入曲线</Button>}
+          </Empty>
+        </Card>
+      ) : (
+        <>
+          <Row gutter={[12, 12]}>
+            <Col xs={12} xl={5}><Card size="small"><Statistic title="当前水位" value={formatValue(current, 2, 'm')} /></Card></Col>
+            <Col xs={12} xl={5}><Card size="small"><Statistic title="当前蓄水量" value={rain?.current_storage_wan_m3 != null ? formatValue(rain.current_storage_wan_m3, 1, '万m³') : '—'} /></Card></Col>
+            <Col xs={12} xl={5}><Card size="small"><Statistic title="汛限对应库容" value={rain?.flood_storage_wan_m3 != null ? formatValue(rain.flood_storage_wan_m3, 1, '万m³') : '—'} /></Card></Col>
+            <Col xs={12} xl={5}><Card size="small"><Statistic title="剩余可用库容" value={rain?.remaining_storage_wan_m3 != null ? formatValue(rain.remaining_storage_wan_m3, 1, '万m³') : '—'} /></Card></Col>
+            <Col xs={12} xl={4}><Card size="small"><Statistic title="曲线点" value={points.length} suffix="个" /></Card></Col>
+          </Row>
+          <Card
+            size="small"
+            title={curve.name}
+            className="section-row"
+            extra={<Space wrap>
+              <Tag color={curve.source === 'demo' ? 'gold' : 'blue'}>{sourceLabel}</Tag>
+              <Tag color={curve.calibrated ? 'success' : 'default'}>{curve.calibrated ? '已率定' : '未率定'}</Tag>
+              <Typography.Text type="secondary">{curve.updated_at ? `${formatBusinessTime(curve.updated_at)} 由 ${curve.updated_by || '—'} 更新` : ''}</Typography.Text>
+            </Space>}
+          >
+            {option ? <ReactECharts option={option} style={{ height: 320, width: '100%' }} notMerge lazyUpdate /> : <Empty description="曲线点不足，无法绘制" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+            {curve.note && <Typography.Paragraph type="secondary" className="vg-note">{curve.note}</Typography.Paragraph>}
+          </Card>
+          <Card size="small" title="曲线点" className="section-row">
+            <Table
+              rowKey="level"
+              size="small"
+              dataSource={points}
+              pagination={{ pageSize: 8, hideOnSinglePage: true }}
+              columns={[
+                { title: '水位（m）', dataIndex: 'level', render: (value: number) => formatValue(value, 2) },
+                { title: '蓄水量（万m³）', dataIndex: 'storage_wan_m3', render: (value: number) => formatValue(value, 1) },
+              ]}
+            />
+          </Card>
+        </>
+      )}
+
+      <Modal
+        title={curve ? '编辑库容曲线' : '录入库容曲线'}
+        open={editing}
+        onCancel={() => setEditing(false)}
+        onOk={() => void form.submit()}
+        okText="保存"
+        confirmLoading={save.isPending}
+        width={720}
+        destroyOnClose
+      >
+        <Form name="capacity-curve" form={form} layout="vertical" onFinish={(values) => save.mutate(values)}>
+          <Form.Item name="name" label="曲线名称" rules={[{ required: true, message: '请填写曲线名称' }]}><Input /></Form.Item>
+          <Form.Item
+            name="csv"
+            label="曲线点"
+            rules={[{ required: true, message: '请填写曲线点' }]}
+            extra="每行一个点：水位(m), 蓄水量(万m³)；至少 2 个点，水位严格递增。"
+          >
+            <Input.TextArea rows={8} placeholder={'175,0\n180,300\n185,1000'} />
+          </Form.Item>
+          <Form.Item name="calibrated" label="已按实测断面率定" valuePropName="checked"><Switch /></Form.Item>
+          <Form.Item name="note" label="说明"><Input.TextArea rows={2} placeholder="数据来源、率定单位或使用限制" /></Form.Item>
+        </Form>
+      </Modal>
+    </div>
   );
 }
 

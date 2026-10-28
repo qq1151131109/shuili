@@ -76,6 +76,116 @@ def _latest_reading(db: Session, station_id: int) -> GaugeReading | None:
     ).first()
 
 
+def _converted_level(reading: GaugeReading, calibration: GaugeCalibration | None) -> float | None:
+    """尺面读数 → 水位：基值 + 修正值；未标定时不换算。"""
+    if calibration is None or calibration.base_value_m is None:
+        return None
+    if calibration.status not in {"configured", "validated"}:
+        return None
+    raw = reading.review_value_m if reading.review_status == "corrected" and reading.review_value_m is not None else reading.level_m
+    if raw is None:
+        return None
+    return round(float(raw) + float(calibration.base_value_m) + float(calibration.correction_m or 0), 3)
+
+
+def _sync_reading(db: Session, reading: GaugeReading, calibration: GaugeCalibration | None, station: Station) -> None:
+    """把复核确认的视频读数写入监测主链；无基值或复核无效时不写。
+
+    视频水位由人工复核驱动，重复复核会更新同一条派生观测；原始识别与复核记录
+    仍保留在 gauge_readings，监测表只保存换算后的水位。
+    """
+    if reading.review_status == "rejected":
+        if reading.measurement_id:
+            measurement = db.get(Measurement, reading.measurement_id)
+            if measurement is not None:
+                measurement.quality = "bad"
+                measurement.quality_note = "人工复核判定无效"
+                measurement.quality_updated_by = reading.reviewed_by
+                measurement.quality_updated_at = platform_now()
+        return
+    if reading.review_status not in {"confirmed", "corrected"}:
+        return
+    value = _converted_level(reading, calibration)
+    if value is None:
+        if reading.measurement_id:
+            measurement = db.get(Measurement, reading.measurement_id)
+            if measurement is not None:
+                measurement.quality = "bad"
+                measurement.quality_note = "视频读数缺少有效标定，暂停入监测主链"
+                measurement.quality_updated_by = reading.reviewed_by
+                measurement.quality_updated_at = platform_now()
+        return
+    validated = calibration is not None and calibration.status == "validated"
+    quality = "ok" if validated and reading.source in {"algorithm", "ingested"} else "suspect"
+    if reading.source in {"sample", "simulated"}:
+        note = "离线样例/模拟演示识别，不是现场水位"
+    elif not validated:
+        note = "视频水位：标定已完成但未做现场比测"
+    else:
+        note = ""
+    metric = station.metric if station.metric in {"water_level", "water_level_up", "water_level_down"} else "water_level"
+    raw = {
+        "reading_id": reading.id,
+        "source": reading.source,
+        "image_path": reading.image_path,
+        "review_status": reading.review_status,
+        "reviewed_by": reading.reviewed_by,
+        "calibration_id": calibration.id if calibration else None,
+    }
+    measurement = db.get(Measurement, reading.measurement_id) if reading.measurement_id else None
+    if measurement is None:
+        existing = db.scalars(
+            select(Measurement).where(
+                Measurement.station_id == reading.station_id,
+                Measurement.metric == metric,
+                Measurement.ts == reading.captured_at,
+            )
+        ).first()
+        if existing is not None and existing.source != "video":
+            # 同一时刻已有遥测观测时不覆盖，保留原始数据优先
+            return
+        measurement = existing
+    if measurement is None:
+        measurement = Measurement(
+            site_id=reading.site_id,
+            station_id=reading.station_id,
+            metric=metric,
+            ts=reading.captured_at,
+            value=value,
+            quality=quality,
+            quality_note=note[:255],
+            source="video",
+            raw=raw,
+        )
+        db.add(measurement)
+        db.flush()
+        reading.measurement_id = measurement.id
+    else:
+        measurement.value = value
+        measurement.quality = quality
+        measurement.quality_note = note[:255]
+        measurement.source = "video"
+        measurement.raw = raw
+        reading.measurement_id = measurement.id
+
+
+def _sync_station_readings(db: Session, station_id: int) -> None:
+    station = db.get(Station, station_id)
+    if station is None:
+        return
+    rows = db.scalars(
+        select(GaugeReading)
+        .where(
+            GaugeReading.station_id == station_id,
+            GaugeReading.review_status.in_(("confirmed", "corrected")),
+        )
+        .order_by(GaugeReading.captured_at)
+    ).all()
+    for reading in rows:
+        calibration = db.get(GaugeCalibration, reading.calibration_id) if reading.calibration_id else None
+        _sync_reading(db, reading, calibration, station)
+
+
 def _point(db: Session, calibration: GaugeCalibration) -> GaugePointOut:
     station = db.get(Station, calibration.station_id)
     channel = db.get(VideoChannel, calibration.channel_id)
@@ -214,6 +324,7 @@ def point_detail(
             .where(
                 Measurement.station_id == station_id,
                 Measurement.metric == station.metric,
+                Measurement.source != "video",
                 Measurement.ts >= window_start,
                 Measurement.ts <= window_end,
             )
@@ -224,7 +335,11 @@ def point_detail(
         if measurement is None:
             measurement = db.scalars(
                 select(Measurement)
-                .where(Measurement.station_id == station_id, Measurement.metric == station.metric)
+                .where(
+                    Measurement.station_id == station_id,
+                    Measurement.metric == station.metric,
+                    Measurement.source != "video",
+                )
                 .order_by(Measurement.ts.desc())
                 .limit(1)
             ).first()
@@ -324,6 +439,8 @@ def update_calibration(
         calibration.calibrated_at = platform_now()
         calibration.calibrated_by = user.full_name or user.username
     calibration.updated_at = platform_now()
+    db.flush()
+    _sync_station_readings(db, calibration.station_id)
     db.commit()
     db.refresh(calibration)
     return calibration
@@ -523,6 +640,10 @@ def review_reading(
     reading.review_note = payload.note
     reading.reviewed_by = user.full_name or user.username
     reading.reviewed_at = platform_now()
+    station = db.get(Station, reading.station_id)
+    calibration = db.get(GaugeCalibration, reading.calibration_id) if reading.calibration_id else None
+    if station is not None:
+        _sync_reading(db, reading, calibration, station)
     db.commit()
     db.refresh(reading)
     return reading

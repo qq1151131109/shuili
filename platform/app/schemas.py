@@ -486,6 +486,7 @@ class OverviewOut(BaseModel):
 class TimeseriesPoint(BaseModel):
     ts: datetime
     value: float
+    source: str = ""
 
 
 class TimeseriesOut(BaseModel):
@@ -1147,6 +1148,7 @@ class GaugeReadingOut(ORMModel):
     review_note: str
     reviewed_by: str
     reviewed_at: datetime | None
+    measurement_id: int | None = None
     created_at: datetime
 
 
@@ -1247,3 +1249,48 @@ class DischargeCurveIn(BaseModel):
 
 
 # ---------- 工情闸门 ----------
+class GateOperationCreate(BaseModel):
+    site_id: int
+    station_id: int | None = None
+    operation_type: str = Field(default="adjust", pattern="^(open|close|adjust)$")
+    target_opening_pct: float = Field(ge=0, le=100)
+    planned_at: datetime | None = None
+    reason: str = Field(default="", max_length=500)
+    note: str = Field(default="", max_length=500)
+
+
+class GateOperationApprove(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class GateOperationExecute(BaseModel):
+    after_opening_pct: float = Field(ge=0, le=100)
+    note: str = Field(default="", max_length=500)
+
+
+class GateOperationCancel(BaseModel):
+    note: str = Field(default="", max_length=500)
+
+
+class GateOperationOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int
+    gate_name: str
+    operation_type: str
+    before_opening_pct: float | None
+    target_opening_pct: float
+    after_opening_pct: float | None
+    planned_at: datetime | None
+    reason: str
+    status: str
+    applicant: str
+    approver: str
+    approval_note: str
+    applied_at: datetime
+    approved_at: datetime | None
+    executor: str
+    executed_at: datetime | None
+    note: str
+    created_at: datetime
+    updated_at: datetime
