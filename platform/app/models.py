@@ -785,3 +785,93 @@ class AgentMcpServer(Base):
     last_tools: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_by: Mapped[int] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class VideoChannel(Base):
+    """视频通道台账：一台摄像机/一路视频通道，不代表已经接入实时流。
+
+    source_type: gb28181/onvif/rtsp/sample/not_configured
+    status: not_configured/online/offline/frozen
+    通道不保存账号、密码或带凭据的流地址，只保存通道编号等引用。
+    """
+
+    __tablename__ = "video_channels"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_video_channel_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"), index=True)
+    asset_id: Mapped[int | None] = mapped_column(ForeignKey("assets.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    source_type: Mapped[str] = mapped_column(String(16), default="not_configured")
+    channel_ref: Mapped[str] = mapped_column(String(128), default="")
+    vendor: Mapped[str] = mapped_column(String(64), default="")
+    model: Mapped[str] = mapped_column(String(64), default="")
+    ptz_supported: Mapped[bool] = mapped_column(Boolean, default=False)
+    presets: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="not_configured", index=True)
+    last_frame_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_error: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class GaugeCalibration(Base):
+    """水尺标定：把画面里的尺面读数换算为水位。
+
+    gauge_type: decimal_e/short/long/segmented/concrete/oblique/block/virtual
+    status: sample（离线样例）/uncalibrated（未标定）/configured（已配置）/validated（现场比测通过）
+    """
+
+    __tablename__ = "gauge_calibrations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("video_channels.id"), index=True)
+    gauge_type: Mapped[str] = mapped_column(String(24), default="decimal_e")
+    unit: Mapped[str] = mapped_column(String(8), default="m")
+    base_value_m: Mapped[float | None] = mapped_column(Float)
+    correction_m: Mapped[float] = mapped_column(Float, default=0.0)
+    sensitivity: Mapped[float | None] = mapped_column(Float)
+    roi: Mapped[list[float]] = mapped_column(JSON, default=list)
+    scene_name: Mapped[str] = mapped_column(String(64), default="")
+    preset_index: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="uncalibrated", index=True)
+    calibrated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    calibrated_by: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class GaugeReading(Base):
+    """单次水尺识别记录：保留原图/标注图、诊断字段和人工复核留痕。"""
+
+    __tablename__ = "gauge_readings"
+    __table_args__ = (Index("ix_gauge_reading_station_captured", "station_id", "captured_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    channel_id: Mapped[int | None] = mapped_column(ForeignKey("video_channels.id"), index=True)
+    calibration_id: Mapped[int | None] = mapped_column(ForeignKey("gauge_calibrations.id"), index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    level_m: Mapped[float | None] = mapped_column(Float)  # 尺面读数；未标定时不换算为海拔
+    status: Mapped[str] = mapped_column(String(16), default="unreadable", index=True)  # estimated/unreadable/failed
+    source: Mapped[str] = mapped_column(String(16), default="algorithm")  # algorithm/sample/manual/ingested
+    method: Mapped[str] = mapped_column(String(128), default="")
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer)
+    anchors_count: Mapped[int] = mapped_column(Integer, default=0)
+    residual_m: Mapped[float | None] = mapped_column(Float)
+    waterline_y: Mapped[float | None] = mapped_column(Float)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    image_path: Mapped[str] = mapped_column(String(255), default="")
+    annotated_path: Mapped[str] = mapped_column(String(255), default="")
+    review_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    review_value_m: Mapped[float | None] = mapped_column(Float)
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    reviewed_by: Mapped[str] = mapped_column(String(64), default="")
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)

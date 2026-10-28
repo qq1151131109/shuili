@@ -1,0 +1,17 @@
+{
+  "sample_id": "pillars",
+  "source": "gauge/非摄像头图1.jpg",
+  "status": "unreadable",
+  "level_m": null,
+  "method": "PP-OCRv4 + 单位推断 + 一维投影刻度映射 + 水色先验水线检测",
+  "elapsed_s": 12.3,
+  "anchors_count": 2,
+  "scale_fit_error_m": null,
+  "waterline_y": null,
+  "reason": "整数刻度且尺面缺少 m/cm/dm/ft 标识，拒绝臆测单位",
+  "unit_note": "小数刻度按米解释；整数刻度必须有 m/cm/dm/ft 标识；未核验高程基准",
+  "image_size": [
+    1200,
+    1600
+  ]
+}

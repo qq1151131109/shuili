@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import base64
+import io
+from types import SimpleNamespace
+
+from PIL import Image
+
+from app.api import video_gauge
+
+
+def _upstream_station(client, headers, site_id: int) -> dict:
+    stations = client.get(f"/api/stations?site_id={site_id}", headers=headers).json()
+    return next(station for station in stations if station["code"] == "QS-WL-UP")
+
+
+def _first_reading(client, headers, site_id: int) -> tuple[dict, dict]:
+    station = _upstream_station(client, headers, site_id)
+    detail = client.get(f"/api/video-gauge/points/{station['id']}?site_id={site_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    body = detail.json()
+    return body, body["readings"][0]
+
+
+def test_points_expose_sample_records_but_not_fake_realtime(client, admin_headers, site_id):
+    res = client.get(f"/api/video-gauge/points?site_id={site_id}", headers=admin_headers)
+    assert res.status_code == 200, res.text
+    points = res.json()
+    assert len(points) == 1
+    point = points[0]
+    assert point["station_code"] == "QS-WL-UP"
+    assert point["calibration_status"] == "sample"
+    assert point["comparable"] is False
+    assert point["channel_status"] == "not_configured"
+    assert point["readings_24h"] >= 2
+    assert point["pending_reviews"] >= 1
+    assert point["latest"]["source"] == "sample"
+    assert point["latest"]["status"] == "estimated"
+    assert 0.3 < point["latest"]["level_m"] < 0.4
+
+
+def test_point_detail_keeps_diagnosis_and_compare(client, admin_headers, site_id):
+    body, reading = _first_reading(client, admin_headers, site_id)
+    assert body["point"]["station_code"] == "QS-WL-UP"
+    assert body["channel"]["status"] == "not_configured"
+    assert body["calibration"]["base_value_m"] is None
+    assert body["compare"]["comparable"] is False
+    assert body["compare"]["time_aligned"] is True
+    assert body["compare"]["deviation"] is None
+    assert body["compare"]["video_value"] is not None
+    assert reading["anchors_count"] >= 3
+    assert reading["residual_m"] is not None
+    assert reading["image_path"].startswith("/video-gauge/")
+    codes = {item["code"] for item in body["diagnostics"]}
+    assert {"channel_not_configured", "calibration_pending"} <= codes
+
+
+def test_unreadable_sample_is_recorded_without_invented_level(client, admin_headers, site_id):
+    body, _ = _first_reading(client, admin_headers, site_id)
+    pillars = [row for row in body["readings"] if row["image_path"].endswith("pillars-original.jpg")]
+    assert pillars, body["readings"]
+    assert pillars[0]["status"] == "unreadable"
+    assert pillars[0]["level_m"] is None
+    assert pillars[0]["review_status"] == "not_required"
+    assert "单位" in pillars[0]["reason"]
+
+
+def test_calibration_requires_base_before_becoming_comparable(client, admin_headers, site_id):
+    station = _upstream_station(client, admin_headers, site_id)
+    detail = client.get(f"/api/video-gauge/points/{station['id']}?site_id={site_id}", headers=admin_headers).json()
+    calibration_id = detail["calibration"]["id"]
+    res = client.put(
+        f"/api/video-gauge/calibrations/{calibration_id}",
+        json={"status": "configured"},
+        headers=admin_headers,
+    )
+    assert res.status_code == 422
+    assert "水位基值" in res.json()["detail"]
+    res = client.put(
+        f"/api/video-gauge/calibrations/{calibration_id}",
+        json={"status": "configured", "base_value_m": 183.645, "correction_m": 0.0},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["calibrated_at"] is not None
+    assert res.json()["calibrated_by"]
+    points = client.get(f"/api/video-gauge/points?site_id={site_id}", headers=admin_headers).json()
+    assert points[0]["comparable"] is True
+    detail_after = client.get(f"/api/video-gauge/points/{station['id']}?site_id={site_id}", headers=admin_headers).json()
+    assert detail_after["compare"]["comparable"] is True
+    assert detail_after["compare"]["deviation"] is not None
+    restored = client.put(
+        f"/api/video-gauge/calibrations/{calibration_id}",
+        json={"status": "sample", "base_value_m": None, "correction_m": 0.0},
+        headers=admin_headers,
+    )
+    assert restored.status_code == 200, restored.text
+
+
+def test_review_requires_value_for_correction_and_respects_roles(client, admin_headers, inspector_headers, site_id):
+    _, reading = _first_reading(client, admin_headers, site_id)
+    res = client.post(
+        f"/api/video-gauge/readings/{reading['id']}/review",
+        json={"decision": "corrected", "note": "人工读尺 0.37"},
+        headers=admin_headers,
+    )
+    assert res.status_code == 422
+    res = client.post(
+        f"/api/video-gauge/readings/{reading['id']}/review",
+        json={"decision": "corrected", "value_m": 0.37, "note": "人工读尺 0.37，样图复核"},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["review_status"] == "corrected"
+    assert body["review_value_m"] == 0.37
+    assert body["reviewed_by"]
+    forbidden = client.post(
+        f"/api/video-gauge/readings/{reading['id']}/review",
+        json={"decision": "confirmed"},
+        headers=inspector_headers,
+    )
+    assert forbidden.status_code == 403
+
+
+def test_recognize_reports_service_unavailable(client, admin_headers, site_id, monkeypatch):
+    station = _upstream_station(client, admin_headers, site_id)
+    monkeypatch.setattr(
+        video_gauge,
+        "settings",
+        SimpleNamespace(gauge_service_url="http://127.0.0.1:1", gauge_service_timeout_seconds=1.0),
+    )
+    res = client.post(
+        "/api/video-gauge/recognize/sample",
+        json={"site_id": site_id, "station_id": station["id"], "sample_id": "camera", "threshold": 0.5},
+        headers=admin_headers,
+    )
+    assert res.status_code == 503
+    assert "未启动" in res.json()["detail"]
+
+
+def test_recognize_stores_annotated_image_and_diagnosis(client, admin_headers, site_id, monkeypatch):
+    station = _upstream_station(client, admin_headers, site_id)
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 200, 200)).save(buffer, "JPEG")
+    data_uri = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+    payload = {
+        "status": "estimated",
+        "level_m": 0.41,
+        "elapsed_s": 1.5,
+        "method": "test",
+        "scale_fit_error_m": 0.002,
+        "anchors": [{"value": value} for value in (0.6, 0.5, 0.4)],
+        "waterline": {"y": 120},
+        "reason": "测试识别",
+        "annotated_image": data_uri,
+    }
+    monkeypatch.setattr(video_gauge, "_gauge_request", lambda *args, **kwargs: payload)
+    res = client.post(
+        "/api/video-gauge/recognize/sample",
+        json={"site_id": site_id, "station_id": station["id"], "sample_id": "camera", "threshold": 0.5},
+        headers=admin_headers,
+    )
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["level_m"] == 0.41
+    assert body["status"] == "estimated"
+    assert body["anchors_count"] == 3
+    assert body["residual_m"] == 0.002
+    assert body["waterline_y"] == 120
+    assert body["source"] == "sample"
+    assert body["review_status"] == "pending"
+    assert body["annotated_path"].startswith("/uploads/video-gauge/")
+    assert body["image_path"] == "/video-gauge/camera-original.jpg"

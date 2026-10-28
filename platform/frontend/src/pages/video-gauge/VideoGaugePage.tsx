@@ -1,123 +1,600 @@
-import { Alert, Card, Col, Descriptions, Image, Row, Space, Statistic, Tag, Typography } from 'antd';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { CameraOutlined, CloudUploadOutlined, ExclamationCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, Descriptions, Empty, Form, Image, Input, InputNumber, List, Modal, Radio, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { useAuth } from '../../auth/AuthProvider';
+import { useSite } from '../../sites/SiteProvider';
+import { formatBusinessTime } from '../../utils/display';
 
-interface GaugeSample {
-  sample_id: string;
-  source: string;
-  original_image: string;
-  annotated_image: string;
-  captured_at: string | null;
-  sample_location?: string;
-  sample_time_note?: string;
+type GaugeReading = {
+  id: number;
+  station_id: number;
+  captured_at: string;
+  level_m: number | null;
   status: string;
-  level_m: number;
-  threshold_m: number;
-  threshold_state: string;
-  elapsed_s: number;
+  source: string;
   method: string;
-  scale_fit_error_m: number;
-  image_size: [number, number];
+  elapsed_ms: number | null;
+  anchors_count: number;
+  residual_m: number | null;
+  waterline_y: number | null;
   reason: string;
-  unit_note: string;
+  image_path: string;
+  annotated_path: string;
+  review_status: string;
+  review_value_m: number | null;
+  review_note: string;
+  reviewed_by: string;
+  reviewed_at: string | null;
+};
+
+type GaugePoint = {
+  station_id: number;
+  station_name: string;
+  station_code: string;
+  channel_id: number | null;
+  channel_name: string;
+  channel_status: string;
+  source_type: string;
+  calibration_id: number | null;
+  calibration_status: string;
+  gauge_type: string;
+  base_value_m: number | null;
+  comparable: boolean;
+  latest: GaugeReading | null;
+  readings_24h: number;
+  failed_24h: number;
+  pending_reviews: number;
+};
+
+type VideoChannel = {
+  id: number;
+  site_id: number;
+  station_id: number | null;
+  code: string;
+  name: string;
+  source_type: string;
+  channel_ref: string;
+  vendor: string;
+  model: string;
+  ptz_supported: boolean;
+  presets: Array<Record<string, unknown>>;
+  status: string;
+  last_frame_at: string | null;
+  last_error: string;
   note: string;
+};
+
+type GaugeCalibration = {
+  id: number;
+  site_id: number;
+  station_id: number;
+  channel_id: number;
+  gauge_type: string;
+  unit: string;
+  base_value_m: number | null;
+  correction_m: number;
+  sensitivity: number | null;
+  roi: number[];
+  scene_name: string;
+  preset_index: number | null;
+  status: string;
+  calibrated_at: string | null;
+  calibrated_by: string;
+  note: string;
+  updated_at: string;
+};
+
+type Diagnostic = {
+  level: 'error' | 'warn' | 'info';
+  code: string;
+  title: string;
+  detail: string;
+  station_id: number | null;
+  reading_id: number | null;
+};
+
+type PointDetail = {
+  point: GaugePoint;
+  channel: VideoChannel | null;
+  calibration: GaugeCalibration | null;
+  calibrations: GaugeCalibration[];
+  readings: GaugeReading[];
+  compare: {
+    reference_value: number | null;
+    reference_unit: string;
+    reference_ts: string;
+    video_value: number | null;
+    video_converted: number | null;
+    comparable: boolean;
+    time_aligned: boolean;
+    deviation: number | null;
+    note: string;
+  } | null;
+  diagnostics: Diagnostic[];
+};
+
+const CHANNEL_STATUS: Record<string, { text: string; color: string }> = {
+  not_configured: { text: '未接入', color: 'default' },
+  online: { text: '在线', color: 'success' },
+  offline: { text: '离线', color: 'error' },
+  frozen: { text: '画面冻结', color: 'warning' },
+};
+
+const SOURCE_TYPE: Record<string, string> = {
+  gb28181: 'GB28181',
+  onvif: 'ONVIF',
+  rtsp: 'RTSP',
+  sample: '离线样图',
+  not_configured: '未配置',
+};
+
+const READING_STATUS: Record<string, { text: string; color: string }> = {
+  estimated: { text: '已出数', color: 'processing' },
+  unreadable: { text: '未出数', color: 'error' },
+  failed: { text: '识别失败', color: 'error' },
+};
+
+const REVIEW_STATUS: Record<string, { text: string; color: string }> = {
+  pending: { text: '待复核', color: 'gold' },
+  confirmed: { text: '已确认', color: 'success' },
+  corrected: { text: '已修正', color: 'blue' },
+  rejected: { text: '已驳回', color: 'default' },
+  not_required: { text: '无需复核', color: 'default' },
+};
+
+const CALIBRATION_STATUS: Record<string, { text: string; color: string }> = {
+  sample: { text: '离线样例', color: 'orange' },
+  uncalibrated: { text: '未标定', color: 'default' },
+  configured: { text: '已配置', color: 'blue' },
+  validated: { text: '现场比测通过', color: 'success' },
+};
+
+const GAUGE_TYPE: Record<string, string> = {
+  decimal_e: '小数 E 形尺',
+  short: '短水尺',
+  long: '长水尺',
+  segmented: '分段水尺',
+  concrete: '水泥水尺',
+  oblique: '斜式水尺',
+  block: '方块水尺',
+  virtual: '虚拟水尺',
+};
+
+const DIAGNOSTIC_COLOR: Record<string, string> = { error: 'red', warn: 'orange', info: 'blue' };
+
+function levelText(value: number | null | undefined): string {
+  return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(3) : '未出数';
 }
 
-const chainItems = [
-  { label: 'GB28181 / WVP 视频网关', value: '未接入', color: 'error' },
-  { label: '实时视频流', value: '未接入', color: 'error' },
-  { label: '连续帧水尺确认', value: '未实现', color: 'warning' },
-  { label: '现场真值与标定', value: '未提供', color: 'warning' },
-  { label: '观测时间 / 摄像机编号', value: '样例无此元数据', color: 'default' },
-];
+function pointState(point: GaugePoint): { text: string; color: string } {
+  if (!point.latest) return { text: '无记录', color: 'default' };
+  if (point.latest.status !== 'estimated') return { text: '识别异常', color: 'error' };
+  if (point.latest.review_status === 'pending') return { text: '待复核', color: 'gold' };
+  if (point.channel_status !== 'online' || !point.comparable) return { text: '待完善', color: 'blue' };
+  return { text: '正常', color: 'success' };
+}
 
 export function VideoGaugePage() {
-  const sample = useQuery({
-    queryKey: ['video-gauge-sample'],
-    queryFn: () => api<GaugeSample>('/video-gauge/sample.json'),
+  const { siteId } = useSite();
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const canReview = user?.role === 'admin' || user?.role === 'manager';
+  const canRecognize = user?.role !== 'viewer';
+  const [selected, setSelected] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState('points');
+  const [imageMode, setImageMode] = useState<'annotated' | 'original'>('annotated');
+  const [recognizeOpen, setRecognizeOpen] = useState(false);
+  const [reviewing, setReviewing] = useState<GaugeReading | null>(null);
+  const [recognizeForm] = Form.useForm();
+  const [reviewForm] = Form.useForm();
+  const [calibrationForm] = Form.useForm();
+
+  const points = useQuery({
+    queryKey: ['video-gauge-points', siteId],
+    queryFn: () => api<GaugePoint[]>(`/api/video-gauge/points?site_id=${siteId}`),
+    enabled: Boolean(siteId),
   });
-  const data = sample.data;
+  const channels = useQuery({
+    queryKey: ['video-gauge-channels', siteId],
+    queryFn: () => api<VideoChannel[]>(`/api/video-gauge/channels?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+  const diagnostics = useQuery({
+    queryKey: ['video-gauge-diagnostics', siteId],
+    queryFn: () => api<Diagnostic[]>(`/api/video-gauge/diagnostics?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+
+  const activeId = selected ?? points.data?.[0]?.station_id ?? null;
+  const detail = useQuery({
+    queryKey: ['video-gauge-detail', siteId, activeId],
+    queryFn: () => api<PointDetail>(`/api/video-gauge/points/${activeId}?site_id=${siteId}`),
+    enabled: Boolean(siteId && activeId),
+  });
+
+  async function refresh() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['video-gauge-points', siteId] }),
+      qc.invalidateQueries({ queryKey: ['video-gauge-detail', siteId, activeId] }),
+      qc.invalidateQueries({ queryKey: ['video-gauge-diagnostics', siteId] }),
+      qc.invalidateQueries({ queryKey: ['video-gauge-channels', siteId] }),
+    ]);
+  }
+
+  const recognize = useMutation({
+    mutationFn: (values: { sample_id: string; threshold: number }) =>
+      api<GaugeReading>('/api/video-gauge/recognize/sample', {
+        method: 'POST',
+        body: jsonBody({ site_id: siteId, station_id: activeId, ...values }),
+      }),
+    onSuccess: async (row) => {
+      message.success(row.status === 'estimated' ? `识别完成：${levelText(row.level_m)} m` : `识别完成：${READING_STATUS[row.status]?.text || row.status}`);
+      setRecognizeOpen(false);
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '识别失败'),
+  });
+
+  const upload = useMutation({
+    mutationFn: (file: File) => {
+      const body = new FormData();
+      body.append('site_id', String(siteId));
+      body.append('station_id', String(activeId));
+      body.append('threshold', '0.5');
+      body.append('file', file);
+      return api<GaugeReading>('/api/video-gauge/recognize/upload', { method: 'POST', body });
+    },
+    onSuccess: async (row) => {
+      message.success(row.status === 'estimated' ? `识别完成：${levelText(row.level_m)} m` : `识别完成：${READING_STATUS[row.status]?.text || row.status}`);
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '上传识别失败'),
+  });
+
+  const review = useMutation({
+    mutationFn: ({ id, values }: { id: number; values: { decision: string; value_m?: number | null; note?: string } }) =>
+      api<GaugeReading>(`/api/video-gauge/readings/${id}/review`, { method: 'POST', body: jsonBody(values) }),
+    onSuccess: async () => {
+      message.success('复核已留痕');
+      setReviewing(null);
+      reviewForm.resetFields();
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '复核失败'),
+  });
+
+  const saveCalibration = useMutation({
+    mutationFn: ({ id, values }: { id: number; values: Record<string, unknown> }) =>
+      api<GaugeCalibration>(`/api/video-gauge/calibrations/${id}`, { method: 'PUT', body: jsonBody(values) }),
+    onSuccess: async () => {
+      message.success('标定参数已保存');
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '保存失败'),
+  });
+
+  const point = detail.data?.point;
+  const calibration = detail.data?.calibration;
+  const latest = point?.latest;
+  const readings = detail.data?.readings || [];
+  const pointDiagnostics = detail.data?.diagnostics || [];
+  const allDiagnostics = diagnostics.data || [];
+  const totalReadings = (points.data || []).reduce((sum, item) => sum + item.readings_24h, 0);
+  const failedReadings = (points.data || []).reduce((sum, item) => sum + item.failed_24h, 0);
+  const pendingReviews = (points.data || []).reduce((sum, item) => sum + item.pending_reviews, 0);
+  const onlineChannels = (channels.data || []).filter((item) => item.status === 'online').length;
+  const problemItems = allDiagnostics.filter((item) => item.level !== 'info');
+
+  function openReview(row: GaugeReading) {
+    setReviewing(row);
+    reviewForm.setFieldsValue({ decision: 'confirmed', value_m: row.level_m ?? undefined, note: '' });
+  }
+
+  const snapshot = latest ? (imageMode === 'annotated' ? latest.annotated_path : latest.image_path) : '';
 
   return (
-    <div className="page-wrap">
+    <div className="page-wrap vg-page">
       <PageHeader
-        title="视频水尺（离线样例）"
-        description="仓库内样图的单帧识别结果，用于说明接入后的页面形态"
-        extra={<Tag color="orange">离线样例</Tag>}
+        title="视频水尺"
+        description="水尺点位、识别记录与人工复核；未接实时视频时不展示直播画面"
+        extra={
+          <Space wrap>
+            <Tag color={onlineChannels > 0 ? 'success' : 'default'}>{onlineChannels > 0 ? '视频已接入' : '实时视频未接入'}</Tag>
+            <Button icon={<CameraOutlined />} onClick={() => { recognizeForm.setFieldsValue({ sample_id: 'camera', threshold: 0.5 }); setRecognizeOpen(true); }} disabled={!canRecognize || !activeId}>识别样图</Button>
+            <Upload accept="image/*" showUploadList={false} beforeUpload={(file) => { void upload.mutate(file); return false; }}>
+              <Button icon={<CloudUploadOutlined />} loading={upload.isPending} disabled={!canRecognize || !activeId}>上传识别</Button>
+            </Upload>
+          </Space>
+        }
       />
+
       <Alert
-        type="warning"
+        type={onlineChannels > 0 ? 'success' : 'info'}
         showIcon
-        message="离线样例，非实时，不是 GB28181 直播"
-        description="本页只展示仓库内水尺样图和一次单帧识别结果。平台没有接入实时视频流，本页读数不代表现场当前水位，也不能用于预警、调度或验收。"
+        message={onlineChannels > 0 ? '视频通道已接入，识别记录仍由本地 gauge 服务生成' : '识别由本地 gauge 服务完成，平台只做同源代理、留痕和复核'}
+        description={onlineChannels > 0 ? '实时视频接入后，抓拍帧、云台和预置位按通道状态展示；读数仍需人工复核或现场比测。' : 'gauge 服务未启动时，页面只提示服务未启动，不生成读数。样例记录来自仓库内离线样图，不冒充现场实时抓拍。'}
       />
 
-      {sample.isError && <Alert className="section-row" type="error" showIcon message="样例数据加载失败" description={sample.error instanceof Error ? sample.error.message : '请检查静态资源是否随离线包交付'} />}
-
-      <Row gutter={[16, 16]} className="section-row">
-        <Col xs={24} lg={12}>
-          <Card title="样例原图">
-            <Image src="/video-gauge/camera-original.jpg" alt="水尺离线样例原图" style={{ width: '100%', borderRadius: 8 }} />
-            <Typography.Paragraph type="secondary" className="boundary-note">来源：仓库 <Typography.Text code>gauge/摄像头图1.jpg</Typography.Text>。样例水印显示曹家河水位站与 2021-05-07，<strong>与当前选择的水库无关</strong>；不是平台摄像头实时抓拍。</Typography.Paragraph>
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="算法标注图">
-            <Image src="/video-gauge/camera-annotated.jpg" alt="水尺离线样例识别标注图" style={{ width: '100%', borderRadius: 8 }} />
-            <Typography.Paragraph type="secondary" className="boundary-note">标注了刻度锚点与候选水线；标注结果来自 gauge Demo，不是现场复核结论。</Typography.Paragraph>
-          </Card>
-        </Col>
+      <Row gutter={[12, 12]} className="section-row">
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="水尺点位" value={points.data?.length || 0} /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="在线视频通道" value={`${onlineChannels}/${channels.data?.length || 0}`} /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="24h 识别成功率" value={totalReadings ? Math.round(((totalReadings - failedReadings) / totalReadings) * 100) : 0} suffix="%" /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="待复核" value={pendingReviews} /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="诊断待办" value={problemItems.length} /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="最近识别" value={latest ? formatBusinessTime(latest.captured_at).slice(5) : '暂无'} valueStyle={{ fontSize: 18, whiteSpace: 'nowrap' }} /></Card></Col>
       </Row>
 
-      <Row gutter={[16, 16]} className="section-row">
-        <Col xs={24} lg={14}>
-          <Card title="单帧识别结果" loading={sample.isLoading}>
-            {data ? (
-              <>
-                <Row gutter={[16, 16]} align="middle">
-                  <Col xs={12} sm={8}><Statistic title="候选尺面读数" value={data.level_m} precision={2} suffix="m" /></Col>
-                  <Col xs={12} sm={8}><Statistic title="演示阈值" value={data.threshold_m} precision={2} suffix="m" /></Col>
-                  <Col xs={12} sm={8}><Statistic title="识别耗时" value={data.elapsed_s} precision={2} suffix="s" /></Col>
-                </Row>
-                <Space wrap className="section-row">
-                  <Tag color={data.status === 'estimated' ? 'processing' : 'default'}>{data.status === 'estimated' ? '单帧估算（estimated）' : data.status}</Tag>
-                  <Tag color={data.threshold_state === 'exceeded' ? 'error' : 'default'}>{data.threshold_state === 'exceeded' ? '超过演示阈值' : '未超演示阈值'}</Tag>
-                  <Tag>刻度拟合误差 {data.scale_fit_error_m} m</Tag>
-                  <Tag>图像 {data.image_size[0]}×{data.image_size[1]}</Tag>
-                </Space>
-                <Descriptions column={1} size="small" bordered className="section-row">
-                  <Descriptions.Item label="识别方法">{data.method}</Descriptions.Item>
-                  <Descriptions.Item label="结果说明">{data.reason}</Descriptions.Item>
-                  <Descriptions.Item label="单位说明">{data.unit_note}</Descriptions.Item>
-                  <Descriptions.Item label="样例地点">{data.sample_location || '样例水印地点未登记'}</Descriptions.Item>
-                  <Descriptions.Item label="观测时间">{data.captured_at || data.sample_time_note || '样例无拍摄时间元数据'}</Descriptions.Item>
-                </Descriptions>
-                <Alert className="section-row" type="info" showIcon message="这是算法候选值，不是水位真值" description="样图没有现场真值；读数随水线候选、脏污、阴影和透视变化，未做连续帧确认，不能据此承诺厘米级精度。" />
-              </>
-            ) : !sample.isError && <Typography.Text type="secondary">正在读取样例结果…</Typography.Text>}
-          </Card>
-        </Col>
-        <Col xs={24} lg={10}>
-          <Card title="真实链路接入状态">
-            <Descriptions column={1} size="small" bordered>
-              {chainItems.map((item) => (
-                <Descriptions.Item key={item.label} label={item.label}><Tag color={item.color}>{item.value}</Tag></Descriptions.Item>
-              ))}
-            </Descriptions>
-            <Typography.Paragraph type="secondary" className="boundary-note">
-              接入 GB28181/WVP 后，页面应显示真实摄像机编号、观测时间、视频来源和连续帧确认结果；在完成现场标定和真值比对前，不展示“准确率”或“实时水位”。
-            </Typography.Paragraph>
-            <Typography.Paragraph type="secondary">
-              本机算法 Demo 仍需单独启动：<Typography.Text code>make gauge</Typography.Text>（默认 8765）。平台不会自动拉起该服务，也不把它当作实时视频。
-            </Typography.Paragraph>
-          </Card>
-        </Col>
-      </Row>
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            key: 'points',
+            label: '点位值守',
+            children: (
+              <Row gutter={[16, 16]}>
+                <Col xl={7} lg={9} span={24}>
+                  <Card title="水尺点位" size="small" loading={points.isLoading}>
+                    {points.isError ? <Alert type="error" showIcon message="点位加载失败" /> : !points.data?.length ? (
+                      <Empty description="尚未登记视频水尺点位" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    ) : (
+                      <div className="vg-point-list">
+                        {points.data.map((item) => {
+                          const state = pointState(item);
+                          return (
+                            <button key={item.station_id} type="button" className={`vg-point${item.station_id === activeId ? ' is-active' : ''}`} onClick={() => { setSelected(item.station_id); setImageMode('annotated'); }}>
+                              <div className="vg-point-head">
+                                <span className="vg-point-name">{item.station_name}</span>
+                                <Tag color={state.color}>{state.text}</Tag>
+                              </div>
+                              <div className="vg-point-meta">{item.station_code} · {item.channel_name || '未登记通道'}</div>
+                              <div className="vg-point-value">{levelText(item.latest?.level_m)}<small>m</small></div>
+                              <div className="vg-point-tags">
+                                {item.latest?.source === 'sample' && <Tag color="orange">离线样例</Tag>}
+                                {item.channel_status !== 'online' && <Tag>视频未接入</Tag>}
+                                {!item.comparable && <Tag color="gold">基值未标定</Tag>}
+                                {item.pending_reviews > 0 && <Tag color="gold">{item.pending_reviews} 条待复核</Tag>}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Card>
+                  <Card size="small" className="section-row" title="落点说明">
+                    <Typography.Paragraph type="secondary" className="vg-note">
+                      视频水尺按“点位”管理：一路摄像机 + 一套水尺标定 + 一组识别记录。实时视频、云台和预置位未接入前，只展示已留存的识别记录。
+                    </Typography.Paragraph>
+                  </Card>
+                </Col>
+                <Col xl={17} lg={15} span={24}>
+                  {!activeId ? <Card><Empty description="先登记一个水尺点位" /></Card> : detail.isError ? <Alert type="error" showIcon message="点位详情加载失败" /> : (
+                    <Card
+                      loading={detail.isLoading}
+                      title={<Space wrap><span>{point?.station_name || '水尺点位'}</span>{point?.latest?.source === 'sample' && <Tag color="orange">离线样例</Tag>}{point && !point.comparable && <Tag color="gold">基值未标定</Tag>}</Space>}
+                      extra={<Space wrap><Radio.Group size="small" value={imageMode} onChange={(event) => setImageMode(event.target.value)} options={[{ label: '标注图', value: 'annotated' }, { label: '原图', value: 'original' }]} /><Button size="small" icon={<ReloadOutlined />} onClick={() => void detail.refetch()}>刷新</Button></Space>}
+                    >
+                      <Row gutter={[16, 16]}>
+                        <Col xl={13} span={24}>
+                          <div className="vg-snapshot">
+                            {snapshot ? <Image src={snapshot} alt="水尺识别画面" className="vg-snapshot-image" /> : <Empty description="暂无识别画面" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                          </div>
+                          <Typography.Paragraph type="secondary" className="vg-note">
+                            {latest?.source === 'sample' ? '仓库内离线样图，不是现场实时抓拍；样图水印为曹家河水位站 2021-05-07，与当前水库无关。' : latest ? '上传图片的识别画面。' : '尚未运行识别。'}
+                          </Typography.Paragraph>
+                        </Col>
+                        <Col xl={11} span={24}>
+                          <div className="vg-reading">
+                            <div className="vg-reading-label">尺面读数</div>
+                            <div className={`vg-reading-value${latest?.level_m == null ? ' is-empty' : ''}`}>{levelText(latest?.level_m)}<span>m</span></div>
+                            <Space wrap size={6}>
+                              {latest && <Tag color={READING_STATUS[latest.status]?.color}>{READING_STATUS[latest.status]?.text || latest.status}</Tag>}
+                              {latest?.source === 'sample' && <Tag color="orange">离线样例</Tag>}
+                              {latest && <Tag color={REVIEW_STATUS[latest.review_status]?.color}>{REVIEW_STATUS[latest.review_status]?.text || latest.review_status}</Tag>}
+                            </Space>
+                            <div className="vg-reading-meta">
+                              <span>识别时间 <b>{latest ? formatBusinessTime(latest.captured_at) : '暂无'}</b></span>
+                              <span>耗时 <b>{latest?.elapsed_ms ? `${(latest.elapsed_ms / 1000).toFixed(2)} s` : '—'}</b></span>
+                              <span>刻度锚点 <b>{latest ? `${latest.anchors_count} 个` : '—'}</b></span>
+                              <span>拟合残差 <b>{latest?.residual_m != null ? `${(latest.residual_m * 1000).toFixed(1)} mm` : '—'}</b></span>
+                            </div>
+                            {latest && latest.review_status === 'corrected' && (
+                              <Alert type="success" showIcon message={`人工复核读数 ${levelText(latest.review_value_m)} m`} description={latest.review_note || `复核人：${latest.reviewed_by}`} />
+                            )}
+                            {latest && latest.status !== 'estimated' && (
+                              <Alert type="error" showIcon message="本次未出数，不生成读数" description={latest.reason || '算法未能给出稳定水线。'} />
+                            )}
+                            {canReview && latest && latest.review_status === 'pending' && (
+                              <Button type="primary" block className="section-row" onClick={() => openReview(latest)}>复核这条读数</Button>
+                            )}
+                          </div>
+                        </Col>
+                      </Row>
+                      <Row gutter={[16, 16]} className="section-row">
+                        <Col xl={12} span={24}>
+                          <Card size="small" title="与本站水位对比">
+                            {detail.data?.compare ? (
+                              <Descriptions column={1} size="small">
+                                <Descriptions.Item label="雷达/人工参考值">{levelText(detail.data.compare.reference_value)} {detail.data.compare.reference_unit}<Typography.Text type="secondary">（{formatBusinessTime(detail.data.compare.reference_ts)}）</Typography.Text></Descriptions.Item>
+                                <Descriptions.Item label="视频读数">{levelText(detail.data.compare.video_value)} m{detail.data.compare.video_converted != null ? `（换算 ${levelText(detail.data.compare.video_converted)} m）` : ''}</Descriptions.Item>
+                                <Descriptions.Item label="时间同步"><Tag color={detail.data.compare.time_aligned ? 'success' : 'gold'}>{detail.data.compare.time_aligned ? '同一时段' : '时间不同步'}</Tag></Descriptions.Item>
+                                <Descriptions.Item label="偏差">{detail.data.compare.deviation != null ? `${detail.data.compare.deviation.toFixed(3)} m` : '—'}</Descriptions.Item>
+                                <Descriptions.Item label="可比性"><Tag color={detail.data.compare.comparable ? 'success' : 'gold'}>{detail.data.compare.comparable ? '同基准可比' : detail.data.compare.video_converted == null ? '基准未标定' : '仅参考'}</Tag></Descriptions.Item>
+                              </Descriptions>
+                            ) : <Empty description="暂无本站水位可比数据" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                            <Typography.Paragraph type="secondary" className="vg-note">{detail.data?.compare?.note || '填写水位基值与修正值并完成现场比测后，才能与雷达/人工水位同基准比较。'}</Typography.Paragraph>
+                          </Card>
+                        </Col>
+                        <Col xl={12} span={24}>
+                          <Card size="small" title="点位诊断" extra={<Button type="link" size="small" onClick={() => setActiveTab('diagnostics')}>全部异常</Button>}>
+                            {pointDiagnostics.length ? (
+                              <List size="small" dataSource={pointDiagnostics.slice(0, 3)} renderItem={(item) => (
+                                <List.Item>
+                                  <Space align="start">
+                                    <Tag color={DIAGNOSTIC_COLOR[item.level]}>{item.level === 'error' ? '异常' : item.level === 'warn' ? '注意' : '说明'}</Tag>
+                                    <div><Typography.Text strong>{item.title}</Typography.Text><div className="vg-note">{item.detail}</div></div>
+                                  </Space>
+                                </List.Item>
+                              )} />
+                            ) : <Empty description="当前没有诊断项" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                          </Card>
+                        </Col>
+                      </Row>
+                      <Card size="small" title={`识别记录 ${readings.length} 条`} className="section-row">
+                        <Table
+                          rowKey="id"
+                          size="small"
+                          scroll={{ x: 880 }}
+                          dataSource={readings}
+                          pagination={{ pageSize: 6, hideOnSinglePage: true }}
+                          columns={[
+                            { title: '识别时间', dataIndex: 'captured_at', width: 150, render: (value) => formatBusinessTime(value) },
+                            { title: '读数', dataIndex: 'level_m', width: 110, render: (value, row) => (
+                              <Space size={4}><span>{levelText(value)} m</span>{row.source === 'sample' && <Tag color="orange">样例</Tag>}</Space>
+                            ) },
+                            { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={READING_STATUS[value]?.color}>{READING_STATUS[value]?.text || value}</Tag> },
+                            { title: '锚点 / 残差', width: 120, render: (_: unknown, row: GaugeReading) => `${row.anchors_count} / ${row.residual_m != null ? `${(row.residual_m * 1000).toFixed(1)}mm` : '—'}` },
+                            { title: '耗时', dataIndex: 'elapsed_ms', width: 80, render: (value) => (value ? `${(value / 1000).toFixed(2)}s` : '—') },
+                            { title: '复核', dataIndex: 'review_status', width: 120, render: (value, row) => (
+                              <Space size={4}><Tag color={REVIEW_STATUS[value]?.color}>{REVIEW_STATUS[value]?.text || value}</Tag>{row.review_value_m != null && <span>{levelText(row.review_value_m)} m</span>}</Space>
+                            ) },
+                            { title: '操作', key: 'actions', width: 80, render: (_: unknown, row: GaugeReading) => canReview && row.status === 'estimated' ? <Button type="link" size="small" onClick={() => openReview(row)}>{row.review_status === 'pending' ? '复核' : '改判'}</Button> : <Typography.Text type="secondary">—</Typography.Text> },
+                          ]}
+                        />
+                      </Card>
+                    </Card>
+                  )}
+                </Col>
+              </Row>
+            ),
+          },
+          {
+            key: 'devices',
+            label: '设备与标定',
+            children: (
+              <Row gutter={[16, 16]}>
+                <Col xl={14} span={24}>
+                  <Card title="视频通道" size="small" loading={channels.isLoading}>
+                    <Table
+                      rowKey="id"
+                      size="small"
+                      pagination={false}
+                      dataSource={channels.data || []}
+                      columns={[
+                        { title: '通道', dataIndex: 'name', render: (value, row: VideoChannel) => <Space direction="vertical" size={0}><span>{value}</span><Typography.Text type="secondary">{row.code}</Typography.Text></Space> },
+                        { title: '来源', dataIndex: 'source_type', render: (value) => SOURCE_TYPE[value] || value },
+                        { title: '状态', dataIndex: 'status', render: (value) => <Tag color={CHANNEL_STATUS[value]?.color}>{CHANNEL_STATUS[value]?.text || value}</Tag> },
+                        { title: '云台 / 预置位', render: (_: unknown, row: VideoChannel) => row.ptz_supported ? `支持 · ${row.presets.length} 个预置位` : '不支持' },
+                        { title: '最近画面', dataIndex: 'last_frame_at', render: (value) => value ? formatBusinessTime(value) : '无' },
+                      ]}
+                      expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary" className="vg-note">{row.note || '未登记说明'}；通道编号：{row.channel_ref || '未填写'}。</Typography.Paragraph> }}
+                    />
+                    <Typography.Paragraph type="secondary" className="vg-note">
+                      实时视频、云台和预置位需要 GB28181/WVP 或 ONVIF 接入；未接入前不提供“转动摄像头”等假操作。接入后在此登记通道编号、预置位和画面质量状态。
+                    </Typography.Paragraph>
+                  </Card>
+                </Col>
+                <Col xl={10} span={24}>
+                  <Card title="水尺标定" size="small" loading={detail.isLoading}>
+                    {!calibration ? <Empty description="尚未配置水尺标定" /> : (
+                      <>
+                        <Space wrap className="section-row">
+                          <Tag color={CALIBRATION_STATUS[calibration.status]?.color}>{CALIBRATION_STATUS[calibration.status]?.text || calibration.status}</Tag>
+                          <Tag>{GAUGE_TYPE[calibration.gauge_type] || calibration.gauge_type}</Tag>
+                          {calibration.calibrated_at && <Typography.Text type="secondary">{formatBusinessTime(calibration.calibrated_at)} 由 {calibration.calibrated_by || '—'} 标定</Typography.Text>}
+                        </Space>
+                        <Form
+                          key={calibration.id}
+                          name="gauge-calibration"
+                          form={calibrationForm}
+                          layout="vertical"
+                          initialValues={{ gauge_type: calibration.gauge_type, base_value_m: calibration.base_value_m ?? undefined, correction_m: calibration.correction_m, scene_name: calibration.scene_name, status: calibration.status, note: calibration.note }}
+                          onFinish={(values) => saveCalibration.mutate({ id: calibration.id, values })}
+                          disabled={!canReview}
+                        >
+                          <Row gutter={12}>
+                            <Col span={12}><Form.Item name="gauge_type" label="水尺类型"><Select options={Object.entries(GAUGE_TYPE).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+                            <Col span={12}><Form.Item name="status" label="标定状态"><Select options={Object.entries(CALIBRATION_STATUS).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
+                          </Row>
+                          <Row gutter={12}>
+                            <Col span={12}><Form.Item name="base_value_m" label="水位基值（m）" extra="水尺 0 米处的高程"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+                            <Col span={12}><Form.Item name="correction_m" label="修正值（m）"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+                          </Row>
+                          <Form.Item name="scene_name" label="场景名称"><Input placeholder="例如：坝前水尺" /></Form.Item>
+                          <Form.Item name="note" label="标定说明"><Input.TextArea rows={3} /></Form.Item>
+                          {canReview && <Button type="primary" htmlType="submit" loading={saveCalibration.isPending}>保存标定</Button>}
+                        </Form>
+                        <Typography.Paragraph type="secondary" className="vg-note">
+                          同一测站多场景、阶梯水尺按预置位标定，将在接入云台后启用；当前只登记单场景。其他尺型需要现场样本与标定验证。
+                        </Typography.Paragraph>
+                      </>
+                    )}
+                  </Card>
+                </Col>
+              </Row>
+            ),
+          },
+          {
+            key: 'diagnostics',
+            label: `异常排查${problemItems.length ? `（${problemItems.length}）` : ''}`,
+            children: (
+              <Card size="small" title="识别与接入诊断">
+                <Table
+                  rowKey={(row: Diagnostic) => `${row.code}-${row.station_id || 0}-${row.reading_id || 0}`}
+                  size="small"
+                  pagination={false}
+                  dataSource={allDiagnostics}
+                  columns={[
+                    { title: '级别', dataIndex: 'level', width: 90, render: (value) => <Tag color={DIAGNOSTIC_COLOR[value]}>{value === 'error' ? '异常' : value === 'warn' ? '注意' : '说明'}</Tag> },
+                    { title: '诊断项', dataIndex: 'title' },
+                    { title: '处理建议', dataIndex: 'detail' },
+                    { title: '操作', key: 'actions', width: 90, render: (_: unknown, row: Diagnostic) => row.station_id ? <Button type="link" size="small" onClick={() => { setSelected(row.station_id); setActiveTab('points'); setImageMode('annotated'); }}>查看点位</Button> : <Typography.Text type="secondary">—</Typography.Text> },
+                  ]}
+                  locale={{ emptyText: '当前没有诊断项' }}
+                />
+                <Typography.Paragraph type="secondary" className="vg-note">
+                  诊断覆盖：视频通道未接入/离线、标定未完成、最近识别未出数、待复核、相邻读数跳变。真实视频链路接入后，再补画面冻结、遮挡和夜间质量检查。
+                </Typography.Paragraph>
+              </Card>
+            ),
+          },
+        ]}
+      />
 
-      <Card title="样例边界" className="section-row">
-        <Typography.Paragraph>{data?.note || '仓库内离线样图与单帧识别结果，不是实时视频，不代表现场当前水位。'}</Typography.Paragraph>
-        <Typography.Paragraph type="secondary">样例图片与 JSON 随平台离线包交付；不请求外部 AI、视频平台或地图服务。真实视频链路未接入时，不伪造视频画面、观测时间或连续读数。</Typography.Paragraph>
+      <Modal title="识别样图" open={recognizeOpen} onCancel={() => setRecognizeOpen(false)} onOk={() => void recognizeForm.submit()} okText="开始识别" confirmLoading={recognize.isPending} destroyOnClose>
+        <Alert type="warning" showIcon message="单帧识别，不是实时视频" description="识别结果会作为一条样例记录留痕；多柱样图预期返回“未出数”，用于验证算法不臆测单位。" />
+        <Form name="gauge-recognize" form={recognizeForm} layout="vertical" className="section-row" onFinish={(values) => recognize.mutate(values)}>
+          <Form.Item name="sample_id" label="样图" rules={[{ required: true }]}>
+            <Select options={[{ value: 'camera', label: '摄像头样图（小数 E 形尺）' }, { value: 'pillars', label: '多柱样图（整数刻度，应拒绝读数）' }]} />
+          </Form.Item>
+          <Form.Item name="threshold" label="演示阈值（m）" initialValue={0.5}><InputNumber min={0} max={100} step={0.01} style={{ width: '100%' }} /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="人工复核" open={Boolean(reviewing)} onCancel={() => setReviewing(null)} onOk={() => void reviewForm.submit()} okText="保存复核" confirmLoading={review.isPending} destroyOnClose>
+        <Typography.Paragraph type="secondary">复核会记录当前账号和时间，作为现场比测与验收证据；不会覆盖算法原始读数。</Typography.Paragraph>
+        <Form name="gauge-review" form={reviewForm} layout="vertical" onFinish={(values) => reviewing && review.mutate({ id: reviewing.id, values })}>
+          <Form.Item name="decision" label="复核结论" rules={[{ required: true }]}>
+            <Radio.Group options={[{ value: 'confirmed', label: '认可读数' }, { value: 'corrected', label: '填写人工读数' }, { value: 'rejected', label: '判定无效' }]} />
+          </Form.Item>
+          <Form.Item name="value_m" label="人工读数（m）" dependencies={['decision']} rules={[{ validator: (_, value) => reviewForm.getFieldValue('decision') === 'corrected' && (value === null || value === undefined) ? Promise.reject(new Error('修正读数时必须填写人工读数')) : Promise.resolve() }]}>
+            <InputNumber min={0} max={100} step={0.001} style={{ width: '100%' }} />
+          </Form.Item>
+          <Form.Item name="note" label="复核说明"><Input.TextArea rows={3} placeholder="例如：人工读尺 0.37 m，水线清晰" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Card size="small" className="section-row" title="能力与边界">
+        <Descriptions column={1} size="small">
+          <Descriptions.Item label="当前能力"><Space wrap><Tag color="success">单帧水尺识别</Tag><Tag color="success">识别记录留痕</Tag><Tag color="success">人工复核与修正</Tag><Tag color="success">异常诊断</Tag><Tag color="success">标定台账</Tag></Space></Descriptions.Item>
+          <Descriptions.Item label="未接入"><Space wrap><Tag>GB28181 / WVP 实时视频</Tag><Tag>云台、预置位与巡航</Tag><Tag>录像与视频切片</Tag><Tag>现场真值标定与 ±2cm 比测</Tag></Space></Descriptions.Item>
+          <Descriptions.Item label="适用尺型">当前只验证小数 E 形尺；短尺、长尺、分段、水泥、斜式、方块和虚拟水尺需要现场样本与标定后才能承诺。</Descriptions.Item>
+          <Descriptions.Item label="不做的事">不把样例读数当作实时水位，不伪造直播画面、观测时间或连续读数，不发送正式预警。</Descriptions.Item>
+        </Descriptions>
+        {allDiagnostics.some((item) => item.code === 'channel_not_configured') && <Alert type="info" showIcon icon={<ExclamationCircleOutlined />} message="真实视频链路尚未接入" description="当前页面用于管理水尺点位、识别记录和复核流程；接入 GB28181/WVP 后再启用直播、云台、预置位和视频切片。" />}
       </Card>
     </div>
   );

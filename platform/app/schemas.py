@@ -1024,3 +1024,175 @@ class PasswordChange(BaseModel):
 class SmsTest(BaseModel):
     site_id: int
     content: str = "【测试】水库管理平台短信通道测试，收到即表示配置可用。"
+
+
+# ---------- 视频水尺 ----------
+class VideoChannelOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int | None
+    asset_id: int | None
+    code: str
+    name: str
+    source_type: str
+    channel_ref: str
+    vendor: str
+    model: str
+    ptz_supported: bool
+    presets: list[dict[str, Any]]
+    status: str
+    last_frame_at: datetime | None
+    last_error: str
+    note: str
+
+
+class VideoChannelCreate(BaseModel):
+    site_id: int
+    code: str
+    name: str
+    station_id: int | None = None
+    asset_id: int | None = None
+    source_type: str = "not_configured"
+    channel_ref: str = ""
+    vendor: str = ""
+    model: str = ""
+    ptz_supported: bool = False
+    presets: list[dict[str, Any]] = Field(default_factory=list)
+    status: str = "not_configured"
+    note: str = ""
+
+
+class VideoChannelUpdate(BaseModel):
+    name: str | None = None
+    source_type: str | None = None
+    channel_ref: str | None = None
+    vendor: str | None = None
+    model: str | None = None
+    ptz_supported: bool | None = None
+    presets: list[dict[str, Any]] | None = None
+    status: str | None = None
+    note: str | None = None
+
+
+class GaugeCalibrationOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int
+    channel_id: int
+    gauge_type: str
+    unit: str
+    base_value_m: float | None
+    correction_m: float
+    sensitivity: float | None
+    roi: list[float]
+    scene_name: str
+    preset_index: int | None
+    status: str
+    calibrated_at: datetime | None
+    calibrated_by: str
+    note: str
+    updated_at: datetime
+
+
+class GaugeCalibrationCreate(BaseModel):
+    site_id: int
+    station_id: int
+    channel_id: int
+    gauge_type: str = "decimal_e"
+    unit: str = "m"
+    base_value_m: float | None = None
+    correction_m: float = 0.0
+    roi: list[float] = Field(default_factory=list)
+    scene_name: str = ""
+    preset_index: int | None = None
+    status: str = "uncalibrated"
+    note: str = ""
+
+
+class GaugeCalibrationUpdate(BaseModel):
+    gauge_type: str | None = None
+    base_value_m: float | None = None
+    correction_m: float | None = None
+    sensitivity: float | None = None
+    roi: list[float] | None = None
+    scene_name: str | None = None
+    preset_index: int | None = None
+    status: str | None = None
+    note: str | None = None
+
+
+class GaugeReadingOut(ORMModel):
+    id: int
+    site_id: int
+    station_id: int
+    channel_id: int | None
+    calibration_id: int | None
+    captured_at: datetime
+    level_m: float | None
+    status: str
+    source: str
+    method: str
+    elapsed_ms: int | None
+    anchors_count: int
+    residual_m: float | None
+    waterline_y: float | None
+    reason: str
+    image_path: str
+    annotated_path: str
+    review_status: str
+    review_value_m: float | None
+    review_note: str
+    reviewed_by: str
+    reviewed_at: datetime | None
+    created_at: datetime
+
+
+class GaugeReviewIn(BaseModel):
+    decision: str
+    value_m: float | None = None
+    note: str = ""
+
+
+class GaugeRecognizeIn(BaseModel):
+    site_id: int
+    station_id: int
+    sample_id: str
+    threshold: float = 0.5
+
+
+class GaugePointOut(BaseModel):
+    station_id: int
+    station_name: str
+    station_code: str
+    channel_id: int | None
+    channel_name: str
+    channel_status: str
+    source_type: str
+    calibration_id: int | None
+    calibration_status: str
+    gauge_type: str
+    base_value_m: float | None
+    comparable: bool
+    latest: GaugeReadingOut | None
+    readings_24h: int
+    failed_24h: int
+    pending_reviews: int
+
+
+class GaugeDiagnosticOut(BaseModel):
+    level: str  # error/warn/info
+    code: str
+    title: str
+    detail: str
+    station_id: int | None = None
+    reading_id: int | None = None
+
+
+class GaugePointDetailOut(BaseModel):
+    point: GaugePointOut
+    channel: VideoChannelOut | None
+    calibration: GaugeCalibrationOut | None
+    calibrations: list[GaugeCalibrationOut] = Field(default_factory=list)
+    readings: list[GaugeReadingOut]
+    compare: dict[str, Any] | None = None
+    diagnostics: list[GaugeDiagnosticOut] = Field(default_factory=list)

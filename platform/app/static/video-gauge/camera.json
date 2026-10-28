@@ -1,0 +1,17 @@
+{
+  "sample_id": "camera",
+  "source": "gauge/摄像头图1.jpg",
+  "status": "estimated",
+  "level_m": 0.355,
+  "method": "PP-OCRv4 + 单位推断 + 一维投影刻度映射 + 水色先验水线检测",
+  "elapsed_s": 22.71,
+  "anchors_count": 8,
+  "scale_fit_error_m": 0.0015,
+  "waterline_y": 815,
+  "reason": "单帧参考读数；水线为视觉候选，尚未经现场精度验证",
+  "unit_note": "检测单位：m，读数已换算为米；未核验高程基准",
+  "image_size": [
+    1600,
+    1200
+  ]
+}

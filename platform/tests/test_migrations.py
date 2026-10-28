@@ -59,6 +59,9 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "platform_check_plans",
         "platform_check_runs",
         "service_leases",
+        "video_channels",
+        "gauge_calibrations",
+        "gauge_readings",
     } <= tables
     columns = {
         row[1]

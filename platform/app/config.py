@@ -72,6 +72,9 @@ class Settings:
     sl651_tcp_port: int = _int("SL651_TCP_PORT", 9500)
     upload_dir: str = os.getenv("UPLOAD_DIR", "./uploads")
     max_upload_mb: int = _int("MAX_UPLOAD_MB", 10)
+    # 视频水尺识别服务（独立 gauge 进程）；不可达时只返回未启动，不伪造读数
+    gauge_service_url: str = os.getenv("GAUGE_SERVICE_URL", "http://127.0.0.1:8765")
+    gauge_service_timeout_seconds: float = float(os.getenv("GAUGE_SERVICE_TIMEOUT_SECONDS", "60"))
     alarm_webhook_url: str = os.getenv("ALARM_WEBHOOK_URL", "")
     alarm_webhook_type: str = os.getenv("ALARM_WEBHOOK_TYPE", "wecom")
     # 通用语音网关：未配置时只记录“未配置”，不伪造拨打成功

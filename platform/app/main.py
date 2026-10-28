@@ -53,6 +53,7 @@ from .api import (
     risk,
     stations,
     twin,
+    video_gauge,
 )
 from .config import platform_now, settings
 from .db import SessionLocal, init_db
@@ -251,6 +252,7 @@ def create_app() -> FastAPI:
         knowledge.router,
         forecast.router,
         reporting.router,
+        video_gauge.router,
     ):
         app.include_router(router)
 
@@ -390,7 +392,7 @@ def create_app() -> FastAPI:
         if not candidate.is_relative_to(upload_dir):
             raise HTTPException(status_code=404, detail="附件不存在")
         parts = Path(path).parts
-        if len(parts) >= 2 and parts[0] in {"inspections", "certificates"}:
+        if len(parts) >= 2 and parts[0] in {"inspections", "certificates", "video-gauge"}:
             try:
                 site_id = int(parts[1])
             except ValueError as exc:

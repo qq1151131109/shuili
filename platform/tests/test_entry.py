@@ -25,19 +25,27 @@ def test_favicon_is_available(client):
     assert res.headers["content-type"] == "image/png"
 
 
-def test_video_gauge_sample_is_offline_and_available(client):
-    res = client.get("/video-gauge/sample.json")
-    assert res.status_code == 200
-    payload = res.json()
-    assert payload["sample_id"] == "gauge-camera-01"
-    assert payload["level_m"] == 0.36
+def test_video_gauge_sample_assets_are_available(client):
+    camera = client.get("/video-gauge/camera.json")
+    assert camera.status_code == 200
+    payload = camera.json()
+    assert payload["sample_id"] == "camera"
     assert payload["status"] == "estimated"
-    assert payload["captured_at"] is None
-    assert "曹家河" in payload["sample_location"]
-    assert "离线样例" in payload["note"]
-    assert "不是实时视频" in payload["note"]
-    for path in (payload["original_image"], payload["annotated_image"]):
-        image = client.get(path)
-        assert image.status_code == 200
-        assert image.headers["content-type"].startswith("image/")
-        assert len(image.content) > 10_000
+    assert 0.33 <= payload["level_m"] <= 0.38
+    assert payload["anchors_count"] >= 3
+    assert payload["waterline_y"] is not None
+
+    pillars = client.get("/video-gauge/pillars.json")
+    assert pillars.status_code == 200
+    refused = pillars.json()
+    assert refused["status"] == "unreadable"
+    assert refused["level_m"] is None
+    assert "单位" in refused["reason"]
+
+    assert client.get("/video-gauge/sample.json").status_code == 404
+    for sample in ("camera", "pillars"):
+        for kind in ("original", "annotated"):
+            image = client.get(f"/video-gauge/{sample}-{kind}.jpg")
+            assert image.status_code == 200
+            assert image.headers["content-type"].startswith("image/")
+            assert len(image.content) > 10_000

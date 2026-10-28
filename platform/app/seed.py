@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import math
 import random
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +18,8 @@ from .models import (
     Asset,
     DikeSegment,
     DischargeCurve,
+    GaugeCalibration,
+    GaugeReading,
     DisposalRecord,
     EmergencyResource,
     InspectionPoint,
@@ -36,6 +40,7 @@ from .models import (
     Station,
     StationInstrument,
     User,
+    VideoChannel,
 )
 from .security import hash_password
 from .services.ingest import ingest_one
@@ -86,6 +91,7 @@ def seed_if_empty(db: Session) -> bool:
             _backfill_demo_last_seen(db, site)
             _repair_demo_geometry(db, site)
             _seed_operations(db, site)
+            _seed_video_gauge(db, site)
             db.commit()
         return False
     if not settings.seed_demo:
@@ -930,4 +936,92 @@ def _seed_operations(
             note="识别重大危险源 1 项、较大 3 项；明确管控责任人和监测措施。",
         )
     )
+    db.flush()
+    _seed_video_gauge(db, site)
+
+
+def _seed_video_gauge(db: Session, site: Site) -> None:
+    """登记视频水尺通道与样图识别记录。
+
+    通道状态固定为未接入，识别记录来源为离线样图，页面必须按样例展示；
+    现场接入 GB28181 并完成水尺标定后，才把读数纳入实时展示与比测。
+    """
+    if db.scalars(select(VideoChannel).where(VideoChannel.site_id == site.id)).first() is not None:
+        return
+    upstream = db.scalars(
+        select(Station).where(Station.site_id == site.id, Station.code == "QS-WL-UP")
+    ).first()
+    if upstream is None:
+        return
+    video_station = db.scalars(
+        select(Station).where(Station.site_id == site.id, Station.code == "QS-VIDEO-01")
+    ).first()
+    asset = db.scalars(
+        select(Asset).where(Asset.site_id == site.id, Asset.code == "SP-01")
+    ).first()
+    channel = VideoChannel(
+        site_id=site.id,
+        station_id=video_station.id if video_station else None,
+        asset_id=asset.id if asset else None,
+        code="SP-01",
+        name="坝顶视频球机",
+        source_type="gb28181",
+        channel_ref="",
+        vendor="演示厂商",
+        model="DS-2DE",
+        ptz_supported=True,
+        presets=[],
+        status="not_configured",
+        note="尚未接入 GB28181/WVP 实时视频；接入后在此登记通道编号、预置位和画面质量状态。",
+    )
+    db.add(channel)
+    db.flush()
+    calibration = GaugeCalibration(
+        site_id=site.id,
+        station_id=upstream.id,
+        channel_id=channel.id,
+        gauge_type="decimal_e",
+        unit="m",
+        base_value_m=None,
+        correction_m=0.0,
+        sensitivity=None,
+        roi=[],
+        scene_name="坝前水尺（样例）",
+        status="sample",
+        note=(
+            "样图来自曹家河水位站 2021-05-07，仅用于演示识别、诊断与复核流程；"
+            "现场需重新框定水尺、填写水位基值与修正值，并完成人工比测后才能与雷达水位比较。"
+        ),
+    )
+    db.add(calibration)
+    db.flush()
+    static_dir = Path(__file__).parent / "static" / "video-gauge"
+    samples = [("pillars", 12), ("camera", 10)]
+    for sample_id, minutes_ago in samples:
+        payload_path = static_dir / f"{sample_id}.json"
+        if not payload_path.exists():
+            continue
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+        level = payload.get("level_m")
+        db.add(
+            GaugeReading(
+                site_id=site.id,
+                station_id=upstream.id,
+                channel_id=channel.id,
+                calibration_id=calibration.id,
+                captured_at=platform_now() - timedelta(minutes=minutes_ago),
+                level_m=float(level) if isinstance(level, (int, float)) else None,
+                status=str(payload.get("status") or "unreadable"),
+                source="sample",
+                method=str(payload.get("method") or "")[:128],
+                elapsed_ms=int(round(float(payload.get("elapsed_s") or 0) * 1000)) or None,
+                anchors_count=int(payload.get("anchors_count") or 0),
+                residual_m=payload.get("scale_fit_error_m"),
+                waterline_y=payload.get("waterline_y"),
+                reason=str(payload.get("reason") or ""),
+                image_path=f"/video-gauge/{sample_id}-original.jpg",
+                annotated_path=f"/video-gauge/{sample_id}-annotated.jpg",
+                review_status="pending" if payload.get("status") == "estimated" else "not_required",
+            )
+        )
     db.flush()
