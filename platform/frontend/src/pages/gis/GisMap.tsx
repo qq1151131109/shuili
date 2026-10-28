@@ -1,29 +1,59 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Button, Tag } from 'antd';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, Tag, Tooltip as AntTooltip } from 'antd';
+import { FullscreenExitOutlined, FullscreenOutlined } from '@ant-design/icons';
 import L from 'leaflet';
 import type { Feature, GeoJsonObject, Geometry } from 'geojson';
-import { CircleMarker, GeoJSON, MapContainer, Popup, ScaleControl, Tooltip, ZoomControl, useMap } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
-import type { DikeSegment, InspectionPoint, RiskSource, Site } from '../../types/api';
-import { enumLabel, formatBusinessTime } from '../../utils/display';
 import {
+  CircleMarker,
+  GeoJSON,
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  Popup,
+  Rectangle,
+  ScaleControl,
+  Tooltip,
+  ZoomControl,
+  useMap,
+} from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
+import type { DikeSegment, Hazard, InspectionPoint, InspectionTrackPoint, RiskSource, Site } from '../../types/api';
+import { enumLabel, formatBusinessTime } from '../../utils/display';
+import { Sparkline } from './Sparkline';
+import {
+  CAMERA_META,
   STATE_META,
   alarmLevelMeta,
   alarmsForStation,
+  cameraState,
   clusterPoints,
+  clusterRadiusKm,
   dataAgeMinutes,
   formatAge,
+  formatArea,
   formatDistance,
   formatReading,
+  hazardSeverityMeta,
+  isActiveRisk,
+  isCameraStation,
   nearestPoint,
+  pathLengthKm,
+  polygonAreaKm2,
+  riskStatusMeta,
   stationState,
+  withinBounds,
   type BasemapData,
+  type GeoBounds,
   type GisPoint,
   type SnapshotAlarm,
   type SnapshotStation,
+  type StationSeriesPoint,
 } from './helpers';
 
-export type LayerKey = 'stations' | 'risks' | 'dikes' | 'inspections';
+export type LayerKey = 'stations' | 'cameras' | 'risks' | 'dikes' | 'inspections' | 'hazards' | 'tracks';
+export type MapTool = 'none' | 'distance' | 'area' | 'box';
+export type LocatedHazard = Hazard & { point_name?: string; lat?: number | null; lon?: number | null };
 
 type LatLon = [number, number];
 
@@ -34,27 +64,39 @@ type GisMapProps = {
   risks: RiskSource[];
   dikes: DikeSegment[];
   inspections: InspectionPoint[];
+  hazards: LocatedHazard[];
+  tracks: InspectionTrackPoint[];
   basemap: BasemapData | null;
   basemapName: string;
   basemapAttribution: string;
   layers: Record<LayerKey, boolean>;
   selectedStationId: number | null;
+  selectedSeries: StationSeriesPoint[] | undefined;
+  seriesLoading: boolean;
+  seriesError: boolean;
+  seriesThreshold: number | null;
   focusNonce: number;
   focusCenter: LatLon | null;
   focusZoom: number;
+  tool: MapTool;
+  onToolChange: (tool: MapTool) => void;
   onSelectStation: (stationId: number) => void;
   onClearSelection: () => void;
   onOpenAlarms: () => void;
   onOpenRisk: () => void;
+  onOpenCamera: () => void;
+  onOpenInspection: () => void;
 };
 
 type MapObject =
   | { kind: 'station'; id: number; name: string; lat: number; lon: number; station: SnapshotStation }
+  | { kind: 'camera'; id: number; name: string; lat: number; lon: number; station: SnapshotStation }
   | { kind: 'risk'; id: number; name: string; lat: number; lon: number; risk: RiskSource }
+  | { kind: 'hazard'; id: number; name: string; lat: number; lon: number; hazard: LocatedHazard }
   | { kind: 'dike'; id: number; name: string; lat: number; lon: number; dike: DikeSegment }
   | { kind: 'inspection'; id: number; name: string; lat: number; lon: number; point: InspectionPoint };
 
-type ObjectCluster = { key: string; lat: number; lon: number; objects: MapObject[] };
+type BoxResult = { bounds: GeoBounds; objects: MapObject[] };
 
 const RISK_META: Record<string, { label: string; color: string }> = {
   major: { label: '重大', color: '#bd3d39' },
@@ -63,9 +105,7 @@ const RISK_META: Record<string, { label: string; color: string }> = {
   low: { label: '较低', color: '#16876b' },
 };
 
-const KEY_PLACES = new Set(['青山湖街道', '青山社区', '胜联社区', '环湖村', '朱村', '鹤亭社区']);
-
-const CLUSTER_RADIUS_KM = { low: 3, mid: 0.25 };
+const KEY_PLACES = new Set(['青山湖街道', '胜联社区', '环湖村', '朱村', '鹤亭社区']);
 
 function hasCoordinate(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -95,26 +135,79 @@ function stationLabel(station: SnapshotStation): string {
 }
 
 function clusterColor(objects: MapObject[]): string {
-  if (objects.some((object) => (object.kind === 'station' && stationState(object.station) === 'danger') || (object.kind === 'risk' && object.risk.risk_level === 'major'))) {
-    return STATE_META.danger.color;
+  if (objects.some((object) => (
+    (object.kind === 'station' && stationState(object.station) === 'danger')
+    || (object.kind === 'risk' && object.risk.risk_level === 'major')
+    || (object.kind === 'hazard' && object.hazard.severity === 'critical')
+  ))) return STATE_META.danger.color;
+  if (objects.some((object) => (
+    (object.kind === 'station' && stationState(object.station) === 'warn')
+    || (object.kind === 'risk' && object.risk.risk_level === 'high')
+    || (object.kind === 'hazard' && object.hazard.severity === 'high')
+  ))) return STATE_META.warn.color;
+  if (objects.some((object) => object.kind === 'station' && ['quality', 'offline', 'stale', 'no_data'].includes(stationState(object.station)))) {
+    return STATE_META.stale.color;
   }
-  if (objects.some((object) => (object.kind === 'station' && stationState(object.station) === 'warn') || (object.kind === 'risk' && object.risk.risk_level === 'high'))) {
-    return STATE_META.warn.color;
-  }
-  if (objects.every((object) => object.kind !== 'station' || ['offline', 'stale', 'no_data'].includes(stationState(object.station)))) {
-    return STATE_META.no_data.color;
-  }
+  if (objects.every((object) => object.kind === 'camera')) return CAMERA_META.not_integrated.color;
+  if (objects.every((object) => object.kind !== 'station')) return '#5f7b86';
   return STATE_META.normal.color;
 }
 
-function clusterObjects(objects: MapObject[], zoom: number): ObjectCluster[] {
-  const radius = zoom < 15 ? CLUSTER_RADIUS_KM.low : zoom < 16 ? CLUSTER_RADIUS_KM.mid : 0;
+function clusterSummary(objects: MapObject[]): string {
+  const counts = { danger: 0, warn: 0, issues: 0, normal: 0, camera: 0, risk: 0, hazard: 0, dike: 0, inspection: 0 };
+  for (const object of objects) {
+    if (object.kind === 'station') {
+      const state = stationState(object.station);
+      if (state === 'danger') counts.danger += 1;
+      else if (state === 'warn') counts.warn += 1;
+      else if (state === 'normal') counts.normal += 1;
+      else counts.issues += 1;
+    } else if (object.kind === 'camera') {
+      counts.camera += 1;
+    } else if (object.kind === 'risk') {
+      counts.risk += 1;
+    } else if (object.kind === 'hazard') {
+      counts.hazard += 1;
+    } else if (object.kind === 'dike') {
+      counts.dike += 1;
+    } else {
+      counts.inspection += 1;
+    }
+  }
+  const parts = [
+    counts.danger ? `${counts.danger} 预警` : '',
+    counts.warn ? `${counts.warn} 关注` : '',
+    counts.issues ? `${counts.issues} 异常` : '',
+    counts.normal ? `${counts.normal} 正常` : '',
+    counts.camera ? `${counts.camera} 视频` : '',
+    counts.risk ? `${counts.risk} 危险源` : '',
+    counts.hazard ? `${counts.hazard} 隐患` : '',
+    counts.dike ? `${counts.dike} 堤防` : '',
+    counts.inspection ? `${counts.inspection} 巡查点` : '',
+  ].filter(Boolean);
+  return parts.slice(0, 3).join(' · ') || `${objects.length} 个对象`;
+}
+
+function clusterObjects(objects: MapObject[], zoom: number): Array<{ key: string; lat: number; lon: number; objects: MapObject[] }> {
+  const radius = clusterRadiusKm(zoom, objects.length);
+  if (radius <= 0) {
+    return objects.map((object) => ({ key: `${object.kind}-${object.id}`, lat: object.lat, lon: object.lon, objects: [object] }));
+  }
   return clusterPoints(objects, radius).map((cluster) => ({
     key: cluster.key,
     lat: cluster.lat,
     lon: cluster.lon,
     objects: cluster.items,
   }));
+}
+
+function boundsFrom(a: L.LatLng, b: L.LatLng): GeoBounds {
+  return {
+    south: Math.min(a.lat, b.lat),
+    north: Math.max(a.lat, b.lat),
+    west: Math.min(a.lng, b.lng),
+    east: Math.max(a.lng, b.lng),
+  };
 }
 
 export function GisMap({
@@ -124,19 +217,39 @@ export function GisMap({
   risks,
   dikes,
   inspections,
+  hazards,
+  tracks,
   basemap,
   basemapName,
   basemapAttribution,
   layers,
   selectedStationId,
+  selectedSeries,
+  seriesLoading,
+  seriesError,
+  seriesThreshold,
   focusNonce,
   focusCenter,
   focusZoom,
+  tool,
+  onToolChange,
   onSelectStation,
   onClearSelection,
   onOpenAlarms,
   onOpenRisk,
+  onOpenCamera,
+  onOpenInspection,
 }: GisMapProps) {
+  const shellRef = useRef<HTMLDivElement>(null);
+  const [measureMode, setMeasureMode] = useState<'distance' | 'area' | null>(null);
+  const [measurePoints, setMeasurePoints] = useState<LatLon[]>([]);
+  const [boxResult, setBoxResult] = useState<BoxResult | null>(null);
+  const [boxBounds, setBoxBounds] = useState<GeoBounds | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(() => (
+    typeof window === 'undefined' ? false : window.innerWidth > 600 && window.innerHeight >= 900
+  ));
+
   const located = useMemo(
     () => stations.filter((station) => hasCoordinate(station.lat) && hasCoordinate(station.lon)),
     [stations],
@@ -148,24 +261,40 @@ export function GisMap({
       ...risks.filter((risk) => hasCoordinate(risk.lat) && hasCoordinate(risk.lon)).map((risk) => ({ lat: risk.lat as number, lon: risk.lon as number })),
       ...dikes.filter((dike) => hasCoordinate(dike.lat) && hasCoordinate(dike.lon)).map((dike) => ({ lat: dike.lat as number, lon: dike.lon as number })),
       ...inspections.filter((point) => hasCoordinate(point.lat) && hasCoordinate(point.lon)).map((point) => ({ lat: point.lat as number, lon: point.lon as number })),
+      ...hazards.filter((hazard) => hasCoordinate(hazard.lat) && hasCoordinate(hazard.lon)).map((hazard) => ({ lat: hazard.lat as number, lon: hazard.lon as number })),
+      ...tracks.map((track) => ({ lat: track.lat, lon: track.lon })),
     ];
     if (!points.length) return null;
     return [
       points.reduce((sum, point) => sum + point.lat, 0) / points.length,
       points.reduce((sum, point) => sum + point.lon, 0) / points.length,
     ];
-  }, [dikes, inspections, located, risks, site]);
+  }, [dikes, hazards, inspections, located, risks, site, tracks]);
 
   const objects = useMemo<MapObject[]>(() => {
     const list: MapObject[] = [];
     if (layers.stations) {
       for (const station of located) {
-        list.push({ kind: 'station', id: station.id, name: station.name, lat: station.lat as number, lon: station.lon as number, station });
+        if (!isCameraStation(station)) list.push({ kind: 'station', id: station.id, name: station.name, lat: station.lat as number, lon: station.lon as number, station });
+      }
+    }
+    if (layers.cameras) {
+      for (const station of located) {
+        if (isCameraStation(station)) list.push({ kind: 'camera', id: station.id, name: station.name, lat: station.lat as number, lon: station.lon as number, station });
       }
     }
     if (layers.risks) {
       for (const risk of risks) {
-        if (hasCoordinate(risk.lat) && hasCoordinate(risk.lon)) list.push({ kind: 'risk', id: risk.id, name: risk.name, lat: risk.lat, lon: risk.lon, risk });
+        if (isActiveRisk(risk) && hasCoordinate(risk.lat) && hasCoordinate(risk.lon)) {
+          list.push({ kind: 'risk', id: risk.id, name: risk.name, lat: risk.lat, lon: risk.lon, risk });
+        }
+      }
+    }
+    if (layers.hazards) {
+      for (const hazard of hazards) {
+        if (hazard.status !== 'closed' && hasCoordinate(hazard.lat) && hasCoordinate(hazard.lon)) {
+          list.push({ kind: 'hazard', id: hazard.id, name: hazard.title, lat: hazard.lat, lon: hazard.lon, hazard });
+        }
       }
     }
     if (layers.dikes) {
@@ -179,7 +308,7 @@ export function GisMap({
       }
     }
     return list;
-  }, [dikes, inspections, layers, located, risks]);
+  }, [dikes, hazards, inspections, layers, located, risks]);
 
   const nearestPoints = useMemo<GisPoint[]>(
     () => objects.map((object) => ({ id: object.id, type: object.kind, name: object.name, lat: object.lat, lon: object.lon })),
@@ -187,24 +316,90 @@ export function GisMap({
   );
   const selectedStation = stations.find((station) => station.id === selectedStationId) || null;
 
+  useEffect(() => {
+    if (tool === 'distance' || tool === 'area') {
+      setMeasureMode(tool);
+      setMeasurePoints([]);
+      setBoxResult(null);
+      setBoxBounds(null);
+    } else if (tool === 'box') {
+      setMeasureMode(null);
+      setMeasurePoints([]);
+      setBoxResult(null);
+      setBoxBounds(null);
+    }
+  }, [tool]);
+
+  useEffect(() => {
+    const handler = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', handler);
+    return () => document.removeEventListener('fullscreenchange', handler);
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await shellRef.current?.requestFullscreen();
+    } catch {
+      /* 浏览器不允许全屏时保持普通视图 */
+    }
+  }
+
+  function clearMeasure() {
+    setMeasureMode(null);
+    setMeasurePoints([]);
+    onToolChange('none');
+  }
+
+  function clearBox() {
+    setBoxResult(null);
+    setBoxBounds(null);
+    onToolChange('none');
+  }
+
+  function handleBoxSelect(bounds: GeoBounds) {
+    setBoxBounds(bounds);
+    setBoxResult({ bounds, objects: objects.filter((object) => withinBounds(object, bounds)) });
+    onToolChange('none');
+  }
+
   if (!initialCenter) return <div className="gis-map-empty">站点和测点都没有登记坐标，无法绘制地图。</div>;
 
+  const measurePanel = measureMode && measurePoints.length > 0 ? (
+    <section className="gis-measure-card" aria-label="测量结果">
+      <div className="gis-station-card-head">
+        <b>{measureMode === 'distance' ? '测距结果' : '测面结果'}</b>
+        <button type="button" aria-label="清除测量" onClick={clearMeasure}>×</button>
+      </div>
+      <div className="gis-measure-value">
+        {measureMode === 'distance'
+          ? formatDistance(pathLengthKm(measurePoints.map(([lat, lon]) => ({ lat, lon }))))
+          : formatArea(polygonAreaKm2(measurePoints.map(([lat, lon]) => ({ lat, lon }))))}
+      </div>
+      <small>{measurePoints.length} 个点 · 示意测量，非测绘成果</small>
+    </section>
+  ) : null;
+
+  const showStationCard = selectedStation && tool === 'none' && !measurePanel && !boxResult;
+  const nearestEnabled = tool === 'none' && !measurePanel && !boxResult;
+
   return (
-    <div className="gis-map-shell">
+    <div ref={shellRef} className={`gis-map-shell${tool !== 'none' ? ` is-tool-${tool}` : ''}`}>
       <MapContainer
         key={site.id}
         className="gis-map"
         center={initialCenter}
-        zoom={hasCoordinate(site.lat) && hasCoordinate(site.lon) ? 14 : 13}
+        zoom={hasCoordinate(site.lat) && hasCoordinate(site.lon) ? 15.5 : 14}
+        zoomSnap={0.5}
         minZoom={11}
-        maxZoom={17}
+        maxZoom={18}
         scrollWheelZoom={false}
         attributionControl={false}
         zoomControl={false}
       >
         <ZoomControl position="topright" />
         <MapFocus nonce={focusNonce} center={focusCenter} zoom={focusZoom} />
-        <MapNearest points={nearestPoints} />
+        <MapNearest points={nearestPoints} enabled={nearestEnabled} onClear={onClearSelection} />
         {basemap && (
           <GeoJSON
             data={basemap as unknown as GeoJsonObject}
@@ -219,8 +414,8 @@ export function GisMap({
                 const main = name === '青山水库大坝';
                 target.bindTooltip?.(name, {
                   permanent: main,
-                  direction: main ? 'bottom' : 'top',
-                  offset: main ? [0, 18] : [0, -4],
+                  direction: 'top',
+                  offset: [0, -14],
                   className: 'gis-feature-label',
                 });
               } else if (feature?.properties?.layer === 'place' && KEY_PLACES.has(name)) {
@@ -230,43 +425,227 @@ export function GisMap({
           />
         )}
         <ScaleControl position="bottomright" imperial={false} />
+        {layers.tracks && <TrackLayer tracks={tracks} />}
         <ObjectLayer
           objects={objects}
           alarms={alarms}
           selectedStationId={selectedStationId}
           onSelectStation={onSelectStation}
           onOpenRisk={onOpenRisk}
+          onOpenCamera={onOpenCamera}
+          onOpenInspection={onOpenInspection}
         />
+        <MeasureLayer mode={measureMode} active={tool === 'distance' || tool === 'area'} points={measurePoints} onAdd={(point) => setMeasurePoints((current) => [...current, point])} />
+        <BoxSelectLayer active={tool === 'box'} bounds={boxBounds} onSelect={handleBoxSelect} />
       </MapContainer>
 
-      {selectedStation && (
-        <StationCard station={selectedStation} alarms={alarms} onClose={onClearSelection} onOpenAlarms={onOpenAlarms} />
+      {showStationCard && selectedStation && (
+        <StationCard
+          station={selectedStation}
+          alarms={alarms}
+          series={selectedSeries}
+          seriesLoading={seriesLoading}
+          seriesError={seriesError}
+          seriesThreshold={seriesThreshold}
+          onClose={onClearSelection}
+          onOpenAlarms={onOpenAlarms}
+        />
+      )}
+      {measurePanel}
+      {boxResult && <BoxCard result={boxResult} onClear={clearBox} />}
+
+      {tool !== 'none' && (
+        <div className="gis-map-hint">
+          {tool === 'box' ? '按住鼠标拖出矩形范围' : '点击地图添加点，点击“完成”结束'}
+        </div>
       )}
 
-      <div className="gis-legend" aria-label="一张图图例">
-        <b>图例</b>
-        <span><i style={{ background: STATE_META.normal.color }} />正常</span>
-        <span><i style={{ background: STATE_META.warn.color }} />关注</span>
-        <span><i style={{ background: STATE_META.danger.color }} />预警</span>
-        <span><i style={{ background: STATE_META.offline.color }} />离线</span>
-        <span><i style={{ background: STATE_META.stale.color }} />超时</span>
-        <span><i style={{ background: STATE_META.no_data.color }} />无数据</span>
-        <span><i className="gis-legend-diamond" />危险源</span>
-        <span><i className="gis-legend-dike" />堤防</span>
-        <span><i className="gis-legend-inspection" />巡查点</span>
-        <span><i className="gis-legend-cluster" />聚合对象</span>
-        <small>{basemapName}{basemapAttribution ? ` · ${basemapAttribution}` : ''} · 非测绘成果</small>
-      </div>
+      {typeof document !== 'undefined' && document.fullscreenEnabled && (
+        <AntTooltip title={fullscreen ? '退出全屏' : '全屏查看'}>
+          <button type="button" className="gis-fullscreen-btn" aria-label={fullscreen ? '退出全屏' : '全屏查看'} onClick={() => void toggleFullscreen()}>
+            {fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />}
+          </button>
+        </AntTooltip>
+      )}
+
+      {!showStationCard && !measurePanel && !boxResult && (
+        <div className={`gis-legend${legendOpen ? ' is-open' : ''}`} aria-label="一张图图例">
+          <button type="button" className="gis-legend-toggle" aria-expanded={legendOpen} onClick={() => setLegendOpen((open) => !open)}>
+            <b>图例</b><span>{legendOpen ? '收起' : '展开'}</span>
+          </button>
+          {legendOpen && (
+            <div className="gis-legend-body">
+              <span><i style={{ background: STATE_META.normal.color }} />正常</span>
+              <span><i style={{ background: STATE_META.warn.color }} />关注</span>
+              <span><i style={{ background: STATE_META.danger.color }} />预警</span>
+              <span className="is-secondary"><i style={{ background: STATE_META.quality.color }} />数据质量</span>
+              <span><i style={{ background: STATE_META.offline.color }} />离线</span>
+              <span className="is-secondary"><i style={{ background: STATE_META.stale.color }} />超时</span>
+              <span><i style={{ background: STATE_META.no_data.color }} />无数据</span>
+              <span><i className="gis-legend-camera" />视频点</span>
+              <span><i className="gis-legend-diamond" />危险源</span>
+              <span><i className="gis-legend-hazard" />隐患</span>
+              <span><i className="gis-legend-dike" />堤防</span>
+              <span><i className="gis-legend-inspection" />巡查点</span>
+              <span className="is-secondary"><i className="gis-legend-track" />巡查轨迹</span>
+              <span className="is-secondary"><i className="gis-legend-cluster" />聚合对象</span>
+              <small>{basemapName}{basemapAttribution ? ` · ${basemapAttribution}` : ''} · 非测绘成果</small>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOpenRisk }: {
+function MeasureLayer({ mode, active, points, onAdd }: {
+  mode: 'distance' | 'area' | null;
+  active: boolean;
+  points: LatLon[];
+  onAdd: (point: LatLon) => void;
+}) {
+  const map = useMap();
+  const activeRef = useRef(active);
+  const onAddRef = useRef(onAdd);
+  activeRef.current = active;
+  onAddRef.current = onAdd;
+  useEffect(() => {
+    const handler = (event: L.LeafletMouseEvent) => {
+      if (activeRef.current) onAddRef.current([event.latlng.lat, event.latlng.lng]);
+    };
+    map.on('click', handler);
+    return () => { map.off('click', handler); };
+  }, [map]);
+  useEffect(() => {
+    if (!active) return;
+    map.doubleClickZoom.disable();
+    return () => { map.doubleClickZoom.enable(); };
+  }, [active, map]);
+  if (!mode) return null;
+  return (
+    <>
+      {mode === 'distance' && points.length > 1 && (
+        <Polyline positions={points} pathOptions={{ color: '#0f6b87', weight: 3, opacity: 0.9 }} />
+      )}
+      {mode === 'area' && points.length > 2 && (
+        <Polygon positions={points} pathOptions={{ color: '#0f6b87', weight: 2.5, fillColor: '#168da2', fillOpacity: 0.18 }} />
+      )}
+      {points.map((point, index) => (
+        <CircleMarker key={`${point[0]}-${point[1]}-${index}`} center={point} radius={4} pathOptions={{ color: '#0f6b87', weight: 2, fillColor: '#fff', fillOpacity: 0.96 }} />
+      ))}
+    </>
+  );
+}
+
+function BoxSelectLayer({ active, bounds, onSelect }: {
+  active: boolean;
+  bounds: GeoBounds | null;
+  onSelect: (bounds: GeoBounds) => void;
+}) {
+  const map = useMap();
+  const [draft, setDraft] = useState<GeoBounds | null>(null);
+  const startRef = useRef<L.LatLng | null>(null);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  useEffect(() => {
+    if (!active) {
+      startRef.current = null;
+      setDraft(null);
+      return;
+    }
+    map.dragging.disable();
+    map.boxZoom.disable();
+    map.doubleClickZoom.disable();
+    const down = (event: L.LeafletMouseEvent) => {
+      startRef.current = event.latlng;
+      setDraft(null);
+    };
+    const move = (event: L.LeafletMouseEvent) => {
+      if (!startRef.current) return;
+      setDraft(boundsFrom(startRef.current, event.latlng));
+    };
+    const up = (event: L.LeafletMouseEvent) => {
+      if (!startRef.current) return;
+      const next = boundsFrom(startRef.current, event.latlng);
+      startRef.current = null;
+      setDraft(null);
+      if (next.north - next.south > 0.00003 && next.east - next.west > 0.00003) onSelectRef.current(next);
+    };
+    map.on('mousedown', down);
+    map.on('mousemove', move);
+    map.on('mouseup', up);
+    return () => {
+      map.off('mousedown', down);
+      map.off('mousemove', move);
+      map.off('mouseup', up);
+      map.dragging.enable();
+      map.boxZoom.enable();
+      map.doubleClickZoom.enable();
+    };
+  }, [active, map]);
+  const display = bounds || draft;
+  if (!display) return null;
+  return (
+    <Rectangle
+      bounds={[[display.south, display.west], [display.north, display.east]]}
+      pathOptions={{ color: '#0f6b87', weight: 2, dashArray: '5 3', fillColor: '#168da2', fillOpacity: 0.12 }}
+    />
+  );
+}
+
+function TrackLayer({ tracks }: { tracks: InspectionTrackPoint[] }) {
+  const groups = useMemo(() => {
+    const grouped = new Map<number, InspectionTrackPoint[]>();
+    for (const point of tracks) {
+      const rows = grouped.get(point.task_id) || [];
+      rows.push(point);
+      grouped.set(point.task_id, rows);
+    }
+    return Array.from(grouped.values()).map((rows) => [...rows].sort((a, b) => a.recorded_at.localeCompare(b.recorded_at)));
+  }, [tracks]);
+  return (
+    <>
+      {groups.map((points) => {
+        const positions = points.map((point) => [point.lat, point.lon] as LatLon);
+        const km = pathLengthKm(points);
+        return (
+          <Fragment key={points[0].task_id}>
+            {positions.length > 1 && (
+              <Polyline positions={positions} pathOptions={{ color: '#2f7f6f', weight: 3, opacity: 0.88 }}>
+                <Tooltip sticky>巡查轨迹 · {points.length} 点 · {formatDistance(km)}</Tooltip>
+              </Polyline>
+            )}
+            {points.map((point, index) => {
+              const abnormal = point.status === 'abnormal';
+              const color = abnormal ? '#bd3d39' : index === 0 ? '#16876b' : index === points.length - 1 ? '#0f6b87' : '#5f7b86';
+              return (
+                <CircleMarker
+                  key={point.id}
+                  center={[point.lat, point.lon]}
+                  radius={4.5}
+                  pathOptions={{ color: '#fff', weight: 1.5, fillColor: color, fillOpacity: 0.95, bubblingMouseEvents: false }}
+                >
+                  <Tooltip direction="top" offset={[0, -5]} className="gis-inspection-label">
+                    {point.point_name} · {abnormal ? '异常' : '正常'} · {formatBusinessTime(point.recorded_at)}
+                  </Tooltip>
+                </CircleMarker>
+              );
+            })}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOpenRisk, onOpenCamera, onOpenInspection }: {
   objects: MapObject[];
   alarms: SnapshotAlarm[];
   selectedStationId: number | null;
   onSelectStation: (stationId: number) => void;
   onOpenRisk: () => void;
+  onOpenCamera: () => void;
+  onOpenInspection: () => void;
 }) {
   const map = useMap();
   const [zoom, setZoom] = useState(map.getZoom());
@@ -280,19 +659,22 @@ function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOp
   return (
     <>
       {clusters.map((cluster) => {
-        if (cluster.objects.length > 1 && zoom < 16) {
+        if (cluster.objects.length > 1) {
+          const count = cluster.objects.length;
+          const summary = clusterSummary(cluster.objects);
+          const color = clusterColor(cluster.objects);
           return (
-            <CircleMarker
+            <Marker
               key={cluster.key}
-              center={[cluster.lat, cluster.lon]}
-              radius={16}
-              pathOptions={{ color: '#ffffff', weight: 2.5, fillColor: clusterColor(cluster.objects), fillOpacity: 0.94, bubblingMouseEvents: false }}
-              eventHandlers={{ click: () => map.setView([cluster.lat, cluster.lon], 16, { animate: false }) }}
-            >
-              <Tooltip permanent direction="center" className="gis-cluster-count">
-                {cluster.objects.length} 个
-              </Tooltip>
-            </CircleMarker>
+              position={[cluster.lat, cluster.lon]}
+              icon={L.divIcon({
+                className: 'gis-cluster-marker',
+                html: `<div class="gis-cluster-bubble" style="background:${color}"><b>${count} 个</b><span>${summary}</span></div>`,
+                iconSize: [0, 0],
+                iconAnchor: [0, 0],
+              })}
+              eventHandlers={{ click: () => map.setView([cluster.lat, cluster.lon], Math.min(18, zoom + 2), { animate: false }) }}
+            />
           );
         }
         return cluster.objects.map((object) => (
@@ -303,6 +685,8 @@ function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOp
             selectedStationId={selectedStationId}
             onSelectStation={onSelectStation}
             onOpenRisk={onOpenRisk}
+            onOpenCamera={onOpenCamera}
+            onOpenInspection={onOpenInspection}
           />
         ));
       })}
@@ -310,12 +694,14 @@ function ObjectLayer({ objects, alarms, selectedStationId, onSelectStation, onOp
   );
 }
 
-function ObjectMarker({ object, alarms, selectedStationId, onSelectStation, onOpenRisk }: {
+function ObjectMarker({ object, alarms, selectedStationId, onSelectStation, onOpenRisk, onOpenCamera, onOpenInspection }: {
   object: MapObject;
   alarms: SnapshotAlarm[];
   selectedStationId: number | null;
   onSelectStation: (stationId: number) => void;
   onOpenRisk: () => void;
+  onOpenCamera: () => void;
+  onOpenInspection: () => void;
 }) {
   if (object.kind === 'station') {
     const state = stationState(object.station);
@@ -329,31 +715,76 @@ function ObjectMarker({ object, alarms, selectedStationId, onSelectStation, onOp
         pathOptions={{ color: '#ffffff', weight: 2.5, fillColor: meta.color, fillOpacity: 0.94, bubblingMouseEvents: false }}
         eventHandlers={{ click: () => onSelectStation(object.id) }}
       >
-        <Tooltip key={selected ? 'selected' : 'idle'} permanent={selected} direction="top" offset={[0, -8]} className="gis-station-label">
+        <Tooltip permanent={state === 'danger' && !selected} direction="top" offset={[0, -8]} className="gis-station-label">
           {stationLabel(object.station)}
         </Tooltip>
       </CircleMarker>
     );
   }
 
+  if (object.kind === 'camera') {
+    const state = cameraState(object.station);
+    const meta = CAMERA_META[state];
+    return (
+      <CircleMarker
+        center={[object.lat, object.lon]}
+        radius={7}
+        pathOptions={{ color: meta.color, weight: 2, dashArray: '3 2', fillColor: '#ffffff', fillOpacity: 0.95, bubblingMouseEvents: false }}
+      >
+        <Tooltip direction="top" offset={[0, -5]} className="gis-inspection-label">{object.name} · {meta.label}</Tooltip>
+        <Popup className="gis-popup">
+          <div className="gis-popup-body">
+            <strong>{object.name}</strong>
+            <div><Tag color={meta.color}>{meta.label}</Tag>{enumLabel(object.station.metric_label || object.station.metric)}</div>
+            <div className="muted">平台尚未接入 GB28181 / WVP 实时视频，点位只表达设备位置。</div>
+            <Button size="small" type="link" onClick={onOpenCamera}>查看视频水尺（离线样例）</Button>
+          </div>
+        </Popup>
+      </CircleMarker>
+    );
+  }
+
   if (object.kind === 'risk') {
     const meta = RISK_META[object.risk.risk_level] || RISK_META.medium;
+    const status = riskStatusMeta(object.risk.status);
     return (
       <CircleMarker
         center={[object.lat, object.lon]}
         radius={object.risk.risk_level === 'major' ? 10 : 7}
         pathOptions={{ color: meta.color, weight: 2.5, fillColor: '#ffffff', fillOpacity: 0.95, bubblingMouseEvents: false }}
       >
-        <Tooltip direction="top" permanent={object.risk.risk_level === 'major'} offset={[0, -6]} className="gis-risk-label">
+        <Tooltip direction="top" offset={[0, -6]} className="gis-risk-label">
           {object.risk.name}
         </Tooltip>
         <Popup className="gis-popup">
           <div className="gis-popup-body">
             <strong>{object.risk.name}</strong>
-            <div><Tag color={meta.color}>{meta.label}</Tag>{enumLabel(object.risk.category)} · {object.risk.location || '位置未登记'}</div>
+            <div><Tag color={meta.color}>{meta.label}</Tag><Tag color={status.color}>{status.label}</Tag>{enumLabel(object.risk.category)} · {object.risk.location || '位置未登记'}</div>
             <div className="muted">责任人：{object.risk.responsible || '未登记'}{object.risk.phone ? ` · ${object.risk.phone}` : ''}</div>
             <div className="muted">复核到期：{formatBusinessTime(object.risk.review_due_at)}</div>
             <Button size="small" type="link" onClick={onOpenRisk}>去风险防控</Button>
+          </div>
+        </Popup>
+      </CircleMarker>
+    );
+  }
+
+  if (object.kind === 'hazard') {
+    const meta = hazardSeverityMeta(object.hazard.severity);
+    return (
+      <CircleMarker
+        center={[object.lat, object.lon]}
+        radius={8}
+        pathOptions={{ color: meta.color, weight: 2.5, dashArray: '4 2', fillColor: '#ffffff', fillOpacity: 0.96, bubblingMouseEvents: false }}
+      >
+        <Tooltip direction="top" offset={[0, -6]} className="gis-risk-label">{object.name}</Tooltip>
+        <Popup className="gis-popup">
+          <div className="gis-popup-body">
+            <strong>{object.name}</strong>
+            <div><Tag color={meta.color}>{meta.label}</Tag><Tag color={object.hazard.status === 'open' ? 'red' : 'gold'}>{object.hazard.status === 'open' ? '未闭环' : '整改中'}</Tag></div>
+            <div className="muted">位置：{object.hazard.point_name || '未关联巡查点'}</div>
+            <div className="muted">发现：{formatBusinessTime(object.hazard.created_at)}</div>
+            <Button size="small" type="link" onClick={onOpenInspection}>去巡检处置</Button>
           </div>
         </Popup>
       </CircleMarker>
@@ -399,9 +830,13 @@ function ObjectMarker({ object, alarms, selectedStationId, onSelectStation, onOp
   );
 }
 
-function StationCard({ station, alarms, onClose, onOpenAlarms }: {
+function StationCard({ station, alarms, series, seriesLoading, seriesError, seriesThreshold, onClose, onOpenAlarms }: {
   station: SnapshotStation;
   alarms: SnapshotAlarm[];
+  series: StationSeriesPoint[] | undefined;
+  seriesLoading: boolean;
+  seriesError: boolean;
+  seriesThreshold: number | null;
   onClose: () => void;
   onOpenAlarms: () => void;
 }) {
@@ -410,6 +845,7 @@ function StationCard({ station, alarms, onClose, onOpenAlarms }: {
   const age = dataAgeMinutes(station);
   const stationAlarms = alarmsForStation(alarms, station.id);
   const highest = stationAlarms.reduce((min, alarm) => Math.min(min, alarm.level), 4);
+  const lastSeen = station.last_seen_at ? formatBusinessTime(station.last_seen_at) : null;
   return (
     <section className="gis-station-card" aria-label="测点详情">
       <div className="gis-station-card-head">
@@ -420,14 +856,51 @@ function StationCard({ station, alarms, onClose, onOpenAlarms }: {
       <div className="gis-station-card-value">{formatReading(station)}</div>
       <small>
         {enumLabel(station.metric_label || station.metric)} · {state === 'offline'
-          ? '设备离线'
+          ? `设备离线${lastSeen ? `，最后上报 ${lastSeen}` : ''}`
           : station.ts ? `数据 ${formatBusinessTime(station.ts)} · ${formatAge(age)}` : '尚无读数'}
       </small>
+      {station.quality_note && (
+        <div className="gis-station-card-quality">数据质量：{station.quality_note}</div>
+      )}
+      <Sparkline station={station} series={series} threshold={seriesThreshold} loading={seriesLoading} error={seriesError} />
       {stationAlarms.length > 0 && (
         <div className="gis-station-card-alarm">
           <Tag color={alarmLevelMeta(highest).color}>{alarmLevelMeta(highest).label}</Tag>
           未闭环告警 {stationAlarms.length} 条
           <Button size="small" type="link" onClick={onOpenAlarms}>去预警处置</Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BoxCard({ result, onClear }: { result: BoxResult; onClear: () => void }) {
+  const counts = { station: 0, camera: 0, risk: 0, hazard: 0, dike: 0, inspection: 0 };
+  for (const object of result.objects) counts[object.kind] += 1;
+  const labels: Array<[keyof typeof counts, string]> = [
+    ['station', '测点'],
+    ['camera', '视频点'],
+    ['risk', '危险源'],
+    ['hazard', '隐患'],
+    ['dike', '堤防'],
+    ['inspection', '巡查点'],
+  ];
+  return (
+    <section className="gis-measure-card" aria-label="框选范围统计">
+      <div className="gis-station-card-head">
+        <b>框选范围 · {result.objects.length} 个对象</b>
+        <button type="button" aria-label="清除框选" onClick={onClear}>×</button>
+      </div>
+      <div className="gis-box-counts">
+        {labels.map(([kind, label]) => <span key={kind}>{label} <b>{counts[kind]}</b></span>)}
+      </div>
+      <small>
+        {result.bounds.south.toFixed(5)}, {result.bounds.west.toFixed(5)} — {result.bounds.north.toFixed(5)}, {result.bounds.east.toFixed(5)}
+      </small>
+      {result.objects.length > 0 && (
+        <div className="gis-box-names">
+          {result.objects.slice(0, 4).map((object) => <span key={`${object.kind}-${object.id}`}>{object.name}</span>)}
+          {result.objects.length > 4 && <span>等 {result.objects.length} 个</span>}
         </div>
       )}
     </section>
@@ -444,13 +917,15 @@ function MapFocus({ nonce, center, zoom }: { nonce: number; center: LatLon | nul
   return null;
 }
 
-function MapNearest({ points }: { points: GisPoint[] }) {
+function MapNearest({ points, enabled, onClear }: { points: GisPoint[]; enabled: boolean; onClear: () => void }) {
   const map = useMap();
   useEffect(() => {
+    if (!enabled) return;
     const handleClick = (event: L.LeafletMouseEvent) => {
+      onClear();
       const nearest = nearestPoint({ lat: event.latlng.lat, lon: event.latlng.lng }, points);
       if (!nearest) return;
-      const typeLabel = { station: '测点', risk: '危险源', dike: '堤防', inspection: '巡查点' }[nearest.point.type];
+      const typeLabel = { station: '测点', camera: '视频点', risk: '危险源', hazard: '隐患', dike: '堤防', inspection: '巡查点' }[nearest.point.type];
       L.popup()
         .setLatLng(event.latlng)
         .setContent(`<div class="gis-popup-body"><strong>最近对象：${escapeHtml(nearest.point.name)}</strong><div>${typeLabel} · 直线距离 ${formatDistance(nearest.km)}</div><div class="muted">点击位置分析，非测绘成果</div></div>`)
@@ -458,6 +933,6 @@ function MapNearest({ points }: { points: GisPoint[] }) {
     };
     map.on('click', handleClick);
     return () => { map.off('click', handleClick); };
-  }, [map, points]);
+  }, [enabled, map, onClear, points]);
   return null;
 }

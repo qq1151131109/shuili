@@ -403,6 +403,19 @@ class InspectionRecordOut(ORMModel):
     client_uuid: str | None
 
 
+class InspectionTrackPointOut(BaseModel):
+    id: int
+    task_id: int
+    point_id: int
+    point_code: str
+    point_name: str
+    status: str
+    lon: float
+    lat: float
+    recorded_at: datetime
+    recorded_by: str
+
+
 class HazardCreate(BaseModel):
     site_id: int
     task_id: int | None = None

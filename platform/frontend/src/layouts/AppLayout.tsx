@@ -58,6 +58,15 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--console-header-height'); };
   }, []);
   useEffect(() => {
+    // Sider 的 breakpoint 在部分 WebView/初次以移动视口加载时不会主动收起，显式兜底。
+    const query = window.matchMedia('(max-width: 991px)');
+    const apply = (matches: boolean) => { if (matches) setCollapsed(true); };
+    apply(query.matches);
+    const listener = (event: MediaQueryListEvent) => apply(event.matches);
+    query.addEventListener('change', listener);
+    return () => query.removeEventListener('change', listener);
+  }, []);
+  useEffect(() => {
     const onKeydown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();

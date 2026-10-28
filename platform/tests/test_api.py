@@ -6,6 +6,9 @@ from datetime import datetime, timedelta
 from PIL import Image
 
 from app.services import sl651
+from app.config import platform_now
+from app.db import SessionLocal
+from app.models import Measurement, Station
 
 
 def test_health(client):
@@ -113,6 +116,50 @@ def test_inspection_task_closes_when_all_points_recorded(client, admin_headers, 
     assert len(records) == len(route["point_ids"])
 
 
+def test_inspection_tracks_return_located_records(client, admin_headers, inspector_headers, site_id):
+    routes = client.get(f"/api/inspection/routes?site_id={site_id}", headers=admin_headers).json()
+    points = client.get(f"/api/inspection/points?site_id={site_id}", headers=admin_headers).json()
+    located = next(p for p in points if p["lon"] is not None and p["lat"] is not None)
+    task = client.post(
+        "/api/inspection/tasks",
+        json={
+            "site_id": site_id,
+            "route_id": routes[0]["id"],
+            "type": "daily",
+            "assignee": "inspector",
+            "notes": "轨迹接口测试",
+        },
+        headers=admin_headers,
+    )
+    assert task.status_code == 201
+    task_id = task.json()["id"]
+    started = client.post(f"/api/inspection/tasks/{task_id}/start", headers=inspector_headers)
+    assert started.status_code == 200
+    record = client.post(
+        f"/api/inspection/tasks/{task_id}/records",
+        json={
+            "point_id": located["id"],
+            "status": "normal",
+            "note": "轨迹测试",
+            "lon": located["lon"],
+            "lat": located["lat"],
+            "client_uuid": f"track-test-{task_id}",
+        },
+        headers=inspector_headers,
+    )
+    assert record.status_code == 201, record.text
+
+    tracks = client.get(f"/api/inspection/tracks?site_id={site_id}&days=7", headers=admin_headers)
+    assert tracks.status_code == 200
+    rows = tracks.json()
+    row = next(item for item in rows if item["task_id"] == task_id)
+    assert row["point_id"] == located["id"]
+    assert row["point_name"] == located["name"]
+    assert row["lon"] == located["lon"]
+    assert row["lat"] == located["lat"]
+    assert row["recorded_by"] == "inspector"
+
+
 def test_hazard_create_and_close(client, admin_headers, inspector_headers, site_id):
     created = client.post(
         "/api/inspection/hazards",
@@ -179,6 +226,40 @@ def test_twin_snapshot(client, admin_headers, site_id):
     assert water["last_seen_at"]
     assert isinstance(water["data_age_minutes"], int)
     assert water["expected_interval_minutes"] >= 1
+    assert water["latest_sample_quality"] in {"ok", "suspect", "bad"}
+    assert water["quality_note"] is None
+
+
+def test_twin_snapshot_explains_quality_fallback(client, admin_headers, site_id):
+    db = SessionLocal()
+    try:
+        station = db.query(Station).filter(Station.site_id == site_id, Station.metric == "water_level").first()
+        rejected = Measurement(
+            site_id=site_id,
+            station_id=station.id,
+            metric="water_level",
+            ts=platform_now() + timedelta(minutes=5),
+            value=999,
+            quality="bad",
+            source="test",
+        )
+        db.add(rejected)
+        db.commit()
+        db.refresh(rejected)
+        try:
+            data = client.get(
+                f"/api/twin/snapshot?site_id={site_id}&points=5", headers=admin_headers
+            ).json()
+            water = next(s for s in data["stations"] if s["id"] == station.id)
+            assert water["latest_sample_quality"] == "bad"
+            assert water["latest_sample_value"] == 999
+            assert water["value"] != 999
+            assert "剔除" in water["quality_note"]
+        finally:
+            db.delete(rejected)
+            db.commit()
+    finally:
+        db.close()
 
 
 def test_backfill_is_idempotent_and_quality_reports_gaps(client, admin_headers, ingest_headers, site_id):

@@ -471,3 +471,191 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .gis-station-card-alarm .ant-tag{font-size:10px;line-height:16px;padding-inline:4px}
 .gis-station-card-alarm .ant-btn{padding:0;height:auto;font-size:11px}
 .gis-legend i.gis-legend-inspection{background:#d7e1e6;border:1px solid #5f7b86;border-radius:2px;width:8px;height:8px}
+
+/* 工程一张图 v2：地图优先布局、工具与图层面板 */
+.gis-page{height:calc(100vh - var(--console-header-height,76px) - 56px);min-height:0;display:flex;flex-direction:column;padding-bottom:0}
+.gis-page .page-header{flex:0 0 auto;margin-bottom:10px}
+.gis-page .page-header h2{font-size:26px}
+.gis-page .page-header p{font-size:12px;line-height:1.45}
+.gis-summary{flex:0 0 auto;margin-bottom:8px;gap:8px}
+.gis-kpi{padding:8px 12px;border-radius:8px}
+.gis-kpi>span{font-size:11px}
+.gis-kpi>strong{margin:2px 0 1px;font-size:20px}
+.gis-kpi>small{font-size:11px;line-height:1.35}
+.gis-main{flex:1;min-height:0}
+.gis-main>.ant-col{height:100%;display:flex;flex-direction:column;min-height:0}
+.gis-map-card{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.gis-map-card>.ant-card-head{flex:0 0 auto;min-height:46px;padding:0 14px}
+.gis-map-card>.ant-card-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 12px 12px}
+.gis-map-meta{font-size:11px;white-space:nowrap}
+.gis-toolbar{flex:0 0 auto;margin-bottom:8px;min-height:30px;align-items:flex-start}
+.gis-toolbar-note{font-size:11px}
+.gis-map-shell{flex:1;height:auto;min-height:260px}
+.gis-info-col{height:100%;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding-right:2px}
+.gis-info-col>.ant-card{flex:0 0 auto}
+.gis-info-card .ant-card-head{min-height:42px;padding:0 14px}
+.gis-info-card .ant-card-body{padding:10px 14px}
+.gis-site-grid{grid-template-columns:44px minmax(0,1fr) 44px minmax(0,1fr);gap:4px 6px;font-size:11px;line-height:1.45}
+.gis-object-card{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;margin-top:0}
+.gis-object-card>.ant-card-head{flex:0 0 auto;min-height:42px;padding:0 14px}
+.gis-object-card>.ant-card-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:10px 12px 12px;gap:8px}
+.gis-object-tabs{flex:1;min-height:0;display:flex;flex-direction:column}
+.gis-object-tabs>.ant-tabs-nav{margin-bottom:6px;flex:0 0 auto}
+.gis-object-tabs>.ant-tabs-content-holder{flex:1;min-height:0;overflow-y:auto}
+.gis-object-tabs .ant-tabs-tab{padding:6px 0;font-size:12px}
+.gis-list{max-height:none;overflow:visible}
+.gis-section-label{margin:6px 0 4px;padding-top:8px;border-top:1px solid #eef2f4;color:#3f5361;font-size:11px;font-weight:600}
+.gis-section-label:first-child{border-top:0;padding-top:0;margin-top:0}
+.gis-section-empty{display:block;padding:4px 2px 8px;color:#75858f;font-size:11px;line-height:1.5}
+.gis-quality-note{color:#7a5fa8!important}
+.gis-dot.is-camera{background:#fff!important;border:2px dashed #5f7b86;border-radius:2px}
+.gis-legend{max-width:calc(100% - 78px)}
+.gis-legend i.gis-legend-camera{background:#fff;border:2px dashed #5f7b86;border-radius:2px}
+.gis-legend i.gis-legend-hazard{background:#fff;border:2px dashed #bd3d39;border-radius:1px;transform:rotate(45deg)}
+.gis-legend i.gis-legend-track{background:#2f7f6f;width:12px;height:3px;border-radius:0}
+.gis-cluster-tip{background:transparent;border:0;box-shadow:none;padding:0;text-align:center}
+.gis-cluster-tip::before{display:none}
+.gis-cluster-tip b{display:block;color:#fff;font-size:13px;line-height:1.05}
+.gis-cluster-tip span{display:block;margin-top:2px;color:#fff;font-size:9px;line-height:1.15;white-space:nowrap}
+.gis-station-card{width:min(300px,calc(100% - 20px))}
+.gis-station-card-quality{margin-top:4px;color:#7a5fa8;font-size:11px;line-height:1.45}
+.gis-sparkline{margin-top:8px;padding-top:7px;border-top:1px solid #eef2f4}
+.gis-sparkline-head,.gis-sparkline-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#75858f;font-size:10px;line-height:1.4}
+.gis-sparkline svg{display:block;width:100%;height:58px;margin:3px 0 1px}
+.gis-sparkline-line{fill:none;stroke:#168da2;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.gis-sparkline-threshold{stroke:#bd3d39;stroke-width:1.4;stroke-dasharray:4 3;opacity:.8}
+.gis-sparkline-dot{fill:#168da2;stroke:#fff;stroke-width:1.5}
+.gis-sparkline-threshold-label{color:#a63b37}
+.gis-sparkline-latest{margin-top:2px;color:#3f5361;font-size:10px}
+.gis-sparkline-state{display:flex;align-items:center;gap:6px;margin-top:8px;padding:7px 8px;border-radius:6px;background:#f6f9fb;color:#75858f;font-size:11px;line-height:1.4}
+.gis-sparkline-state.is-error{color:#a63b37;background:#fdf4f3}
+.gis-fullscreen-btn{position:absolute;top:78px;right:10px;z-index:700;display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid rgba(16,47,65,.18);border-radius:6px;background:rgba(255,255,255,.96);color:#223b4a;font-size:15px;cursor:pointer;box-shadow:0 1px 4px rgba(16,47,65,.14)}
+.gis-fullscreen-btn:hover{background:#f2f8fb;color:#0f6b87}
+.gis-map-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:700;max-width:calc(100% - 90px);padding:4px 10px;overflow:hidden;border-radius:999px;background:rgba(16,47,65,.84);color:#fff;font-size:11px;line-height:1.4;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
+.gis-map-shell.is-tool-distance .gis-map,.gis-map-shell.is-tool-area .gis-map,.gis-map-shell.is-tool-box .gis-map{cursor:crosshair!important}
+.gis-map-shell:fullscreen{height:100vh;width:100vw;min-height:0;border:0;border-radius:0}
+.gis-map-shell:fullscreen .gis-map{height:100vh}
+.gis-measure-card{position:absolute;top:10px;left:10px;z-index:700;width:min(300px,calc(100% - 20px));padding:10px 12px;border:1px solid #dbe5ec;border-radius:10px;background:rgba(255,255,255,.98);box-shadow:0 6px 20px rgba(16,47,65,.18);font-size:12px;line-height:1.5;color:#223b4a}
+.gis-measure-value{margin:4px 0 2px;font-size:22px;font-weight:600;line-height:1.2}
+.gis-measure-card small{display:block;color:#75858f;font-size:11px}
+.gis-measure-card .ant-btn{margin-top:7px}
+.gis-box-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 8px;margin:7px 0 5px;font-size:11px;color:#3f5361}
+.gis-box-counts b{color:#172b3a}
+.gis-box-names{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.gis-box-names span{padding:1px 5px;border-radius:4px;background:#f2f7f9;color:#3f5361;font-size:10px}
+.gis-layer-panel{width:302px}
+.gis-layer-panel section{margin-bottom:10px}
+.gis-layer-panel section>b{display:block;margin-bottom:5px;color:#223b4a;font-size:11px}
+.gis-layer-grid,.gis-metric-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px}
+.gis-layer-grid .ant-checkbox-wrapper,.gis-metric-grid .ant-checkbox-wrapper{font-size:12px;margin-inline-start:0}
+.gis-layer-panel .muted{color:#75858f;font-size:11px}
+.gis-layer-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid #eef2f4;color:#75858f;font-size:11px}
+.gis-search-results{display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.gis-search-row{display:flex;align-items:flex-start;gap:7px;width:100%;padding:7px 5px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.gis-search-row:hover{background:#f4f9fb}
+.gis-search-row .ant-tag{margin-inline-end:0;flex:0 0 auto;font-size:10px;line-height:16px;padding-inline:4px}
+.gis-search-main{display:flex;flex:1;min-width:0;flex-direction:column;gap:1px}
+.gis-search-main b{font-size:12px;overflow-wrap:anywhere}
+.gis-search-main small{color:#75858f;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.gis-search-note{display:block;padding:5px 2px 0;color:#75858f;font-size:10px}
+@media (max-height:820px) and (min-width:1201px){
+  .gis-page .page-header p{display:none}
+  .gis-page .page-header{margin-bottom:8px}
+  .gis-kpi>small{font-size:10px}
+  .gis-map-shell{min-height:240px}
+}
+@media (max-width:1200px){
+  .gis-page{height:auto;min-height:0}
+  .gis-main>.ant-col{height:auto}
+  .gis-map-card{height:auto}
+  .gis-map-shell{height:480px;flex:none}
+  .gis-info-col{height:auto;overflow:visible;margin-top:16px;padding-right:0}
+  .gis-object-card{flex:none}
+  .gis-list{max-height:none}
+  .gis-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:600px){
+  .gis-page{padding-bottom:0}
+  .gis-page .page-header h2{font-size:22px}
+  .gis-page .page-header p{font-size:11px}
+  .gis-kpi{padding:9px 10px}
+  .gis-kpi>strong{font-size:19px}
+  .gis-kpi>small{font-size:10px}
+  .gis-map-shell{height:400px;min-height:400px}
+  .gis-map-meta{display:none}
+  .gis-toolbar{gap:6px}
+  .gis-toolbar .ant-space{width:100%}
+  .gis-toolbar .ant-space:last-child{justify-content:flex-start}
+  .gis-station-card,.gis-measure-card{width:min(280px,calc(100% - 16px));left:8px;top:8px}
+  .gis-map-hint{top:8px;max-width:calc(100% - 76px)}
+  .gis-legend{max-width:calc(100% - 72px);max-height:104px;overflow:hidden}
+  .gis-legend span{margin-right:6px}
+  .gis-legend .is-secondary{display:none}
+  .gis-site-grid{grid-template-columns:64px minmax(0,1fr)}
+  .gis-layer-panel{width:min(302px,calc(100vw - 84px))}
+  .gis-search-results{max-height:none}
+}
+
+/* 图例可折叠、站点信息宽字段 */
+.gis-legend{pointer-events:auto;padding:0!important}
+.gis-legend-toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:5px 9px;border:0;background:transparent;color:#223b4a;font:inherit;cursor:pointer;text-align:left}
+.gis-legend-toggle b{margin:0;font-size:11px}
+.gis-legend-toggle span{color:#7b8b96;font-size:10px}
+.gis-legend-body{padding:1px 10px 7px;max-height:150px;overflow:auto}
+.gis-legend-body small{display:block;margin-top:2px;color:#7b8b96;font-size:10px;white-space:normal}
+.gis-site-grid .gis-site-wide{grid-column:span 3}
+@media (max-width:600px){
+  .gis-site-grid .gis-site-wide{grid-column:auto}
+  .gis-legend-body{max-height:118px}
+}
+
+/* Leaflet 默认 tooltip 白底会盖住聚合气泡，这里强制透明 */
+.gis-map-shell .leaflet-tooltip.gis-cluster-tip{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;color:#fff!important;opacity:1!important}
+.gis-map-shell .leaflet-tooltip.gis-cluster-tip::before{display:none!important}
+
+/* 聚合气泡用 divIcon，避免 tooltip 尺寸和白底问题 */
+.gis-cluster-marker{background:transparent!important;border:0!important}
+.gis-cluster-bubble{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:44px;max-width:170px;padding:4px 8px;border:2px solid #fff;border-radius:999px;box-shadow:0 3px 10px rgba(16,47,65,.3);color:#fff;text-align:center;white-space:nowrap;transform:translate(-50%,-50%)}
+.gis-cluster-bubble b{font-size:12px;line-height:1.05}
+.gis-cluster-bubble span{display:block;max-width:156px;overflow:hidden;font-size:9px;line-height:1.2;text-overflow:ellipsis}
+
+/* 移动端侧栏兜底：折叠时彻底移除占位，展开时浮层覆盖，避免主内容被挤到 170px */
+@media (max-width:991px){
+  .console-sider{position:fixed!important;left:0;top:0;bottom:0;z-index:1200;height:100vh;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+  .console-sider.ant-layout-sider-collapsed{display:none!important}
+}
+
+@media (max-width:600px){
+  .console-content:has(.gis-page){padding-top:14px}
+  .gis-page .page-header p{display:none}
+}
+
+/* 避免侧栏过渡在后台标签页停止，导致折叠宽度与占位不一致 */
+.console-sider{transition:none!important}
+
+@media (min-width:1201px){
+  .console-content:has(.gis-page){padding-top:16px;padding-bottom:16px}
+  .gis-page{height:calc(100vh - var(--console-header-height,76px) - 32px)}
+}
+
+/* Ant Typography.Paragraph 渲染为 div，按 p 隐藏不会生效 */
+@media (max-height:820px) and (min-width:1201px){
+  .gis-page .page-header .ant-typography{display:none}
+}
+@media (max-width:600px){
+  .gis-page .page-header .ant-typography{display:none}
+}
+
+/* 只隐藏页头说明，保留标题 */
+@media (max-height:820px) and (min-width:1201px){
+  .gis-page .page-header h2.ant-typography{display:block}
+  .gis-page .page-header .ant-typography-secondary{display:none}
+}
+@media (max-width:600px){
+  .gis-page .page-header h2.ant-typography{display:block}
+  .gis-page .page-header .ant-typography-secondary{display:none}
+}
+
+@media (max-width:991px){
+  .console-sider.ant-layout-sider-collapsed{border-right:0!important}
+}

@@ -3,15 +3,31 @@ import type { Site } from '../../types/api';
 import {
   alarmsForStation,
   basemapForSite,
+  cameraState,
   clusterPoints,
+  clusterRadiusKm,
   dataAgeMinutes,
   distanceKm,
+  filterByBounds,
+  formatArea,
   formatDistance,
   formatReading,
+  formatSeriesSpan,
+  hazardSeverityMeta,
+  isActiveRisk,
+  isCameraStation,
+  levelLimitText,
+  metricOptions,
   nearestPoint,
   overLimitText,
+  pathLengthKm,
+  polygonAreaKm2,
   primaryLevelStation,
+  riskStatusMeta,
+  searchObjects,
   searchStations,
+  sparklineGeometry,
+  stationMatchesFilter,
   stationPoints,
   stationState,
   type SnapshotAlarm,
@@ -145,5 +161,111 @@ describe('一张图空间语义', () => {
     expect(basemapForSite(manifest, site())?.id).toBe('qingshan');
     expect(basemapForSite(manifest, site({ lon: 120.5, lat: 30.5 }))).toBeNull();
     expect(basemapForSite(undefined, site())).toBeNull();
+  });
+
+  it('视频点单独表达未接入，不混入测点数据异常', () => {
+    const camera = station({ id: 9, name: '坝顶视频监控', metric: 'video', type: 'video', value: null, ts: null, status: 'online' });
+    expect(isCameraStation(camera)).toBe(true);
+    expect(cameraState(camera)).toBe('not_integrated');
+    expect(cameraState({ status: 'offline' })).toBe('offline');
+    expect(isCameraStation(station())).toBe(false);
+    expect(metricOptions([station(), camera])).toEqual([{ metric: 'water_level', label: '水位', count: 1 }]);
+  });
+
+  it('最新样本被剔除时显示数据质量，而不是正常绿点', () => {
+    const rejected = station({ quality_note: '最新上报数据被标记为剔除，当前展示上一有效值', latest_sample_quality: 'bad' });
+    expect(stationState(rejected)).toBe('quality');
+    expect(stationState(station({ value: null, quality_note: '最新上报数据被标记为剔除' }))).toBe('no_data');
+    expect(stationState(station({ latest_sample_quality: 'ok' }))).toBe('normal');
+  });
+
+  it('下游水位不套用水库汛限', () => {
+    const down = station({ metric: 'water_level_down', name: '下游水位站', value: 68.2 });
+    expect(levelLimitText(down, 185)).toEqual({ text: '下游水位，不套用汛限', danger: false });
+    expect(levelLimitText(station(), 185).danger).toBe(true);
+    expect(levelLimitText(null, 185).text).toBe('未接入水位站');
+  });
+
+  it('对象少时不聚合，对象多时按缩放逐级聚合', () => {
+    expect(clusterRadiusKm(14, 8)).toBe(0);
+    expect(clusterRadiusKm(14, 25)).toBe(0);
+    expect(clusterRadiusKm(13, 31)).toBe(2);
+    expect(clusterRadiusKm(14, 31)).toBe(0.6);
+    expect(clusterRadiusKm(15, 31)).toBe(0.08);
+    expect(clusterRadiusKm(16, 31)).toBe(0);
+  });
+
+  it('统一搜索覆盖测点、视频点、危险源、堤防、巡查点和隐患', () => {
+    const objects = [
+      { key: 'station-1', kind: 'station' as const, id: 1, name: '上游水位站', subtitle: 'QS-WL-UP · 水位' },
+      { key: 'camera-9', kind: 'camera' as const, id: 9, name: '坝顶视频监控', subtitle: 'QS-VIDEO-01' },
+      { key: 'risk-2', kind: 'risk' as const, id: 2, name: '下游坝坡滑坡', subtitle: '重大 · 大坝下游' },
+      { key: 'dike-3', kind: 'dike' as const, id: 3, name: '左岸堤防 0+000~0+800', subtitle: '土堤 · 4 级' },
+      { key: 'inspection-4', kind: 'inspection' as const, id: 4, name: '堤防 0+600', subtitle: 'P-07' },
+      { key: 'hazard-5', kind: 'hazard' as const, id: 5, name: '坝脚渗水', subtitle: '较大 · 未闭环' },
+    ];
+    expect(searchObjects(objects, '水位')).toHaveLength(1);
+    expect(searchObjects(objects, '视频')).toHaveLength(1);
+    expect(searchObjects(objects, '堤防')).toHaveLength(2);
+    expect(searchObjects(objects, '渗水')).toHaveLength(1);
+    expect(searchObjects(objects, '不存在')).toHaveLength(0);
+    expect(searchObjects(objects, '  ')).toHaveLength(0);
+  });
+
+  it('危险源只把已关闭视为闭环，状态文案可读', () => {
+    expect(isActiveRisk({ status: 'open' })).toBe(true);
+    expect(isActiveRisk({ status: 'controlled' })).toBe(true);
+    expect(isActiveRisk({ status: 'closed' })).toBe(false);
+    expect(riskStatusMeta('controlled').label).toBe('已管控');
+    expect(hazardSeverityMeta('critical').label).toBe('重大');
+  });
+
+  it('测点快捷筛选与状态语义一致', () => {
+    expect(stationMatchesFilter(station(), 'all')).toBe(true);
+    expect(stationMatchesFilter(station({ tone: 'danger' }), 'attention')).toBe(true);
+    expect(stationMatchesFilter(station({ status: 'offline' }), 'data')).toBe(true);
+    expect(stationMatchesFilter(station({ status: 'offline' }), 'offline')).toBe(true);
+    expect(stationMatchesFilter(station({ latest_sample_quality: 'bad', quality_note: '回退' }), 'data')).toBe(true);
+    expect(stationMatchesFilter(station(), 'normal')).toBe(true);
+  });
+
+  it('测距和测面使用球面计算，面积有可读单位', () => {
+    const a = { lat: 30.2475, lon: 119.798611 };
+    const b = { lat: 30.2475, lon: 119.808611 };
+    expect(pathLengthKm([a, b])).toBeCloseTo(0.962, 2);
+    const square = [
+      { lat: 30.2475, lon: 119.798611 },
+      { lat: 30.2475, lon: 119.808611 },
+      { lat: 30.2575, lon: 119.808611 },
+      { lat: 30.2575, lon: 119.798611 },
+    ];
+    expect(polygonAreaKm2(square)).toBeCloseTo(1.07, 1);
+    expect(formatArea(0.0002)).toBe('200 m²');
+    expect(formatArea(0.02)).toBe('2.00 公顷');
+    expect(formatArea(1.234)).toBe('1.23 km²');
+    expect(polygonAreaKm2([a, b])).toBe(0);
+  });
+
+  it('框选范围按经纬度边界过滤对象', () => {
+    const bounds = { south: 30.24, west: 119.79, north: 30.25, east: 119.80 };
+    expect(filterByBounds([station(), station({ id: 2, lat: 30.3, lon: 119.9 })], bounds)).toHaveLength(1);
+  });
+
+  it('过程线几何包含阈值线、面积和最小最大读数', () => {
+    const series = [
+      { ts: '2026-10-28T12:00:00', value: 184.8 },
+      { ts: '2026-10-28T13:00:00', value: 185.2 },
+      { ts: '2026-10-28T14:00:00', value: 185.6 },
+    ];
+    const geometry = sparklineGeometry(series, { width: 260, height: 64, threshold: 185 });
+    expect(geometry).not.toBeNull();
+    expect(geometry!.path.startsWith('M')).toBe(true);
+    expect(geometry!.area.endsWith('Z')).toBe(true);
+    expect(geometry!.min).toBe(184.8);
+    expect(geometry!.max).toBe(185.6);
+    expect(geometry!.thresholdY).toBeGreaterThan(0);
+    expect(geometry!.thresholdY).toBeLessThan(64);
+    expect(formatSeriesSpan(series)).toBe('近 2.0 小时');
+    expect(sparklineGeometry([{ ts: '2026-10-28T12:00:00', value: 1 }])).toBeNull();
   });
 });

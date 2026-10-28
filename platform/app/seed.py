@@ -19,6 +19,7 @@ from .models import (
     DisposalRecord,
     EmergencyResource,
     InspectionPoint,
+    InspectionRecord,
     InspectionRoute,
     InspectionTask,
     KnowledgeDoc,
@@ -409,6 +410,36 @@ def _seed(db: Session) -> None:
         notes="汛期日常巡查",
     )
     db.add(task)
+    db.flush()
+
+    # 一条已完成的汛前巡查，带定位记录，供一张图还原真实巡查轨迹。
+    history_task = InspectionTask(
+        site_id=site.id,
+        route_id=route.id,
+        type="daily",
+        assignee="inspector",
+        start_at=now - timedelta(days=2, hours=1),
+        due_at=now - timedelta(days=2) + timedelta(hours=2),
+        status="done",
+        completed_at=now - timedelta(days=2) + timedelta(hours=1),
+        notes="汛前巡查（演示轨迹）",
+    )
+    db.add(history_task)
+    db.flush()
+    for index, point in enumerate(point_objs[:6]):
+        db.add(
+            InspectionRecord(
+                task_id=history_task.id,
+                point_id=point.id,
+                status="abnormal" if index == 3 else "normal",
+                note="演示记录：坝坡巡查" if index == 3 else "演示记录：巡查正常",
+                lon=point.lon,
+                lat=point.lat,
+                recorded_at=now - timedelta(days=2) + timedelta(minutes=8 * index),
+                recorded_by="inspector",
+                client_uuid=f"{site.code}-demo-track-{index}",
+            )
+        )
     db.flush()
 
     # 一条已确认预警，便于演示不同状态

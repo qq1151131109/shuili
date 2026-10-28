@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import io
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
@@ -25,6 +25,7 @@ from ..schemas import (
     InspectionRouteOut,
     InspectionTaskCreate,
     InspectionTaskOut,
+    InspectionTrackPointOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 
@@ -54,6 +55,47 @@ def list_points(
         if visible is not None:
             stmt = stmt.where(InspectionPoint.site_id.in_(visible))
     return [InspectionPointOut.model_validate(p) for p in db.scalars(stmt).all()]
+
+
+@router.get("/tracks", response_model=list[InspectionTrackPointOut])
+def list_tracks(
+    site_id: int,
+    days: int = Query(default=7, ge=1, le=90),
+    limit: int = Query(default=2000, ge=1, le=5000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[InspectionTrackPointOut]:
+    """返回水库最近一段时间的带定位巡查记录，供一张图还原现场轨迹。"""
+    ensure_site_access(user, site_id)
+    since = platform_now() - timedelta(days=days)
+    rows = db.execute(
+        select(InspectionRecord, InspectionPoint.code, InspectionPoint.name)
+        .join(InspectionPoint, InspectionPoint.id == InspectionRecord.point_id)
+        .join(InspectionTask, InspectionTask.id == InspectionRecord.task_id)
+        .where(
+            InspectionTask.site_id == site_id,
+            InspectionRecord.recorded_at >= since,
+            InspectionRecord.lat.is_not(None),
+            InspectionRecord.lon.is_not(None),
+        )
+        .order_by(InspectionRecord.recorded_at, InspectionRecord.id)
+        .limit(limit)
+    ).all()
+    return [
+        InspectionTrackPointOut(
+            id=record.id,
+            task_id=record.task_id,
+            point_id=record.point_id,
+            point_code=code,
+            point_name=name,
+            status=record.status,
+            lon=record.lon,
+            lat=record.lat,
+            recorded_at=record.recorded_at,
+            recorded_by=record.recorded_by,
+        )
+        for record, code, name in rows
+    ]
 
 
 @router.post("/points", response_model=InspectionPointOut, status_code=201)

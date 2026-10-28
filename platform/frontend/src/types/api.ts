@@ -237,6 +237,19 @@ export interface InspectionRecord {
   client_uuid?: string | null;
 }
 
+export interface InspectionTrackPoint {
+  id: number;
+  task_id: number;
+  point_id: number;
+  point_code: string;
+  point_name: string;
+  status: string;
+  lon: number;
+  lat: number;
+  recorded_at: string;
+  recorded_by: string;
+}
+
 export interface Hazard {
   id: number;
   site_id: number;

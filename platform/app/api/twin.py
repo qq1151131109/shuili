@@ -62,6 +62,7 @@ def snapshot(
 
     station_ids = [station.id for station in stations]
     by_station: dict[int, list[Measurement]] = {station.id: [] for station in stations}
+    latest_any: dict[int, Measurement] = {}
     if station_ids:
         ranked = (
             select(
@@ -92,10 +93,39 @@ def snapshot(
             for row in rows:
                 by_station.setdefault(row.station_id, []).append(row)
 
+        # 最新一条不限质量，用于说明“当前值是否是历史回退”。
+        latest_ranked = (
+            select(
+                Measurement.id.label("id"),
+                func.row_number()
+                .over(
+                    partition_by=Measurement.station_id,
+                    order_by=(Measurement.ts.desc(), Measurement.id.desc()),
+                )
+                .label("rn"),
+            )
+            .join(Station, Station.id == Measurement.station_id)
+            .where(
+                Measurement.site_id == site_id,
+                Measurement.station_id.in_(station_ids),
+                Measurement.metric == Station.metric,
+            )
+            .subquery()
+        )
+        latest_ids = db.scalars(select(latest_ranked.c.id).where(latest_ranked.c.rn == 1)).all()
+        if latest_ids:
+            for row in db.scalars(select(Measurement).where(Measurement.id.in_(latest_ids))).all():
+                latest_any[row.station_id] = row
+
     payload_stations = []
     for station in stations:
         rows = by_station.get(station.id, [])
         latest = rows[-1] if rows else None
+        newest = latest_any.get(station.id)
+        quality_note = None
+        if newest is not None and newest.quality != "ok":
+            quality_label = {"suspect": "可疑", "bad": "剔除"}.get(newest.quality, newest.quality)
+            quality_note = f"最新上报数据被标记为{quality_label}，当前展示上一有效值"
         level = highest_level.get(station.id)
         tone = "danger" if level is not None and level <= 2 else "warn" if level is not None else "normal"
         payload_stations.append(
@@ -118,6 +148,10 @@ def snapshot(
                 "last_seen_at": station.last_seen_at.isoformat() if station.last_seen_at else None,
                 "expected_interval_minutes": station.expected_interval_minutes,
                 "quality": latest.quality if latest else None,
+                "latest_sample_ts": newest.ts.isoformat() if newest else None,
+                "latest_sample_value": newest.value if newest else None,
+                "latest_sample_quality": newest.quality if newest else None,
+                "quality_note": quality_note,
                 "tone": tone,
                 "source": "平台实时" if latest else "平台（暂无数据）",
                 "series": [{"ts": row.ts.isoformat(), "value": row.value} for row in rows],

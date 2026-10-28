@@ -405,6 +405,16 @@ def create_app() -> FastAPI:
     if static_dir.exists():
         console_index = static_dir / "console" / "index.html"
 
+        @app.middleware("http")
+        async def static_cache_control(request: Request, call_next):
+            response = await call_next(request)
+            path = request.url.path
+            if path in {"/", "/index.html", "/console/index.html", "/sw.js", "/manifest.webmanifest"}:
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
+            elif path.startswith("/console/assets/"):
+                response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+            return response
+
         @app.get("/", include_in_schema=False)
         @app.get("/index.html", include_in_schema=False)
         def console_home() -> FileResponse:
