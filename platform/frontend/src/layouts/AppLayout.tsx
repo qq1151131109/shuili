@@ -83,6 +83,8 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
   const currentItem = visibleGroups
     .flatMap((group) => group.children.map((item) => ({ ...item, group: group.name })))
     .find((item) => item.path === pathname);
+  const pageTitle = currentItem ? `${currentItem.name} · 水库管理平台` : '水库管理平台';
+  useEffect(() => { document.title = pageTitle; }, [pageTitle]);
   const menuItems = [
     { key: 'password', icon: <KeyOutlined />, label: '修改密码', onClick: () => setPasswordOpen(true) },
     ...(role === 'admin' ? [{ key: 'users', icon: <UserOutlined />, label: '用户管理', onClick: () => onNavigate('/users') }] : []),
@@ -124,7 +126,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
         />
       </Sider>
       <Layout>
-        <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{collapsed || !currentItem ? <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title> : <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span>}{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
+        <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
           <Tooltip title="AI 问数（Ctrl/⌘ + K）">
             <Button type="text" className="assistant-entry-btn" icon={<RobotOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开 AI 问数">AI 问数</Button>
           </Tooltip>

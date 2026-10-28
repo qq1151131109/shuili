@@ -13,7 +13,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .twin-page{display:flex;flex-direction:column;height:calc(100vh - var(--console-header-height,76px) - 56px);min-height:540px}
 .twin-card{flex:1;min-height:0;overflow:hidden;background:#102330;border-color:#1d3947}
 .twin-card .ant-card-body{height:100%;padding:0!important}
-.twin-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 12px}
+.twin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}
 .twin-station-picker{display:inline-flex;align-items:center;gap:6px}
 .twin-stage{position:relative;height:100%;min-height:420px;background:#102330}
 .twin-frame{display:block;width:100%;height:100%;min-height:420px;border:0;background:#102330}
@@ -29,9 +29,10 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .ant-pro-layout-sider .ant-menu-light .ant-menu-item-selected{color:#0f6b87;background:#e1f2f5;font-weight:600;border-inline-end:3px solid #168da2}
 .ant-table-wrapper{max-width:100%;overflow-x:auto}
 .page-wrap{max-width:1600px;margin:0 auto}
-.page-header{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin-bottom:22px}
-.page-header h2{margin:0 0 4px!important;letter-spacing:-.02em}
-.page-header p{margin:0!important}
+.page-header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px}
+.page-header-title{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.page-header-note{flex:1 1 auto;min-width:0;margin:0!important;font-size:13px;line-height:1.5}
+.page-header-extra{flex:0 0 auto}
 .section-row{margin-top:16px}
 .metric-card{height:100%;border:1px solid #dbe5ec;box-shadow:0 4px 16px rgba(15,42,61,.055)}
 .metric-card .ant-statistic-content{font-size:28px;font-weight:700}
@@ -45,7 +46,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .login-hint{display:block;margin-top:18px;font-size:12px}
 .knowledge-form{}
 @media (max-width:900px){.console-header{padding:0 16px}.console-content{padding:20px 16px}}
-@media (max-width:600px){.console-header{height:auto;min-height:112px;padding:10px 14px;gap:8px;align-items:stretch;flex-wrap:wrap}.console-header> .ant-space:first-child{width:100%;max-width:100%;align-items:flex-start}.console-header> .ant-space:last-child{width:100%;justify-content:space-between;align-items:center}.console-header .ant-typography{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.console-header .ant-select{min-width:0!important;flex:1}.console-content{padding:14px 12px}.page-header{flex-direction:column;gap:12px}.page-header .ant-space{width:100%}.page-header .ant-select{width:100%!important}.login-card .ant-card-body{padding:28px 22px}.chart-shell{min-height:300px}.twin-stage{height:70vh;min-height:420px}.twin-frame,.twin-state{height:100%;min-height:420px}.twin-card .ant-result{padding:48px 16px}.ant-card-head-title{white-space:normal}.ant-statistic-content{font-size:22px}.ant-table{font-size:12px}}
+@media (max-width:600px){.console-header{height:auto;min-height:112px;padding:10px 14px;gap:8px;align-items:stretch;flex-wrap:wrap}.console-header> .ant-space:first-child{width:100%;max-width:100%;align-items:flex-start}.console-header> .ant-space:last-child{width:100%;justify-content:space-between;align-items:center}.console-header .ant-typography{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.console-header .ant-select{min-width:0!important;flex:1}.console-content{padding:14px 12px}.page-header{flex-direction:column;gap:12px;align-items:stretch}.page-header .ant-space{width:100%}.page-header .ant-select{width:100%!important}.login-card .ant-card-body{padding:28px 22px}.chart-shell{min-height:300px}.twin-stage{height:70vh;min-height:420px}.twin-frame,.twin-state{height:100%;min-height:420px}.twin-card .ant-result{padding:48px 16px}.ant-card-head-title{white-space:normal}.ant-statistic-content{font-size:22px}.ant-table{font-size:12px}}
 
 .twin-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;background:#edf5f7;min-height:0;z-index:2}
 .chart-shell{min-width:0}
@@ -57,7 +58,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
   .console-header .ant-space-item{min-width:0}
   .console-header .assistant-entry-btn{padding-inline:8px}
   .console-header .assistant-entry-btn .anticon+span{display:none}
-  .console-content{padding-top:calc(20px + var(--console-header-height,120px) - 56px)}
+  .console-content{padding-top:20px}
   .chart-shell{min-height:280px;display:block}
   .page-header>.ant-space,.page-header .ant-space{flex-wrap:wrap}
   .ant-card-head-wrapper{flex-wrap:wrap;gap:8px;padding-block:12px}
@@ -677,18 +678,11 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
   .console-sider.ant-layout-sider-collapsed{border-right:0!important}
 }
 
-/* 数字孪生：沉浸式三维页，标题保留、说明收起，把高度留给场景 */
-.twin-page .page-header{margin-bottom:12px;align-items:center}
-.twin-page .page-header .ant-typography-secondary{display:none}
-.twin-page .page-header> .ant-space{flex-wrap:wrap;justify-content:flex-end}
+/* 数字孪生：沉浸式三维页，页名交给顶栏，把高度留给场景 */
 .twin-disclaimer{display:block;margin-top:8px;font-size:11px;line-height:1.5;color:#6f818d}
 @media (max-width:600px){.console-content:has(.twin-page){padding-top:14px}}
 @media (max-width:600px){
-  .twin-page .page-header> .ant-space{justify-content:flex-start}
   .twin-toolbar{justify-content:flex-start}
-}
-@media (max-width:600px){
-  .twin-page .page-header{align-items:flex-start}
 }
 
 /* 品牌区：平台名称固定在整屏左上角的侧栏顶部；折叠/移动端回到顶栏 */
@@ -696,6 +690,6 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .console-brand:hover{background:rgba(255,255,255,.04)}
 .console-brand .layout-logo{flex:none;box-shadow:0 4px 12px rgba(0,0,0,.25)}
 .console-brand-name{font-size:15px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
-.console-crumb{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#7b8b96;white-space:nowrap}
-.console-crumb b{color:#172b3a;font-weight:600}
+.console-crumb{display:inline-flex;align-items:center;gap:7px;font-size:14px;color:#7b8b96;white-space:nowrap}
+.console-crumb b{color:#172b3a;font-size:15px;font-weight:600}
 .console-crumb .sep{color:#b3c0c8}

@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
-import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import { normalizeTwinStation, TWIN_STATION_OPTIONS } from './stationMap';
 
@@ -207,18 +206,13 @@ function TwinSession({ siteId }: { siteId: number }) {
 
   return (
     <>
-      <PageHeader
-        title="数字孪生"
-        extra={
-          <Space wrap size={8}>
-            <Tag color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>
-            <Tag color={modeColor}>{modeLabel}</Tag>
-            <Typography.Text strong>{site?.name || twinState.siteName || '当前水库'}</Typography.Text>
-            {twinState.updatedAt && <Typography.Text type="secondary">数据 {twinState.updatedAt}</Typography.Text>}
-          </Space>
-        }
-      />
       <div className="twin-toolbar">
+        <Space wrap size={8}>
+          <Tag color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>
+          <Tag color={modeColor}>{modeLabel}</Tag>
+          <Typography.Text strong>{site?.name || twinState.siteName || '当前水库'}</Typography.Text>
+          {twinState.updatedAt && <Typography.Text type="secondary">数据 {twinState.updatedAt}</Typography.Text>}
+        </Space>
         <Space wrap size={8}>
           <span className="twin-station-picker">
             <Typography.Text type="secondary">定位测点</Typography.Text>
@@ -321,7 +315,6 @@ export function TwinPage() {
         <TwinSession key={siteId} siteId={siteId} />
       ) : (
         <>
-          <PageHeader title="数字孪生" description="平台实时数据与三维场景" />
           {!siteId ? (
             <Card><Empty description="请先选择有权限的水库" /></Card>
           ) : meta.isLoading ? (
