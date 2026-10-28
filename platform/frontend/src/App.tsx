@@ -98,6 +98,7 @@ function ProtectedRoutes() {
             <Route path="/devices/video" element={<VideoChannelsPage />} />
             <Route path="/devices/ingest" element={<IngestPage initialTab="batches" />} />
             <Route path="/forecast/briefing" element={<BriefingPage />} />
+            <Route path="/duty/briefing" element={<BriefingPage />} />
             <Route path="/forecast/capacity" element={<RainCapacityPage />} />
             <Route path="/forecast/watch" element={<ForecastWatchPage />} />
             <Route path="/forecast/inversion" element={<InversionPage />} />

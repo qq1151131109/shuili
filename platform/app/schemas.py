@@ -1243,6 +1243,8 @@ class CapacityCurveIn(BaseModel):
 class DischargeCurveIn(BaseModel):
     site_id: int
     station_id: int | None = None
+    gate_station_id: int | None = None
+    opening_reference_pct: float = Field(default=100, gt=0, le=100)
     name: str = Field(default="坝前水位—出库流量关系", max_length=128)
     h0: float
     a: float = Field(gt=0)
@@ -1250,6 +1252,41 @@ class DischargeCurveIn(BaseModel):
     min_level: float | None = None
     max_level: float | None = None
     calibrated: bool = False
+    note: str = Field(default="", max_length=255)
+
+
+class DischargePointIn(BaseModel):
+    level: float
+    flow: float = Field(gt=0)
+
+
+class DischargeCalibrationIn(BaseModel):
+    site_id: int
+    station_id: int | None = None
+    gate_station_id: int | None = None
+    name: str = Field(default="实测率定水位—流量曲线", max_length=128)
+    h0_hint: float | None = None
+    points: list[DischargePointIn] = Field(min_length=4, max_length=200)
+    apply: bool = True
+
+
+class CapacityCalibrationIn(BaseModel):
+    site_id: int
+    points: list[CapacityPointIn] = Field(min_length=2, max_length=500)
+    source: str = Field(default="实测断面", max_length=64)
+    note: str = Field(default="", max_length=255)
+    apply: bool = True
+
+
+class ForecastParameterIn(BaseModel):
+    site_id: int
+    model: str = Field(default="linear", pattern="^(linear|scs_cn)$")
+    runoff_coeff: float = Field(default=0.55, ge=0, le=1)
+    curve_number: int = Field(default=75, ge=30, le=98)
+    initial_abstraction_ratio: float = Field(default=0.2, ge=0, le=0.5)
+    pa_max_mm: float = Field(default=60, ge=5, le=300)
+    pa_decay_k: float = Field(default=0.9, ge=0.3, le=1)
+    baseflow_m3s: float = Field(default=0, ge=0, le=100)
     note: str = Field(default="", max_length=255)
 
 

@@ -248,8 +248,10 @@ def test_hydrology_briefing(client, admin_headers, site_id):
         headers=admin_headers,
     )
     assert res.status_code == 200, res.text
-    assert "水情简报" in res.text
+    assert "值班一页纸" in res.text
     assert "值班结论" in res.text
+    assert "五、值班与叫应" in res.text
+    assert "六、调度与应急" in res.text
     assert "不得作为调度依据" in res.text
     assert "签批" in res.text
 

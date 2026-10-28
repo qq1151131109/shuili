@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timedelta
 
 import httpx
@@ -122,13 +123,49 @@ def status_for(db: Session, site_id: int) -> dict:
     }
 
 
-def fetch_open_meteo(site: Site) -> list[dict]:
-    """拉取水库点位未来 72 小时逐小时降水（mm/h）。"""
+class ForecastPoints(list):
+    """预报点列表，附带面雨量网格元数据；保持 list 行为兼容测试和旧调用。"""
+
+    def __init__(self, items=(), meta: dict | None = None):
+        super().__init__(items)
+        self.meta = meta or {}
+
+
+GRID_WEIGHTS = (
+    (1.0, 2.0, 1.0),
+    (2.0, 4.0, 2.0),
+    (1.0, 2.0, 1.0),
+)
+
+
+def _forecast_grid(site: Site) -> tuple[list[tuple[float, float, float]], float]:
+    """3×3 预报格网：按集雨面积概化半径，中心权重高、边缘低。"""
+    lat = float(site.lat)
+    lon = float(site.lon)
+    area = site.catchment_area_km2 or 0.0
+    radius_km = min(12.0, max(3.0, math.sqrt(area / math.pi))) if area > 0 else 3.0
+    dlat = radius_km / 111.0
+    dlon = radius_km / (111.0 * math.cos(math.radians(lat)) or 1.0)
+    cells = []
+    for row, weights in enumerate(GRID_WEIGHTS):
+        for col, weight in enumerate(weights):
+            cells.append((round(lat + (row - 1) * dlat, 4), round(lon + (col - 1) * dlon, 4), weight))
+    total = sum(weight for *_, weight in cells)
+    return [(cell_lat, cell_lon, weight / total) for cell_lat, cell_lon, weight in cells], radius_km
+
+
+def fetch_open_meteo(site: Site) -> ForecastPoints:
+    """拉取水库周边网格未来 72 小时逐小时降水，并按面积权重合成面雨量。
+
+    Open-Meteo 支持逗号分隔的多点查询；单点失败时回退为点位预报并在元数据里标注。
+    网格是 3×3 规则格网，不是气象部门的面雨量分析产品。
+    """
     if site.lon is None or site.lat is None:
         raise WeatherError("水库未登记经纬度，无法拉取点位预报")
+    grid, radius_km = _forecast_grid(site)
     params = {
-        "latitude": site.lat,
-        "longitude": site.lon,
+        "latitude": ",".join(str(cell[0]) for cell in grid),
+        "longitude": ",".join(str(cell[1]) for cell in grid),
         "hourly": "precipitation",
         "timezone": settings.timezone,
         "forecast_days": 3,
@@ -149,25 +186,49 @@ def fetch_open_meteo(site: Site) -> list[dict]:
 
     if payload.get("error"):
         raise WeatherError(f"气象预报返回错误：{payload.get('reason') or '未知原因'}")
-    hourly = payload.get("hourly") or {}
-    times = hourly.get("time") or []
-    values = hourly.get("precipitation") or []
-    if not times or len(times) != len(values):
-        raise WeatherError("气象预报返回格式不完整")
+    responses = payload if isinstance(payload, list) else [payload]
     now = platform_now()
-    points: dict[datetime, float] = {}
-    for raw_time, raw_value in zip(times, values):
-        try:
-            valid_at = datetime.fromisoformat(str(raw_time))
-            amount = max(0.0, float(raw_value or 0))
-        except (TypeError, ValueError):
+    totals: dict[datetime, float] = {}
+    weight_used = 0.0
+    cells_used = 0
+    for index, item in enumerate(responses[: len(grid)]):
+        hourly = item.get("hourly") or {}
+        times = hourly.get("time") or []
+        values = hourly.get("precipitation") or []
+        if not times or len(times) != len(values):
             continue
-        if valid_at < now - timedelta(hours=1) or valid_at > now + timedelta(days=3):
-            continue
-        points[valid_at] = round(amount, 2)
-    if not points:
+        weight = grid[index][2] if len(responses) == len(grid) else 1.0 / len(responses)
+        weight_used += weight
+        cells_used += 1
+        for raw_time, raw_value in zip(times, values):
+            try:
+                valid_at = datetime.fromisoformat(str(raw_time))
+                amount = max(0.0, float(raw_value or 0))
+            except (TypeError, ValueError):
+                continue
+            if valid_at < now - timedelta(hours=1) or valid_at > now + timedelta(days=3):
+                continue
+            totals.setdefault(valid_at, 0.0)
+            totals[valid_at] += amount * weight
+    if not totals:
         raise WeatherError("气象预报没有落在未来 72 小时的逐小时降水")
-    return [{"valid_at": key, "mm": value} for key, value in sorted(points.items())]
+    if weight_used <= 0:
+        raise WeatherError("气象预报返回格式不完整")
+    points = [
+        {"valid_at": key, "mm": round(value / weight_used, 2)}
+        for key, value in sorted(totals.items())
+    ]
+    meta = {
+        "grid_points": cells_used,
+        "grid_radius_km": round(radius_km, 1),
+        "method": "areal_grid" if cells_used > 1 else "point",
+        "note": (
+            f"Open-Meteo {cells_used} 个格网点按面积权重合成面雨量（格网半径约 {radius_km:.1f} km）"
+            if cells_used > 1
+            else "Open-Meteo 单点预报"
+        ),
+    }
+    return ForecastPoints(points, meta)
 
 
 _WEATHER_CACHE: dict[int, tuple[float, dict]] = {}
@@ -309,6 +370,10 @@ def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
         _record_failure(db, site.id, provider, str(exc), now)
         db.commit()
         raise
+    meta = getattr(points, "meta", {}) or {}
+    grid_points = int(meta.get("grid_points") or 1)
+    method = "areal" if grid_points > 1 else "point"
+    note = f"{meta.get('note')}；{PROVIDER_NOTE}" if meta.get("note") else PROVIDER_NOTE
     issued = now.replace(minute=0, second=0, microsecond=0)
     db.execute(
         delete(RainfallForecast).where(
@@ -325,9 +390,9 @@ def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
             interval_minutes=60,
             mm=point["mm"],
             source=provider,
-            method="point",
+            method=method,
             is_demo=False,
-            note=PROVIDER_NOTE,
+            note=note,
             created_by="weather",
         )
         for point in points
@@ -342,6 +407,9 @@ def fetch_and_store(db: Session, site: Site, *, force: bool = False) -> dict:
         "issued_at": issued.isoformat(),
         "points": len(points),
         "total_mm": round(sum(point["mm"] for point in points), 1),
+        "method": method,
+        "grid_points": grid_points,
+        "grid_radius_km": meta.get("grid_radius_km"),
         "weather_status": status_for(db, site.id),
-        "note": PROVIDER_NOTE,
+        "note": note,
     }

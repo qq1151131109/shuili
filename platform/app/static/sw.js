@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v15";
+const CACHE = "ros-shell-v16";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
@@ -23,6 +23,10 @@ async function precache() {
     const response = await fetch("/console/index.html", { cache: "no-store" });
     if (!response.ok) return;
     const html = await response.text();
+    // 用最新入口覆盖 SHELL 里可能来自 HTTP 缓存的旧 HTML，两个入口键都指向同一份。
+    const entry = new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+    await cache.put("/console/index.html", entry.clone());
+    await cache.put("/console/", entry);
     const assets = [...html.matchAll(/(?:src|href)="(\/console\/assets\/[^"]+)"/g)].map((match) => match[1]);
     await Promise.all(assets.map((url) => cache.add(url).catch(() => null)));
   } catch {
@@ -77,9 +81,9 @@ self.addEventListener("fetch", (event) => {
         }),
       );
     } else if (url.pathname === "/console/" || url.pathname === "/console/index.html") {
-      // 入口 HTML 必须网络优先，否则新构建会被旧缓存长期挡住。
+      // 入口 HTML 必须网络优先且绕过 HTTP 缓存，否则新构建会被旧缓存长期挡住。
       event.respondWith(
-        fetch(request)
+        fetch(request, { cache: "no-store" })
           .then((response) => {
             if (response.ok) void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
             return response;

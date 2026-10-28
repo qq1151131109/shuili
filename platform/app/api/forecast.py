@@ -10,10 +10,38 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import CapacityCurve, DischargeCurve, ForecastRun, Measurement, RainfallForecast, Site, Station, User
-from ..schemas import CapacityCurveIn, DischargeCurveIn, RainfallForecastIn
+from ..models import (
+    CapacityCurve,
+    DischargeCurve,
+    ForecastParameter,
+    ForecastRun,
+    Measurement,
+    RainfallForecast,
+    Site,
+    Station,
+    User,
+)
+from ..schemas import (
+    CapacityCalibrationIn,
+    CapacityCurveIn,
+    DischargeCalibrationIn,
+    DischargeCurveIn,
+    ForecastParameterIn,
+    RainfallForecastIn,
+)
 from ..security import ensure_site_access, get_current_user, require_roles
-from ..services import analog, balance, capacity, forecast, forecast_alerts, forecast_runs, rainfall_forecast, weather
+from ..services import (
+    analog,
+    balance,
+    capacity,
+    forecast,
+    forecast_alerts,
+    forecast_runs,
+    rainfall_forecast,
+    rating,
+    runoff,
+    weather,
+)
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 
@@ -26,10 +54,98 @@ def _site(db: Session, user: User, site_id: int) -> Site:
     return site
 
 
+def _parameter_payload(db: Session, site_id: int) -> dict:
+    data = runoff.parameters_for(db, site_id)
+    row = db.scalars(
+        select(ForecastParameter).where(ForecastParameter.site_id == site_id)
+    ).first()
+    data["site_id"] = site_id
+    data["updated_at"] = row.updated_at.isoformat() if row and row.updated_at else None
+    return data
+
+
+@router.get("/parameters")
+def get_parameters(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """产汇流参数：模型、CN/径流系数、前期影响雨量与率定状态。"""
+    site = _site(db, user, site_id)
+    return _parameter_payload(db, site.id)
+
+
+@router.put("/parameters")
+def put_parameters(
+    payload: ForecastParameterIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, payload.site_id)
+    row = runoff.ensure_row(db, site.id)
+    for field in (
+        "model",
+        "runoff_coeff",
+        "curve_number",
+        "initial_abstraction_ratio",
+        "pa_max_mm",
+        "pa_decay_k",
+        "baseflow_m3s",
+        "note",
+    ):
+        setattr(row, field, getattr(payload, field))
+    row.calibrated = False
+    row.calibration_note = "参数已手工修改，需重新率定"
+    row.updated_at = platform_now()
+    db.commit()
+    db.refresh(row)
+    return {"saved": True, "parameters": _parameter_payload(db, site.id)}
+
+
+@router.post("/parameters/calibrate")
+def calibrate_parameters(
+    site_id: int,
+    days: int = Query(default=90, ge=14, le=365),
+    model: str | None = Query(default=None, pattern="^(linear|scs_cn)$"),
+    apply: bool = False,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """用历史日水量平衡率定产汇流参数；apply=true 时写入参数表。"""
+    site = _site(db, user, site_id)
+    current = runoff.parameters_for(db, site.id)
+    result = runoff.calibrate(db, site, days=days, model=model or current.get("model"))
+    if apply and result.get("available"):
+        row = runoff.ensure_row(db, site.id)
+        candidate = result["candidate"]
+        for field in (
+            "model",
+            "runoff_coeff",
+            "curve_number",
+            "initial_abstraction_ratio",
+            "pa_max_mm",
+            "pa_decay_k",
+            "baseflow_m3s",
+        ):
+            if field in candidate:
+                setattr(row, field, candidate[field])
+        row.calibrated = True
+        row.calibrated_at = platform_now()
+        row.calibrated_by = user.username
+        row.calibration_note = (
+            f"{days} 天样本 {result['samples']} 个，RMSE {result['metrics']['rmse_mm']} mm"
+        )
+        row.updated_at = platform_now()
+        db.commit()
+        result["applied"] = True
+        result["parameters"] = _parameter_payload(db, site.id)
+    return result
+
+
 @router.get("/rain-capacity")
 def rain_capacity(
     site_id: int,
-    runoff_coeff: float = Query(default=0.35, ge=0.05, le=0.95),
+    runoff_coeff: float | None = Query(default=None, ge=0.05, le=0.95),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -39,6 +155,11 @@ def rain_capacity(
     这是概化估算，不是专业洪水预报，不得作为调度依据。
     """
     site = _site(db, user, site_id)
+    params = runoff.parameters_for(db, site.id)
+    if runoff_coeff is not None:
+        params = {**params, "model": "linear", "runoff_coeff": runoff_coeff}
+    effective_coeff = round(float(params.get("runoff_coeff") or 0.55), 3)
+    pa_mm = runoff.antecedent_precipitation(db, site, params)["pa_mm"]
     latest = forecast.latest_water(db, site.id)
     missing = []
     if latest is None:
@@ -49,7 +170,7 @@ def rain_capacity(
         return {
             "available": False,
             "reason": f"缺少{'、'.join(missing)}，暂不能估算",
-            "runoff_coeff": runoff_coeff,
+            "runoff_coeff": effective_coeff,
             "note": "估算值，非专业洪水预报，不得作为调度依据。",
         }
 
@@ -57,21 +178,28 @@ def rain_capacity(
     flood = float(site.flood_limit_level)
     curve = capacity.curve_for_site(db, site.id)
     if curve is not None:
-        result = capacity.rain_capacity(site, curve, current, flood, runoff_coeff)
+        # 先按“单位径流系数”取出剩余库容，再用产汇流模型反算可承受雨量。
+        result = capacity.rain_capacity(site, curve, current, flood, 1.0)
         if result.get("available"):
+            capacity_mm = runoff.rain_capacity_mm(
+                float(result.get("remaining_storage_wan_m3") or 0.0), site, params, pa_mm
+            )
             return {
                 **result,
                 "status": "over_limit" if current >= flood else "under_limit",
                 "current_level": round(current, 2),
                 "flood_limit_level": round(flood, 2),
                 "delta_level_m": round(max(0.0, flood - current), 2),
-                "runoff_coeff": runoff_coeff,
+                "capacity_mm": round(capacity_mm, 1) if capacity_mm is not None else None,
+                "runoff_model": params.get("model"),
+                "runoff_coeff": effective_coeff,
+                "pa_mm": pa_mm,
                 "method": "库容曲线",
                 "curve_source": curve.source,
                 "curve_calibrated": curve.calibrated,
                 "assumptions": [
                     "剩余库容 = 汛限水位对应库容 − 当前水位对应库容。",
-                    "未考虑库容曲线未率定误差、前期影响雨量、泄流、蒸发与降雨时空分布。",
+                    "已计入前期影响雨量与产汇流参数；未考虑库容曲线未率定误差、泄流、蒸发与降雨时空分布。",
                 ],
                 "note": "估算值，非专业洪水预报，不得作为调度依据。",
             }
@@ -85,7 +213,7 @@ def rain_capacity(
         return {
             "available": False,
             "reason": f"缺少{'、'.join(missing)}，且未录入库容曲线，暂不能估算",
-            "runoff_coeff": runoff_coeff,
+            "runoff_coeff": effective_coeff,
             "note": "估算值，非专业洪水预报，不得作为调度依据。",
         }
 
@@ -99,7 +227,7 @@ def rain_capacity(
             "delta_level_m": 0.0,
             "remaining_storage_wan_m3": 0.0,
             "capacity_mm": 0.0,
-            "runoff_coeff": runoff_coeff,
+            "runoff_coeff": effective_coeff,
             "method": "库面面积估算",
             "assumptions": [
                 "当前水位已达到或超过汛限，剩余调蓄按 0 计。",
@@ -108,7 +236,7 @@ def rain_capacity(
             "note": "估算值，非专业洪水预报，不得作为调度依据。",
         }
     remaining_storage = float(site.surface_area_km2) * 1_000_000 * delta
-    capacity_mm = remaining_storage / (float(site.catchment_area_km2) * 1000 * runoff_coeff)
+    capacity_mm = runoff.rain_capacity_mm(remaining_storage / 10_000, site, params, pa_mm)
     return {
         "available": True,
         "status": "under_limit",
@@ -116,13 +244,15 @@ def rain_capacity(
         "flood_limit_level": round(flood, 2),
         "delta_level_m": round(delta, 2),
         "remaining_storage_wan_m3": round(remaining_storage / 10_000, 1),
-        "capacity_mm": round(capacity_mm, 0),
-        "runoff_coeff": runoff_coeff,
+        "capacity_mm": round(capacity_mm, 1) if capacity_mm is not None else None,
+        "runoff_model": params.get("model"),
+        "runoff_coeff": effective_coeff,
+        "pa_mm": pa_mm,
         "method": "库面面积估算",
         "assumptions": [
             "未录入库容曲线，按当前水面面积 × 汛限水位差估算剩余库容。",
-            f"按集雨面积 {site.catchment_area_km2} km²、径流系数 {runoff_coeff} 换算降雨量。",
-            "未考虑前期影响雨量、泄流、蒸发与降雨时空分布。",
+            f"按集雨面积 {site.catchment_area_km2} km² 与产汇流参数换算降雨量。",
+            "已计入前期影响雨量；未考虑泄流、蒸发与降雨时空分布。",
         ],
         "note": "估算值，非专业洪水预报，不得作为调度依据。",
     }
@@ -257,7 +387,7 @@ def reservoir_forecast(
     site_id: int,
     hours: int = Query(default=24, ge=1, le=72),
     rain_mm: float | None = Query(default=None, ge=0, le=1000),
-    runoff_coeff: float = Query(default=0.55, ge=0, le=1),
+    runoff_coeff: float | None = Query(default=None, ge=0, le=1),
     outflow_m3s: float | None = Query(default=None, ge=0, le=10000),
     use_forecast_rain: bool = False,
     user: User = Depends(get_current_user),
@@ -292,7 +422,7 @@ def reservoir_forecast(
 def create_forecast_warning(
     site_id: int,
     hours: int = Query(default=24, ge=1, le=72),
-    runoff_coeff: float = Query(default=0.55, ge=0, le=1),
+    runoff_coeff: float | None = Query(default=None, ge=0, le=1),
     outflow_m3s: float | None = Query(default=None, ge=0, le=10000),
     user: User = Depends(require_roles("admin", "manager")),
     db: Session = Depends(get_db),
@@ -348,6 +478,74 @@ def _capacity_payload(curve: CapacityCurve | None) -> dict | None:
     }
 
 
+def _capacity_points(points) -> list[tuple[float, float]]:
+    levels = [float(point.level) for point in points]
+    if len(set(levels)) != len(levels):
+        raise HTTPException(status_code=422, detail="库容曲线不能有重复水位")
+    normalized = capacity.normalized_points([point.model_dump() for point in points])
+    if len(normalized) < 2:
+        raise HTTPException(status_code=422, detail="库容曲线至少需要 2 个有效点")
+    if any(second[0] <= first[0] for first, second in zip(normalized, normalized[1:])):
+        raise HTTPException(status_code=422, detail="库容曲线水位必须严格递增")
+    if any(second[1] < first[1] for first, second in zip(normalized, normalized[1:])):
+        raise HTTPException(status_code=422, detail="库容曲线库容不能随水位下降")
+    return normalized
+
+
+@router.post("/capacity-curve/calibrate")
+def calibrate_capacity_curve(
+    payload: CapacityCalibrationIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """用实测断面/水位—库容点复核曲线，返回与旧曲线的差异和淤积估算。
+
+    淤积量用最高共用水位处的蓄量差近似，不是断面法淤积测量成果。
+    """
+    site = _site(db, user, payload.site_id)
+    points = _capacity_points(payload.points)
+    old = capacity.curve_for_site(db, site.id)
+    comparison = []
+    if old is not None:
+        for level, storage in points:
+            old_storage = capacity.storage_at(old, level)
+            if old_storage is None:
+                continue
+            comparison.append(
+                {
+                    "level": round(level, 3),
+                    "old_storage_wan_m3": round(old_storage, 1),
+                    "new_storage_wan_m3": round(storage, 1),
+                    "difference_wan_m3": round(storage - old_storage, 1),
+                }
+            )
+    top = comparison[-1] if comparison else None
+    result = {
+        "available": True,
+        "samples": len(points),
+        "comparison": comparison,
+        "top_difference_wan_m3": top["difference_wan_m3"] if top else None,
+        "siltation_wan_m3": round(max(0.0, -top["difference_wan_m3"]), 1) if top else None,
+        "note": "差异为新高程点与旧曲线的蓄量差；正值为复核后增加，负值可能为淤积或旧曲线偏高。",
+        "applied": False,
+    }
+    if payload.apply:
+        curve = old or CapacityCurve(site_id=site.id)
+        if old is None:
+            db.add(curve)
+        curve.points = [{"level": level, "storage_wan_m3": storage} for level, storage in points]
+        curve.calibrated = True
+        curve.source = payload.source or "实测断面"
+        curve.note = payload.note or f"实测复核 {len(points)} 点"
+        curve.updated_by = user.username
+        curve.updated_at = platform_now()
+        db.commit()
+        db.refresh(curve)
+        result["applied"] = True
+        result["curve"] = _capacity_payload(curve)
+    return result
+
+
 @router.get("/capacity-curve")
 def get_capacity_curve(
     site_id: int,
@@ -376,16 +574,7 @@ def put_capacity_curve(
     db: Session = Depends(get_db),
 ) -> dict:
     site = _site(db, user, payload.site_id)
-    levels = [float(point.level) for point in payload.points]
-    if len(set(levels)) != len(levels):
-        raise HTTPException(status_code=422, detail="库容曲线不能有重复水位")
-    points = capacity.normalized_points([point.model_dump() for point in payload.points])
-    if len(points) < 2:
-        raise HTTPException(status_code=422, detail="库容曲线至少需要 2 个有效点")
-    if any(second[0] <= first[0] for first, second in zip(points, points[1:])):
-        raise HTTPException(status_code=422, detail="库容曲线水位必须严格递增")
-    if any(second[1] < first[1] for first, second in zip(points, points[1:])):
-        raise HTTPException(status_code=422, detail="库容曲线库容不能随水位下降")
+    points = _capacity_points(payload.points)
     curve = capacity.curve_for_site(db, site.id)
     if curve is None:
         curve = CapacityCurve(site_id=site.id)
@@ -419,7 +608,7 @@ def reverse_operation(
     target_level: float = Query(ge=0, le=1000),
     hours: int = Query(default=12, ge=1, le=72),
     rain_mm: float = Query(default=0.0, ge=0, le=1000),
-    runoff_coeff: float = Query(default=0.55, ge=0, le=1),
+    runoff_coeff: float | None = Query(default=None, ge=0, le=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -451,7 +640,7 @@ def historical_analog(
 def run_forecast(
     site_id: int,
     hours: int = Query(default=24, ge=1, le=72),
-    runoff_coeff: float = Query(default=0.55, ge=0, le=1),
+    runoff_coeff: float | None = Query(default=None, ge=0, le=1),
     outflow_m3s: float | None = Query(default=None, ge=0, le=10000),
     user: User = Depends(require_roles("admin", "manager")),
     db: Session = Depends(get_db),
@@ -546,6 +735,10 @@ def _discharge_payload(curve: DischargeCurve | None) -> dict | None:
         "max_level": curve.max_level,
         "calibrated": curve.calibrated,
         "note": curve.note,
+        "gate_station_id": curve.gate_station_id,
+        "opening_reference_pct": curve.opening_reference_pct,
+        "points": curve.points or [],
+        "r2": curve.r2,
     }
 
 
@@ -557,11 +750,13 @@ def get_discharge_curve(
 ) -> dict:
     site = _site(db, user, site_id)
     station = forecast.water_station(db, site.id)
+    curves = rating.curves_for_site(db, site.id)
     curve = forecast.discharge_curve(db, site.id, station.id if station else None)
     return {
-        "available": curve is not None,
+        "available": bool(curves),
         "station": station.name if station else None,
         "curve": _discharge_payload(curve),
+        "curves": [_discharge_payload(item) for item in curves],
     }
 
 
@@ -585,6 +780,11 @@ def put_discharge_curve(
     if curve is None:
         curve = DischargeCurve(site_id=site.id, station_id=station.id)
         db.add(curve)
+    gate_station = None
+    if payload.gate_station_id is not None:
+        gate_station = db.get(Station, payload.gate_station_id)
+        if gate_station is None or gate_station.site_id != site.id:
+            raise HTTPException(status_code=422, detail="闸门测站不存在或不属于该水库")
     curve.name = payload.name
     curve.h0 = payload.h0
     curve.a = payload.a
@@ -593,6 +793,66 @@ def put_discharge_curve(
     curve.max_level = payload.max_level
     curve.calibrated = payload.calibrated
     curve.note = payload.note
+    curve.gate_station_id = gate_station.id if gate_station else None
+    curve.opening_reference_pct = payload.opening_reference_pct
     db.commit()
     db.refresh(curve)
     return {"saved": True, "curve": _discharge_payload(curve)}
+
+
+@router.post("/discharge-curve/calibrate")
+def calibrate_discharge_curve(
+    payload: DischargeCalibrationIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """用实测（水位, 流量）点率定幂函数曲线；apply=true 时写入曲线。"""
+    site = _site(db, user, payload.site_id)
+    station = db.get(Station, payload.station_id) if payload.station_id is not None else forecast.water_station(db, site.id)
+    if station is None or station.site_id != site.id:
+        raise HTTPException(status_code=422, detail="测站不存在或不属于该水库")
+    if payload.gate_station_id is not None:
+        gate_station = db.get(Station, payload.gate_station_id)
+        if gate_station is None or gate_station.site_id != site.id:
+            raise HTTPException(status_code=422, detail="闸门测站不存在或不属于该水库")
+    result = rating.fit_power_curve(
+        [point.model_dump() for point in payload.points],
+        h0_hint=payload.h0_hint,
+    )
+    if not result.get("available"):
+        raise HTTPException(status_code=422, detail=result.get("reason") or "率定失败")
+    result["applied"] = False
+    if payload.apply:
+        curve = db.scalars(
+            select(DischargeCurve)
+            .where(
+                DischargeCurve.site_id == site.id,
+                DischargeCurve.station_id == station.id,
+                DischargeCurve.gate_station_id == payload.gate_station_id,
+            )
+            .order_by(DischargeCurve.id)
+        ).first()
+        if curve is None:
+            curve = DischargeCurve(
+                site_id=site.id,
+                station_id=station.id,
+                gate_station_id=payload.gate_station_id,
+            )
+            db.add(curve)
+        levels = [point.level for point in payload.points]
+        curve.name = payload.name
+        curve.h0 = result["h0"]
+        curve.a = result["a"]
+        curve.b = result["b"]
+        curve.min_level = round(min(levels), 3)
+        curve.max_level = round(max(levels), 3)
+        curve.calibrated = True
+        curve.points = [point.model_dump() for point in payload.points]
+        curve.r2 = result["r2"]
+        curve.opening_reference_pct = curve.opening_reference_pct or 100.0
+        curve.note = f"实测率定 {result['samples']} 点，R²={result['r2']}；仍受涨落、闸门组合与测流误差影响"
+        db.commit()
+        db.refresh(curve)
+        result["applied"] = True
+        result["curve"] = _discharge_payload(curve)
+    return result

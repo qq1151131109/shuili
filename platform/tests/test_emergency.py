@@ -95,3 +95,13 @@ def test_emergency_validation_and_permissions(client, viewer_headers, manager_he
         json={"review": "越权关闭"},
     )
     assert forbidden_close.status_code == 403
+
+
+def test_briefing_includes_duty_dispatch_and_emergency(client, admin_headers, site_id):
+    response = client.get(
+        f"/api/reports/briefing.html?site_id={site_id}&hours=24", headers=admin_headers
+    )
+    assert response.status_code == 200, response.text
+    text = response.text
+    for marker in ("值班一页纸", "五、值班与叫应", "六、调度与应急", "应急响应中", "近 7 天叫应率"):
+        assert marker in text, marker

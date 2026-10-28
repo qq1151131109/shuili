@@ -12,8 +12,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...config import platform_now
-from ...models import Alarm, ForecastRun, Measurement, Site, Station
-from .. import areal, capacity, forecast, rainfall_forecast
+from ...models import (
+    Alarm,
+    CalloutRecord,
+    DispatchOrder,
+    DispatchPlan,
+    DutyShift,
+    ForecastRun,
+    GateOperation,
+    Hazard,
+    InspectionTask,
+    Measurement,
+    Site,
+    Station,
+)
+from .. import areal, capacity, emergency as emergency_service, forecast, rainfall_forecast
 from .templates import BRIEFING_TEMPLATE
 
 DISCLAIMER = (
@@ -116,6 +129,10 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
                 "rain_total_mm": round(result["assumptions"].get("rain_total_mm") or 0, 1),
                 "current_level": round(result["current"]["level"], 3),
                 "model": result.get("model") or "simplified-water-balance-v1",
+                "model_label": {
+                    "simplified-water-balance-v1": "简化水量平衡 v1",
+                    "simplified-water-balance-v2": "简化水量平衡 v2",
+                }.get(result.get("model") or "simplified-water-balance-v1", result.get("model") or "简化水量平衡"),
                 "flood_text": _peak_text(peak["level"], site.flood_limit_level, site.crest_elevation),
             }
         else:
@@ -139,18 +156,18 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
     else:
         capacity_text = "缺少当前水位或汛限水位，无法估算纳雨能力。"
 
-    alarms = list(
+    open_alarms = list(
         db.scalars(
             select(Alarm)
             .where(Alarm.site_id == site.id, Alarm.status.in_(["open", "acked"]))
             .order_by(Alarm.triggered_at.desc())
-            .limit(8)
         ).all()
     )
+    alarms = open_alarms[:4]
     alarm_counts = {
-        "open": len(alarms),
-        "level1": sum(1 for alarm in alarms if alarm.level == 1),
-        "forecast": sum(1 for alarm in alarms if alarm.trigger_kind == "forecast-rainfall"),
+        "open": len(open_alarms),
+        "level1": sum(1 for alarm in open_alarms if alarm.level == 1),
+        "forecast": sum(1 for alarm in open_alarms if alarm.trigger_kind == "forecast-rainfall"),
     }
     stations = list(db.scalars(select(Station).where(Station.site_id == site.id)).all())
     station_online = sum(1 for station in stations if station.status == "online")
@@ -159,6 +176,75 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
     gate = _latest_measurement(db, site.id, "gate")
     if gate:
         gate_text = f"溢洪道闸门开度 {gate[1]:.1f}%（{gate[0].strftime('%m-%d %H:%M')}）"
+
+    duty_rows = list(
+        db.scalars(
+            select(DutyShift)
+            .where(DutyShift.site_id == site.id, DutyShift.shift_date == now.date())
+            .order_by(DutyShift.id.desc())
+        ).all()
+    )
+    duty_today = next((item for item in duty_rows if item.status == "on_duty"), duty_rows[0] if duty_rows else None)
+    callout_since = now - timedelta(days=7)
+    callouts = list(
+        db.scalars(
+            select(CalloutRecord).where(
+                CalloutRecord.site_id == site.id, CalloutRecord.notified_at >= callout_since
+            )
+        ).all()
+    )
+    callout_notified = len(callouts)
+    callout_answered = sum(1 for item in callouts if item.answered)
+    callout_rate_text = f"{callout_answered / callout_notified:.0%}" if callout_notified else "暂无"
+    unanswered_callouts = [item for item in callouts if not item.answered][:3]
+
+    dispatch_plan = db.scalars(
+        select(DispatchPlan)
+        .where(DispatchPlan.site_id == site.id, DispatchPlan.status == "active")
+        .order_by(DispatchPlan.plan_year.desc(), DispatchPlan.id.desc())
+    ).first()
+    open_orders = list(
+        db.scalars(
+            select(DispatchOrder)
+            .where(
+                DispatchOrder.site_id == site.id,
+                DispatchOrder.status.in_(["issued", "acknowledged"]),
+            )
+            .order_by(DispatchOrder.created_at.desc())
+            .limit(3)
+        ).all()
+    )
+    last_operation = db.scalars(
+        select(GateOperation)
+        .where(GateOperation.site_id == site.id, GateOperation.status == "executed")
+        .order_by(GateOperation.executed_at.desc())
+        .limit(1)
+    ).first()
+    pending_tickets = len(
+        db.scalars(
+            select(GateOperation.id).where(
+                GateOperation.site_id == site.id, GateOperation.status.in_(["pending", "approved"])
+            )
+        ).all()
+    )
+
+    emergency = emergency_service.summary_for_site(db, site.id)
+
+    inspection_tasks = list(
+        db.scalars(select(InspectionTask).where(InspectionTask.site_id == site.id)).all()
+    )
+    inspection_open = sum(
+        1 for task in inspection_tasks if task.status in {"pending", "in_progress", "overdue"}
+    )
+    inspection_overdue = sum(
+        1
+        for task in inspection_tasks
+        if task.status == "overdue"
+        or (task.status in {"pending", "in_progress"} and task.due_at is not None and task.due_at < now)
+    )
+    hazards_open = len(
+        db.scalars(select(Hazard.id).where(Hazard.site_id == site.id, Hazard.status != "closed")).all()
+    )
 
     conclusion_parts = []
     if current_level is not None:
@@ -201,7 +287,8 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
         "water_ts": water_ts,
         "trend_text": trend_text,
         "flood_gap_text": (
-            f"{flood_gap:+.2f} m" if flood_gap is not None else "—"
+            ("高于" if flood_gap >= 0 else "低于") + f" {abs(flood_gap):.2f} m"
+            if flood_gap is not None else "—"
         ),
         "current_storage_wan_m3": round(storage, 1) if storage is not None else None,
         "capacity_curve": curve,
@@ -218,6 +305,42 @@ def briefing_context(db: Session, site: Site, *, hours: int = 24) -> dict:
         "station_online": station_online,
         "station_total": len(stations),
         "gate_text": gate_text,
+        "duty": {
+            "today": duty_today,
+            "callout_notified": callout_notified,
+            "callout_answered": callout_answered,
+            "callout_rate_text": callout_rate_text,
+            "unanswered": unanswered_callouts,
+        },
+        "dispatch": {
+            "plan": dispatch_plan,
+            "plan_type_label": {
+                "annual": "年度计划",
+                "flood": "汛期计划",
+                "benefit": "兴利计划",
+                "emergency": "应急调度",
+            }.get(dispatch_plan.plan_type, dispatch_plan.plan_type) if dispatch_plan else "",
+            "open_orders": open_orders,
+            "pending_tickets": pending_tickets,
+            "last_operation": last_operation,
+        },
+        "dispatch_status_labels": {
+            "draft": "拟令",
+            "issued": "已下达",
+            "acknowledged": "已回令",
+            "closed": "已关闭",
+            "cancelled": "已取消",
+        },
+        "level_labels": {"I": "Ⅰ级", "II": "Ⅱ级", "III": "Ⅲ级", "IV": "Ⅳ级"},
+        "shift_type_labels": {"day": "白班", "night": "夜班", "full": "全天"},
+        "shift_status_labels": {"planned": "待值班", "on_duty": "在岗", "handed_over": "已交接"},
+        "alarm_status_labels": {"open": "未处置", "acked": "已确认", "closed": "已关闭"},
+        "emergency": emergency,
+        "inspection": {
+            "open": inspection_open,
+            "overdue": inspection_overdue,
+            "hazards_open": hazards_open,
+        },
         "conclusion": conclusion,
         "disclaimer": DISCLAIMER,
     }

@@ -17,7 +17,7 @@ type NavGroup = { name: string; key: string; icon: ReactNode; children: NavItem[
 
 const groups: NavGroup[] = [
   { name: '值班台', key: 'duty', icon: <DashboardOutlined />, children: [
-    { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/duty', name: '值班交接' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
+    { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/duty', name: '值班交接' }, { path: '/duty/briefing', name: '值班一页纸' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
   ]},
   { name: '监测感知', key: 'monitoring', icon: <CloudOutlined />, children: [
     { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/gate', name: '工情监测' }, { path: '/monitoring/safety', name: '安全监测' },
@@ -25,7 +25,7 @@ const groups: NavGroup[] = [
     { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' },
   ]},
   { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, children: [
-    { path: '/forecast', name: '水情预报' }, { path: '/forecast/briefing', name: '水情简报' }, { path: '/forecast/capacity', name: '纳雨能力' },
+    { path: '/forecast', name: '水情预报' }, { path: '/forecast/capacity', name: '纳雨能力' },
     { path: '/forecast/watch', name: '监测预报预警' }, { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/dambreak', name: '溃坝影响' },
   ]},
   { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, children: [

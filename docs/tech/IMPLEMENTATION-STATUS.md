@@ -32,6 +32,7 @@
 | 工情与库容（2026-10-28） | 闸门启闭操作票（申请/批准/执行/取消，执行结果人工填写，不按遥测补造）；水位—库容曲线录入与演示概化；纳雨能力、入库反推、目标水位反推使用库容曲线；视频复核确认后写入 `measurements`（`source=video`，样例/模拟与未率定标定标为可疑，不进入过程线） | `models.GateOperation`、`api/operations.py`、`api/video_gauge.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/forecast/ForecastExtensions.tsx`；`tests/test_capacity.py`、`tests/test_gate_operations.py`、`tests/test_video_sync.py`；迁移 `f8a9b0c1d2e3` |
 | 调度与值班闭环（2026-10-29） | 按“监测→预报→预警→调度决策→闸门操作→记录复盘→报表”补齐：调度计划（年度/汛期/兴利/应急、特征水位、最大下泄）、调度指令（拟令/下达/回令/关闭/取消，可关联操作票）、操作票迁入调度运用；值班安排、交接班、叫应台账与叫应率（按人工应答口径，发送成功不计应答）；知识库/管理台账附件上传 | `models.DispatchPlan/DispatchOrder/DutyShift/CalloutRecord`、`api/dispatch.py`、`api/duty.py`、`pages/dispatch/*`、`pages/duty/*`、迁移 `c9d0e1f2a3b4`；`tests/test_dispatch.py`、`tests/test_duty.py`、`tests/test_attachments.py`；桌面 1440×900 浏览器实测 |
 | 应急响应闭环（2026-10-29） | 预案/演练资料从管理台账与知识库汇总并核对原件；响应事件启动、更新措施、结束与复盘留痕；进行中响应数进入总览值班结论；平台不自动启动或终止响应 | `models.EmergencyEvent`、`api/emergency.py`、`pages/emergency/EmergencyPage.tsx`、迁移 `d0e1f2a3b4c5`；`tests/test_emergency.py`；桌面 1440×900 浏览器实测 |
+| 值班一页纸（2026-10-29） | 水情简报升级为值班一页纸：在原有水情、雨情、预报、纳雨能力、预警基础上，增加值班叫应与未应答名单、生效调度计划与执行中指令、应急响应与预案/演练原件缺口、巡检待办与未闭环隐患；页面移到值班台，旧 `/forecast/briefing` 深链保留 | `services/reports/briefing.py`、`services/reports/templates.py`、`services/emergency.py`、`pages/forecast/BriefingPage.tsx`、`layouts/AppLayout.tsx`；`tests/test_hydrology_reporting.py`、`tests/test_emergency.py`；浏览器实测 9 个章节与打印页面 |
 | 信息架构（2026-10-28） | 按四川水库管理系统对齐一级模块；新增综合监测扩展、运行管理扩展、设备管理、预测预报扩展共 22 个页面：工情、气象、白蚁、入侵、数据质量、水库名录、库容曲线、安全鉴定、病险、除险加固、降等报废、督查、考核、设备监控、测站、视频通道、报送、拦截、纳雨、监测预警、正反演、溃坝影响；有接口的 13 个页面直连现有 API（工情、数据质量、水库名录、库容曲线、安全鉴定、除险加固、设备监控、测站、视频通道、报送、拦截、纳雨能力、正反演），其余 9 个只登记接入清单，不展示示意数据 | `layouts/AppLayout.tsx`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/devices/DevicesPages.tsx`、`pages/forecast/ForecastExtensions.tsx`、`components/ModulePlaceholder.tsx`；浏览器逐页实测 + `scripts/e2e_smoke.py` |
 | 体验 | 中文 locale、打印样式、演示数据角标、移动端全页 390×844 无横向溢出 | 浏览器实测（见 §2） |
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
@@ -161,7 +162,7 @@
 | 16 | 数据底板 | 🟡 | 三维同源产物 `/twin-app/` 接入平台实时数据；平台与三维双向定位/视角/巡航；一张图含堤防/危险源 | 真实 DEM/倾斜摄影/BIM/水下地形；真实视频源 |
 | 17 | 等保/密码/信创 | ❌ | 已有 RBAC、审计、登录锁定、密码策略、安全头 | 等保测评、国密、麒麟/统信/达梦/金仓适配 |
 | 18 | 一张图/驾驶舱 | ✅ | 单库工程一张图：地图优先、离线库区底图、六态与质量回退、视频点/隐患/巡查轨迹、测距测面框选全屏、统一搜索/深链、24h 过程线、结论卡 | 客户影像/测绘底图；实时视频；时间回放；多库监管一张图 |
-| 19 | 雨水情测报 | ✅ | 总览、测站、时序、多站面雨量/泰森多边形/降雨分布、实测出库流量对照、水位/雨量月报、水情月报（HTML/Word）、水情简报、页面 | 真实设备与比测、授权气象源 |
+| 19 | 雨水情测报 | ✅ | 总览、测站、时序、多站面雨量/泰森多边形/降雨分布、实测出库流量对照、水位/雨量月报、水情月报（HTML/Word）、值班一页纸、页面 | 真实设备与比测、授权气象源 |
 | 20 | 安全监测 | 🟡 | 渗压/位移接入、时序、预警、汇总报表、页面 | 浸润线、相关图、完整整编 |
 | 21 | 视频监控平台 | ❌ | 同 #6 | 同 #6 |
 | 22 | 监测预警 | ✅ | 阈值/变化率/趋势/外推/复合；四级/冷却/抑制/自动恢复/确认关闭/审计；未确认升级叫应；Webhook + 短信留痕；`/metrics` 计数 | 短信实名模板报备、与现场预案联动 |

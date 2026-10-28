@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now
 from ..models import DischargeCurve, Measurement, Site, Station
+from . import rating
+from . import runoff as runoff_model
 from .capacity import curve_for_site, level_for_storage, storage_at
 
 WARNING = (
@@ -192,7 +194,7 @@ def build_forecast(
     site: Site,
     hours: int = 24,
     rain_mm: float | None = None,
-    runoff_coeff: float = 0.55,
+    runoff_coeff: float | None = None,
     outflow_m3s: float | None = None,
     *,
     rain_profile: list[float] | None = None,
@@ -217,23 +219,47 @@ def build_forecast(
         profile = _rain_profile(hours, rain_mm, observed_rain)
         rain_source = "用户设定情景" if rain_mm is not None else "近期实测延续"
     total_rain = round(sum(profile), 2)
-    curve = _curve(db, site.id, station.id if station else None)
+    curves = rating.curves_for_site(db, site.id)
+    openings = rating.gate_openings(db, site.id) if curves else {}
+    curve = curves[0] if curves else None
     measured = latest_outflow(db, site.id) if outflow_m3s is None else None
+    outflow_detail: list[dict] = []
+    unsteady = 1.0
     if outflow_m3s is not None:
         base_outflow = max(0.0, outflow_m3s)
         outflow_source = "用户指定出库流量"
     elif measured is not None:
         base_outflow = max(0.0, measured[1])
         outflow_source = f"出库流量实测（{measured[2]}）"
-    else:
-        base_outflow = _curve_flow(curve, current_level)
-        outflow_source = "水位-流量曲线" if curve else "默认估计"
+    elif curves:
+        base_outflow, outflow_detail, unsteady = rating.outflow_at(
+            curves, openings, current_level, slope
+        )
+        outflow_source = (
+            f"多闸孔水位-流量曲线（{len(curves)} 条，含闸门开度折算）"
+            if len(curves) > 1
+            else "水位-流量曲线"
+        )
+        if slope:
+            outflow_source += "，含涨落经验修正"
         if base_outflow <= 0:
             # 当前水位低于泄流曲线起点时，按最小下泄估计，避免外推成完全不泄流。
             base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
-            if curve is not None:
-                outflow_source = "水位-流量曲线（低于泄流起点，按最小下泄估计）"
-    base_inflow = max(0.0, slope * surface * 1e6 / 3600)
+            outflow_source += "（低于泄流起点，按最小下泄估计）"
+    else:
+        base_outflow = 2.0 if (site.total_capacity or 0) >= 1000 else 1.0
+        outflow_source = "默认估计"
+
+    params = runoff_model.parameters_for(db, site.id)
+    if runoff_coeff is not None and params.get("model") != "scs_cn":
+        params["runoff_coeff"] = max(0.0, min(1.0, runoff_coeff))
+    pa_info = runoff_model.antecedent_precipitation(db, site, params)
+    effective_rain = runoff_model.runoff_series(profile, params, pa_info["pa_mm"])
+    base_inflow = max(
+        0.0,
+        slope * surface * 1e6 / 3600,
+        float(params.get("baseflow_m3s") or 0.0),
+    )
     recession = max(0.0, -slope * surface * 1e6 / 3600)
     dead_level = site.dead_level if site.dead_level is not None else current_level - 10
 
@@ -245,7 +271,8 @@ def build_forecast(
     hit_dead = False
     for hour in range(1, hours + 1):
         rain = profile[hour - 1]
-        runoff = runoff_coeff * rain * catchment * 1000 / 3600
+        runoff_mm = effective_rain[hour - 1] if hour - 1 < len(effective_rain) else 0.0
+        runoff = runoff_mm * catchment * 1000 / 3600
         inflow = base_inflow + runoff
         outflow = base_outflow + recession
         delta_volume = (inflow - outflow) * 3600
@@ -305,15 +332,18 @@ def build_forecast(
     if measured is not None and platform_now() - measured[0] > timedelta(hours=1):
         warnings.append("出库流量实测已超过 1 小时未更新，按最近实测值延续，需人工核对闸门运用。")
     if measured is None:
-        if curve is None:
+        if not curves:
             warnings.append("未配置水位-流量曲线，也没有出库流量实测，出库流量采用默认估计值。")
-        elif not curve.calibrated:
-            warnings.append("水位-流量曲线未率定，流量与库水位变化存在系统偏差。")
+        elif not all(item.calibrated for item in curves):
+            warnings.append("部分水位-流量曲线未率定，流量与库水位变化存在系统偏差。")
         if curve is not None and (
             (curve.min_level is not None and current_level < curve.min_level)
             or (curve.max_level is not None and current_level > curve.max_level)
         ):
             warnings.append("当前水位超出水位-流量曲线适用范围，出库流量推算不可靠。")
+    if not params.get("calibrated"):
+        model_label = "SCS-CN" if params.get("model") == "scs_cn" else "线性径流"
+        warnings.append(f"产汇流参数（{model_label}）未率定，当前为默认或人工值，径流量偏差可能较大。")
     if hit_dead:
         warnings.append("演算触及死水位，实际调度受放水设施能力限制，结果偏保守。")
     if rain_meta and rain_meta.get("is_demo"):
@@ -329,7 +359,14 @@ def build_forecast(
         "hours": hours,
         "surface_area_km2": surface,
         "catchment_area_km2": catchment,
-        "runoff_coeff": runoff_coeff,
+        "runoff_model": params.get("model"),
+        "runoff_coeff": round(float(params.get("runoff_coeff") or 0.55), 3),
+        "curve_number": params.get("curve_number"),
+        "initial_abstraction_ratio": params.get("initial_abstraction_ratio"),
+        "pa_mm": pa_info["pa_mm"],
+        "pa_rain_30d_mm": pa_info["rain_total_mm"],
+        "runoff_calibrated": bool(params.get("calibrated")),
+        "baseflow_m3s": round(float(params.get("baseflow_m3s") or 0.0), 3),
         "rain_total_mm": total_rain,
         "rain_source": rain_source,
         "base_inflow_m3s": round(base_inflow, 3),
@@ -337,8 +374,11 @@ def build_forecast(
         "outflow_source": outflow_source,
         "outflow_measured_at": measured[0].isoformat() if measured else None,
         "outflow_measured_m3s": round(measured[1], 3) if measured else None,
+        "outflow_curves": outflow_detail,
+        "unsteady_factor": round(unsteady, 3),
         "curve_id": curve.id if curve else None,
-        "curve_calibrated": curve.calibrated if curve else False,
+        "curve_count": len(curves),
+        "curve_calibrated": bool(curves) and all(item.calibrated for item in curves),
         "storage_model": "库容曲线" if capacity_curve is not None else "库面面积估算",
         "capacity_curve_id": capacity_curve.id if capacity_curve else None,
         "capacity_curve_source": capacity_curve.source if capacity_curve else None,
@@ -372,7 +412,7 @@ def build_forecast(
         "series": series,
         "summary": summary,
         "warnings": warnings,
-        "model": "simplified-water-balance-v1",
+        "model": "simplified-water-balance-v2",
     }
 
 
@@ -389,11 +429,8 @@ def rehearse(
         return {"configured": False, "warning": "暂无近 6 小时水位观测，无法预演"}
     current_ts, current_level = points[-1]
     surface = _surface_area(site)
-    station = db.scalars(
-        select(Station).where(Station.site_id == site.id, Station.metric == "water_level").order_by(Station.id)
-    ).first()
-    curve = _curve(db, site.id, station.id if station else None)
-    max_flow = _curve_flow(curve, current_level) if curve else 50.0
+    curves = rating.curves_for_site(db, site.id)
+    max_flow = rating.outflow_at(curves, {}, current_level)[0] if curves else 50.0
     if max_flow <= 0:
         max_flow = 50.0
     dead_level = site.dead_level if site.dead_level is not None else current_level - 10
@@ -425,8 +462,9 @@ def rehearse(
             "hours": hours,
             "initial_level": round(current_level, 3),
             "max_outflow_m3s": round(max_flow, 3),
-            "outflow_source": "水位-流量曲线" if curve else "默认估计",
-            "curve_calibrated": curve.calibrated if curve else False,
+            "outflow_source": "水位-流量曲线" if curves else "默认估计",
+            "curve_count": len(curves),
+            "curve_calibrated": bool(curves) and all(item.calibrated for item in curves),
         },
         "series": series,
         "summary": {
@@ -436,7 +474,7 @@ def rehearse(
         },
         "warnings": [
             "预演仅按闸门开度线性缩放出库流量，未模拟闸门水力特性、下游河道演进与防洪调度规则；结果不得作为调度依据。",
-            *([] if curve and curve.calibrated else ["水位-流量曲线未率定或缺失，预演结果仅供方案比选。"]),
+            *([] if curves and all(item.calibrated for item in curves) else ["水位-流量曲线未率定或缺失，预演结果仅供方案比选。"]),
         ],
         "model": "simplified-gate-rehearsal-v1",
     }

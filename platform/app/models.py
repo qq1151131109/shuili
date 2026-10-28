@@ -714,6 +714,12 @@ class DischargeCurve(Base):
     max_level: Mapped[float | None] = mapped_column(Float)
     calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(String(255), default="")
+    # 多闸孔/多泄流设施：每孔一条曲线，按闸门开度折算；为空表示总出库曲线。
+    gate_station_id: Mapped[int | None] = mapped_column(Integer)
+    opening_reference_pct: Mapped[float] = mapped_column(Float, default=100.0)
+    # 率定实测点 [{level, flow}] 与拟合优度，便于复核和重算。
+    points: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    r2: Mapped[float | None] = mapped_column(Float)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
@@ -799,6 +805,33 @@ class WeatherFetchStatus(Base):
     last_error: Mapped[str] = mapped_column(String(255), default="")
     last_error_at: Mapped[datetime | None] = mapped_column(DateTime)
     consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ForecastParameter(Base):
+    """产汇流参数：线性径流系数或 SCS-CN，含前期影响雨量和率定状态。
+
+    没有记录时按线性模型、径流系数 0.55 处理；率定结果写入本表并留痕，
+    预报接口和页面明确显示是否已率定。
+    """
+
+    __tablename__ = "forecast_parameters"
+    __table_args__ = (UniqueConstraint("site_id", name="uq_forecast_parameter_site"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    model: Mapped[str] = mapped_column(String(16), default="linear")  # linear / scs_cn
+    runoff_coeff: Mapped[float] = mapped_column(Float, default=0.55)
+    curve_number: Mapped[int] = mapped_column(Integer, default=75)
+    initial_abstraction_ratio: Mapped[float] = mapped_column(Float, default=0.2)
+    pa_max_mm: Mapped[float] = mapped_column(Float, default=60.0)
+    pa_decay_k: Mapped[float] = mapped_column(Float, default=0.9)
+    baseflow_m3s: Mapped[float] = mapped_column(Float, default=0.0)
+    calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
+    calibrated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    calibrated_by: Mapped[str] = mapped_column(String(64), default="")
+    calibration_note: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(String(255), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 

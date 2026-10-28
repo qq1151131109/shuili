@@ -23,14 +23,14 @@ export function BriefingPage() {
   return (
     <div className="page-wrap">
       <PageHeader
-        title="水情简报"
-        description="一页纸值班会商材料：当前水情、雨情、预报结论、纳雨能力与预警；可打印或归档"
+        title="值班一页纸"
+        description="一页纸值班材料：水情、雨情、预报、值班叫应、调度指令、应急响应与预警；可打印或归档"
         extra={
           <Space wrap>
             <Segmented value={hours} onChange={(value) => setHours(Number(value))} options={RANGES} />
             <Button icon={<ReloadOutlined />} onClick={() => void qc.invalidateQueries({ queryKey: ['briefing', siteId, hours] })}>刷新</Button>
             <Button icon={<PrinterOutlined />} disabled={!html.data} onClick={() => frameRef.current?.contentWindow?.print()}>打印 / 另存 PDF</Button>
-            <Button icon={<DownloadOutlined />} disabled={!siteId} onClick={() => void download(`/api/reports/briefing.html?site_id=${siteId}&hours=${hours}`, `水情简报_${hours}h.html`)}>下载 HTML</Button>
+            <Button icon={<DownloadOutlined />} disabled={!siteId} onClick={() => void download(`/api/reports/briefing.html?site_id=${siteId}&hours=${hours}`, `值班一页纸_${hours}h.html`)}>下载 HTML</Button>
           </Space>
         }
       />
@@ -42,14 +42,14 @@ export function BriefingPage() {
         description="简报中的预报结论由简化水量平衡模型计算；对外发布须按《水文条例》由防汛抗旱指挥机构、水行政主管部门或水文机构统一发布。"
       />
       {html.isError ? (
-        <Alert type="error" showIcon message="水情简报生成失败" description={html.error instanceof Error ? html.error.message : '请稍后重试。'} />
+        <Alert type="error" showIcon message="值班一页纸生成失败" description={html.error instanceof Error ? html.error.message : '请稍后重试。'} />
       ) : html.isLoading ? (
-        <Spin tip="正在生成水情简报…" />
+        <Spin tip="正在生成值班一页纸…" />
       ) : (
         <div className="section-row" style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: 8 }}>
           <iframe
             ref={frameRef}
-            title="水情简报"
+            title="值班一页纸"
             srcDoc={html.data}
             style={{ width: '100%', height: 'calc(100vh - 300px)', minHeight: 720, border: 'none' }}
           />

@@ -44,6 +44,7 @@ VIEWS = {
     "dispatch": "调度计划",
     "monitoring/weather": "接入清单",
     "emergency": "预案与演练资料",
+    "duty/briefing": "值班一页纸",
 }
 
 

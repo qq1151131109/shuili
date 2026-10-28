@@ -272,29 +272,29 @@ HYDROLOGY_TEMPLATE = Environment(autoescape=True).from_string(
 BRIEFING_TEMPLATE = Environment(autoescape=True).from_string(
     """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
-<title>{{ site.name }} 水情简报</title>
+<title>{{ site.name }} 值班一页纸</title>
 <style>
-  @page{size:A4;margin:12mm}
-  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;padding:18px;color:#1f2937;background:#f5f7f9;font-size:12px}
-  .sheet{max-width:210mm;margin:0 auto;background:#fff;padding:18px 22px;border:1px solid #dbe3ea;border-radius:4px}
-  h1{font-size:20px;text-align:center;margin:0 0 4px}
-  .meta{text-align:center;color:#6b7280;margin-bottom:14px}
-  h2{font-size:14px;margin:16px 0 6px;border-left:4px solid #1f4e78;padding-left:8px}
-  table{border-collapse:collapse;width:100%;font-size:12px}
-  th,td{border:1px solid #d1d5db;padding:5px 7px;text-align:center}
+  @page{size:A4;margin:6mm}
+  body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;padding:4px;color:#1f2937;background:#f5f7f9;font-size:10px}
+  .sheet{max-width:210mm;margin:0 auto;background:#fff;padding:4px 10px;border:1px solid #dbe3ea;border-radius:4px}
+  h1{font-size:18px;text-align:center;margin:0 0 2px}
+  .meta{text-align:center;color:#6b7280;margin-bottom:8px}
+  h2{font-size:12.5px;margin:5px 0 3px;border-left:4px solid #1f4e78;padding-left:8px}
+  table{border-collapse:collapse;width:100%;font-size:10px}
+  th,td{border:1px solid #d1d5db;padding:1px 4px;text-align:center}
   th{background:#1f4e78;color:#fff;font-weight:600}
-  .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
-  .kpi div{border:1px solid #e5e7eb;border-radius:4px;padding:8px}
+  .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:3px}
+  .kpi div{border:1px solid #e5e7eb;border-radius:4px;padding:3px}
   .kpi span{display:block;color:#6b7280}
-  .kpi b{display:block;font-size:17px;color:#1f4e78;margin-top:2px}
-  .conclusion{border:1px solid #bcd5e6;background:#f2f8fc;border-radius:4px;padding:10px;line-height:1.7}
+  .kpi b{display:block;font-size:13px;color:#1f4e78;margin-top:1px}
+  .conclusion{border:1px solid #bcd5e6;background:#f2f8fc;border-radius:4px;padding:6px;line-height:1.45}
   .warn{color:#b45309}
-  .note{color:#6b7280;font-size:11px;line-height:1.6}
-  .sign{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
-  .sign div{border:1px solid #d1d5db;padding:10px;min-height:56px}
+  .note{color:#6b7280;font-size:9px;line-height:1.3}
+  .sign{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+  .sign div{border:1px solid #d1d5db;padding:3px;min-height:28px}
   @media print{body{background:#fff;padding:0}.sheet{border:none;max-width:none;padding:0}}
 </style></head><body><div class="sheet">
-<h1>{{ site.name }} 水情简报</h1>
+<h1>{{ site.name }} 值班一页纸</h1>
 <div class="meta">{{ site.code }} · {{ site.region or '—' }} · 简报时段 {{ period_label }} · 生成时间 {{ generated_at }}</div>
 
 <h2>一、当前水情</h2>
@@ -325,7 +325,7 @@ BRIEFING_TEMPLATE = Environment(autoescape=True).from_string(
   <div><span>预见期</span><b>{{ forecast.hours }} h</b></div>
   <div><span>预见期雨量</span><b>{{ forecast.rain_total_mm }} mm</b></div>
 </div>
-<p class="note">模型：{{ forecast.model }}；起报水位 {{ forecast.current_level }} m；{{ forecast.flood_text }}</p>
+<p class="note">模型：{{ forecast.model_label or forecast.model }}；起报水位 {{ forecast.current_level }} m；{{ forecast.flood_text }}</p>
 {% else %}
 <p class="note">{{ forecast_reason or '当前没有可用的预报成果。' }}</p>
 {% endif %}
@@ -333,26 +333,52 @@ BRIEFING_TEMPLATE = Environment(autoescape=True).from_string(
 <h2>四、纳雨能力</h2>
 <p>{{ capacity_text }}</p>
 
-<h2>五、预警与工程状态</h2>
-<p>未闭环预警 {{ alarm_counts.open }} 条（一级 {{ alarm_counts.level1 }} 条，预报预警 {{ alarm_counts.forecast }} 条）；测站在线 {{ station_online }}/{{ station_total }}{% if gate_text %}；{{ gate_text }}{% endif %}。</p>
+<h2>五、值班与叫应</h2>
+{% if duty.today %}
+<div class="kpi">
+  <div><span>带班领导</span><b>{{ duty.today.leader or '未填' }}</b></div>
+  <div><span>联系电话</span><b>{{ duty.today.leader_phone or '—' }}</b></div>
+  <div><span>近 7 天叫应率</span><b>{{ duty.callout_rate_text }}</b></div>
+  <div><span>未应答</span><b>{{ duty.unanswered|length }} 条</b></div>
+</div>
+<p class="note">值班人员：{{ duty.today.members or '未填' }}；班次：{{ shift_type_labels.get(duty.today.shift_type, duty.today.shift_type) }}；状态：{{ shift_status_labels.get(duty.today.status, duty.today.status) }}。</p>
+{% else %}
+<p class="warn">今日未安排值班，请补登值班表和交接班记录。</p>
+{% endif %}
+<p class="note">近 7 天通知 {{ duty.callout_notified }} 人，人工登记应答 {{ duty.callout_answered }} 人；通知发送成功不计为应答。</p>
+{% if duty.unanswered %}<p class="warn">未应答：{% for item in duty.unanswered %}{{ item.person_name }}{% if not loop.last %}、{% endif %}{% endfor %}。</p>{% endif %}
+
+<h2>六、调度与应急</h2>
+{% if dispatch.plan %}
+<p>生效调度计划：{{ dispatch.plan.plan_year }} 年{{ dispatch.plan_type_label }}；汛限 {{ dispatch.plan.flood_limit_level if dispatch.plan.flood_limit_level is not none else '—' }} m，正常蓄水位 {{ dispatch.plan.normal_level if dispatch.plan.normal_level is not none else '—' }} m，最大下泄 {{ dispatch.plan.max_discharge if dispatch.plan.max_discharge is not none else '—' }} m³/s。</p>
+{% else %}<p class="warn">未登记生效调度计划。</p>{% endif %}
+<p>执行中/待回令指令 {{ dispatch.open_orders|length }} 条；待批准或待执行操作票 {{ dispatch.pending_tickets }} 张{% if dispatch.last_operation %}；最近执行：{{ dispatch.last_operation.gate_name }} {{ dispatch.last_operation.before_opening_pct if dispatch.last_operation.before_opening_pct is not none else '—' }}% → {{ dispatch.last_operation.after_opening_pct if dispatch.last_operation.after_opening_pct is not none else '—' }}%（{{ dispatch.last_operation.executed_at.strftime('%m-%d %H:%M') if dispatch.last_operation.executed_at else '—' }}）{% endif %}。</p>
+{% if dispatch.open_orders %}
+<p>待回令/执行中指令：{% for order in dispatch.open_orders %}{{ order.order_no }} {{ order.title }}（{{ dispatch_status_labels.get(order.status, order.status) }}）{% if not loop.last %}；{% endif %}{% endfor %}。</p>
+{% endif %}
+<p>应急响应中 {{ emergency.active_count }} 起{% if emergency.active %}：{% for item in emergency.active %}{{ item.title }}（{{ level_labels.get(item.level, item.level) }}，{{ item.command_lead or '未填指挥' }}）{% if not loop.last %}；{% endif %}{% endfor %}{% endif %}。</p>
+<p class="note">预案 {{ emergency.plan_count }} 份（原件 {{ emergency.plan_files }}），演练 {{ emergency.drill_count }} 次（原件 {{ emergency.drill_files }}）。{% if emergency.gaps %}{{ emergency.gaps|join('；') }}。{% endif %}</p>
+
+<h2>七、预警与工程状态</h2>
+<p>未闭环预警 {{ alarm_counts.open }} 条（一级 {{ alarm_counts.level1 }} 条，预报预警 {{ alarm_counts.forecast }} 条）；测站在线 {{ station_online }}/{{ station_total }}；巡检待办 {{ inspection.open }} 个（逾期 {{ inspection.overdue }} 个），未闭环隐患 {{ inspection.hazards_open }} 项{% if gate_text %}；{{ gate_text }}{% endif %}。</p>
 {% if alarms %}
 <table><tr><th>时间</th><th>级别</th><th>内容</th><th>状态</th></tr>
 {% for alarm in alarms %}
-<tr><td>{{ alarm.triggered_at.strftime('%m-%d %H:%M') }}</td><td>{{ alarm.level }} 级</td><td>{{ alarm.message }}</td><td>{{ alarm.status }}</td></tr>
+<tr><td>{{ alarm.triggered_at.strftime('%m-%d %H:%M') }}</td><td>{{ alarm.level }} 级</td><td>{{ alarm.message }}</td><td>{{ alarm_status_labels.get(alarm.status, alarm.status) }}</td></tr>
 {% endfor %}
 </table>
 {% endif %}
 
-<h2>六、值班结论</h2>
+<h2>八、值班结论</h2>
 <div class="conclusion">{{ conclusion }}</div>
 <p class="warn">{{ disclaimer }}</p>
 
-<h2>七、签批</h2>
+<h2>九、签批</h2>
 <div class="sign">
   <div><b>值班人</b><br><br>日期：____年__月__日</div>
   <div><b>审核人</b><br><br>日期：____年__月__日</div>
   <div><b>带班领导</b><br><br>日期：____年__月__日</div>
 </div>
-<p class="note">本简报由平台根据已接入测站与预报留痕自动生成，供值班会商参考；对外发布须按《水文条例》由有权机构统一发布。</p>
+<p class="note">本值班一页纸由平台根据已接入测站、预报留痕、值班叫应、调度与应急记录自动生成，供值班会商参考；对外发布须按《水文条例》由有权机构统一发布。</p>
 </div></body></html>"""
 )

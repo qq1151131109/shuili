@@ -71,12 +71,27 @@ from .services import reporting as reporting_service
 WORKER_ID = uuid.uuid4().hex
 
 
+def _run_province_report(db) -> None:
+    reporting_service.auto_report(db)
+
+
+def _run_alarm_escalation(db) -> None:
+    alarm_engine.escalate_unacked(db)
+    mark_stale_stations(db)
+    db.commit()
+
+
+def _run_forecast_jobs(db) -> None:
+    forecast_jobs.run_all_sites(db)
+
+
 async def _province_report_loop() -> None:
     while True:
         try:
             with SessionLocal() as db:
                 if leases.acquire(db, "province_report", WORKER_ID, ttl_seconds=600):
-                    reporting_service.auto_report(db)
+                    # 上报含同步网络外呼，放线程池执行，避免阻塞事件循环。
+                    await asyncio.to_thread(_run_province_report, db)
         except Exception:
             logger.exception("省市平台定时上报失败")
         await asyncio.sleep(max(60, settings.province_report_interval_minutes * 60))
@@ -87,9 +102,8 @@ async def _alarm_escalation_loop() -> None:
         try:
             with SessionLocal() as db:
                 if leases.acquire(db, "alarm_escalation", WORKER_ID, ttl_seconds=300):
-                    alarm_engine.escalate_unacked(db)
-                    mark_stale_stations(db)
-                    db.commit()
+                    # 升级叫应会同步发通知，放线程池执行，避免阻塞事件循环。
+                    await asyncio.to_thread(_run_alarm_escalation, db)
         except Exception:
             logger.exception("预警升级叫应失败")
         await asyncio.sleep(max(15, settings.alarm_escalate_interval_seconds))
@@ -106,7 +120,8 @@ async def _forecast_loop() -> None:
                     WORKER_ID,
                     ttl_seconds=max(120, settings.forecast_job_interval_minutes * 60),
                 ):
-                    forecast_jobs.run_all_sites(db)
+                    # 拉取天气与触发通知都是同步网络 IO，放线程池执行，避免阻塞事件循环。
+                    await asyncio.to_thread(_run_forecast_jobs, db)
         except Exception:
             logger.exception("自动预报任务失败")
         await asyncio.sleep(max(60, settings.forecast_job_interval_minutes * 60))
@@ -451,6 +466,7 @@ def create_app() -> FastAPI:
             if path in {
                 "/",
                 "/index.html",
+                "/console/",
                 "/console/index.html",
                 "/sw.js",
                 "/manifest.webmanifest",

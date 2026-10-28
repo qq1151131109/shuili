@@ -20,6 +20,7 @@ from .models import (
     DikeSegment,
     DischargeCurve,
     DispatchOrder,
+    ForecastParameter,
     DispatchPlan,
     DutyShift,
     EmergencyEvent,
@@ -108,6 +109,7 @@ def seed_if_empty(db: Session) -> bool:
             _backfill_demo_last_seen(db, site)
             _repair_demo_geometry(db, site)
             _seed_hydrology_stations(db, site)
+            _seed_forecast_parameters(db, site)
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
             _seed_gate_operations(db, site)
@@ -124,10 +126,37 @@ def seed_if_empty(db: Session) -> bool:
     _seed(db)
     site = db.scalars(select(Site).order_by(Site.id)).first()
     if site is not None:
+        _seed_forecast_parameters(db, site)
         seed_demo_capacity_curve(db, site)
         seed_demo_forecast(db, site)
         db.commit()
     return True
+
+
+def _seed_forecast_parameters(db: Session, site: Site) -> None:
+    """演示库给一套未率定的 SCS-CN 参数，页面明确标注未率定。"""
+    if site.code != "QS001":
+        return
+    exists = db.scalars(
+        select(ForecastParameter.id).where(ForecastParameter.site_id == site.id)
+    ).first()
+    if exists is not None:
+        return
+    db.add(
+        ForecastParameter(
+            site_id=site.id,
+            model="scs_cn",
+            runoff_coeff=0.55,
+            curve_number=82,
+            initial_abstraction_ratio=0.2,
+            pa_max_mm=60.0,
+            pa_decay_k=0.9,
+            baseflow_m3s=1.2,
+            calibrated=False,
+            note="演示参数，未用实测场次率定；页面按未率定提示。",
+        )
+    )
+    db.flush()
 
 
 def _seed_hydrology_stations(db: Session, site: Site) -> None:
@@ -1361,11 +1390,35 @@ def _seed_duty(db: Session, site: Site) -> None:
     """演示值班交接与叫应台账：今日在岗、昨日已交接、三条叫应记录。"""
     if site.code != "QS001":
         return
-    if db.scalars(select(DutyShift.id).where(DutyShift.site_id == site.id)).first() is not None:
-        return
     now = platform_now()
     today = now.date()
     morning = now.replace(hour=8, minute=0, second=0, microsecond=0)
+    latest = db.scalars(
+        select(DutyShift)
+        .where(DutyShift.site_id == site.id)
+        .order_by(DutyShift.shift_date.desc(), DutyShift.id.desc())
+    ).first()
+    if latest is not None:
+        # 演示库隔天启动时自动补一条今日在岗记录，避免简报出现“今日未安排值班”
+        today_shift = db.scalars(
+            select(DutyShift.id).where(DutyShift.site_id == site.id, DutyShift.shift_date == today)
+        ).first()
+        if today_shift is None:
+            db.add(
+                DutyShift(
+                    site_id=site.id,
+                    shift_date=today,
+                    shift_type=latest.shift_type or "full",
+                    leader=latest.leader,
+                    leader_phone=latest.leader_phone,
+                    members=latest.members,
+                    status="on_duty",
+                    started_at=morning,
+                    created_by="演示刷新",
+                )
+            )
+            db.flush()
+        return
     db.add_all(
         [
             DutyShift(
@@ -1490,7 +1543,7 @@ def _seed_emergency(db: Session, site: Site) -> None:
             ),
             EmergencyEvent(
                 site_id=site.id,
-                title="持续降雨防范Ⅳ级响应（演示）",
+                title="持续降雨防范应急响应（演示）",
                 event_type="flood",
                 level="IV",
                 status="active",

@@ -625,7 +625,7 @@ def recognize_sample(
 
 
 @router.post("/recognize/upload", response_model=GaugeReadingOut, status_code=201)
-async def recognize_upload(
+def recognize_upload(
     site_id: int = Form(...),
     station_id: int = Form(...),
     threshold: float = Form(0.5),
@@ -639,9 +639,10 @@ async def recognize_upload(
     if calibration is None:
         raise HTTPException(status_code=422, detail="该测站尚未配置视频水尺标定")
     if not 0 <= threshold <= 100:
-        raise HTTPException(status_code=422, detail="阈值必须是 0～100 之间的数值")
-    data = await file.read()
-    await file.close()
+        raise HTTPException(status_code=422, detail="阈值必须是 0～100 之间的数字")
+    # 同步路由走线程池：识别服务外呼最长 60s，不能阻塞事件循环。
+    data = file.file.read()
+    file.file.close()
     if not data:
         raise HTTPException(status_code=422, detail="上传文件为空")
     if len(data) > 20 * 1024 * 1024:

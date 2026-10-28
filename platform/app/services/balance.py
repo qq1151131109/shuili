@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now
 from ..models import Measurement, Site
-from . import capacity, forecast
+from . import capacity, forecast, rating
+from . import runoff as runoff_model
 
 NOTE = "水量平衡反推，未计入渗漏、蒸发、库面降雨与闸门过流细节；结果仅供运行参考。"
 
@@ -41,7 +42,8 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
         return {"available": False, "hours": hours, "reason": "近时段有效水位观测不足 2 条，无法反推", "note": NOTE}
 
     curve = capacity.curve_for_site(db, site.id)
-    discharge = forecast.discharge_curve(db, site.id, station.id)
+    curves = rating.curves_for_site(db, site.id)
+    openings = rating.gate_openings(db, site.id) if curves else {}
     flow_station = forecast.flow_station(db, site.id)
     flow_rows = (
         db.execute(
@@ -86,13 +88,17 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
         else:
             delta_volume = (level_b - level_a) * surface * 1e6
         mid_level = (level_a + level_b) / 2
-        curve_outflow = forecast.curve_outflow(discharge, mid_level) if discharge else 0.0
+        slope = (level_b - level_a) / dt_hours
+        if curves:
+            curve_outflow = rating.outflow_at(curves, openings, mid_level, slope)[0]
+        else:
+            curve_outflow = 0.0
         measured = measured_outflow(ts_b)
         if measured is not None:
             outflow = max(0.0, measured)
             measured_count += 1
             measured_values.append(outflow)
-            if discharge is not None:
+            if curves:
                 paired_curve.append(curve_outflow)
         else:
             outflow = curve_outflow
@@ -113,7 +119,7 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
                 "inflow_m3s": round(inflow, 3),
                 "outflow_m3s": round(outflow, 3),
                 "outflow_measured_m3s": round(measured, 3) if measured is not None else None,
-                "outflow_curve_m3s": round(curve_outflow, 3) if discharge is not None else None,
+                "outflow_curve_m3s": round(curve_outflow, 3) if curves else None,
                 "suspect": suspect,
             }
         )
@@ -125,7 +131,7 @@ def reverse_inflow(db: Session, site: Site, hours: int = 24) -> dict:
     inflows = [point["inflow_m3s"] for point in valid]
     if measured_count:
         outflow_source = f"出库流量实测（{flow_station.name}）"
-    elif discharge is not None:
+    elif curves:
         outflow_source = "水位-流量曲线"
     else:
         outflow_source = "未配置出库曲线，出库按 0 计"
@@ -175,7 +181,7 @@ def reverse_target(
     target_level: float,
     hours: int = 12,
     rain_mm: float = 0.0,
-    runoff_coeff: float = 0.55,
+    runoff_coeff: float | None = None,
 ) -> dict:
     """反向推演：在给定降雨情景下，要把库水位控制在目标水位，平均需要多大出库流量。"""
     hours = max(1, min(72, hours))
@@ -209,7 +215,15 @@ def reverse_target(
     catchment = site.catchment_area_km2 or 0.0
     if catchment <= 0 and rain_mm > 0:
         return {"available": False, "reason": "缺少集雨面积，无法把降雨换算为入库水量"}
-    inflow_volume = max(0.0, rain_mm) / 1000 * catchment * 1e6 * runoff_coeff
+    params = runoff_model.parameters_for(db, site.id)
+    if runoff_coeff is not None and params.get("model") != "scs_cn":
+        params["runoff_coeff"] = max(0.0, min(1.0, runoff_coeff))
+    pa_mm = runoff_model.antecedent_precipitation(db, site, params)["pa_mm"]
+    if params.get("model") == "scs_cn":
+        effective_mm = runoff_model.scs_cumulative_runoff(max(0.0, rain_mm), pa_mm, params)
+    else:
+        effective_mm = max(0.0, rain_mm) * float(params.get("runoff_coeff") or 0.55)
+    inflow_volume = effective_mm / 1000 * catchment * 1e6
     required_outflow_volume = inflow_volume - delta_storage
     average_outflow = required_outflow_volume / (hours * 3600)
     feasible = average_outflow >= 0
@@ -221,7 +235,10 @@ def reverse_target(
         "target_level": round(target_level, 3),
         "hours": hours,
         "rain_mm": round(max(0.0, rain_mm), 1),
-        "runoff_coeff": runoff_coeff,
+        "runoff_model": params.get("model"),
+        "runoff_coeff": round(float(params.get("runoff_coeff") or 0.55), 3),
+        "pa_mm": pa_mm,
+        "effective_rain_mm": round(effective_mm, 2),
         "inflow_volume_wan_m3": round(inflow_volume / 10_000, 2),
         "storage_change_wan_m3": round(delta_storage / 10_000, 2),
         "required_outflow_wan_m3": round(required_outflow_volume / 10_000, 2),
