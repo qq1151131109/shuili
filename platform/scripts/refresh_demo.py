@@ -123,7 +123,7 @@ def main() -> None:
                 )
                 inserted += 1
         seed_demo_capacity_curve(db, site)
-        forecast_points = seed_demo_forecast(db, site)
+        forecast_points = seed_demo_forecast(db, site, force=True)
         db.commit()
         print(
             f"已刷新 {site.name}：{len(stations)} 个测站，{inserted} 条观测，"

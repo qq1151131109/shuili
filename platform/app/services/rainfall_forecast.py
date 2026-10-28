@@ -199,8 +199,21 @@ def build_hourly_profile(
     return profile, meta
 
 
-def seed_demo_forecast(db: Session, site: Site, *, issued_at: datetime | None = None) -> int:
-    """写入/刷新演示预报。只覆盖 source='demo' 的记录，不动外部导入的预报。"""
+def seed_demo_forecast(db: Session, site: Site, *, issued_at: datetime | None = None, force: bool = False) -> int:
+    """写入/刷新演示预报。只覆盖 source='demo' 的记录，不动外部导入或气象源的预报。
+
+    启动时 force=False：只要库里已有真实/导入预报，就不再用演示预报复写。
+    `make demo-data` 传 force=True，用于演示前主动恢复强降雨情景。
+    """
+    if not force:
+        external = db.scalar(
+            select(func.count(RainfallForecast.id)).where(
+                RainfallForecast.site_id == site.id,
+                RainfallForecast.source != "demo",
+            )
+        ) or 0
+        if external:
+            return 0
     now = platform_now()
     issued = (to_platform_naive(issued_at) or now).replace(minute=0, second=0, microsecond=0)
     db.execute(

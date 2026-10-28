@@ -9,6 +9,7 @@ from app.db import SessionLocal
 from app.models import Alarm, CapacityCurve, DischargeCurve, ForecastRun, Measurement, NotificationLog, RainfallForecast, Site, Station
 from app.services import weather
 from app.services.capacity import seed_demo_capacity_curve
+from app.services.rainfall_forecast import seed_demo_forecast
 
 
 def _points(start, values, interval_minutes: int = 60):
@@ -424,3 +425,26 @@ def test_weather_fetch_failure_is_explicit(client, admin_headers, site_id, monke
 def test_viewer_cannot_fetch_weather(client, viewer_headers, site_id):
     res = client.post("/api/forecast/rainfall/fetch", params={"site_id": site_id}, headers=viewer_headers)
     assert res.status_code == 403
+
+
+def test_demo_seed_does_not_override_external_forecast(client, admin_headers, site_id, monkeypatch):
+    now = platform_now().replace(minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(
+        weather,
+        "fetch_open_meteo",
+        lambda site: [{"valid_at": now + timedelta(hours=1), "mm": 2.0}],
+    )
+    res = client.post(
+        "/api/forecast/rainfall/fetch",
+        params={"site_id": site_id, "force": True},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+
+    with SessionLocal() as db:
+        site = db.get(Site, site_id)
+        assert seed_demo_forecast(db, site, force=False) == 0
+        db.commit()
+
+    data = client.get("/api/forecast/rainfall", params={"site_id": site_id}, headers=admin_headers).json()
+    assert data["source"] == "open-meteo"
