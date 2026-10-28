@@ -20,7 +20,7 @@ const groups: NavGroup[] = [
     { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
   ]},
   { name: '工程对象', key: 'engineering-objects', icon: <AppstoreOutlined />, children: [
-    { path: '/profile', name: '工程档案' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/rain', name: '雨水情' }, { path: '/monitoring/safety', name: '安全监测' },
+    { path: '/profile', name: '一库一档' }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/video-gauge', name: '视频水尺', icon: <VideoCameraOutlined /> }, { path: '/monitoring/rain', name: '雨水情' }, { path: '/monitoring/safety', name: '安全监测' },
   ]},
   { name: '运行管理', key: 'operations', icon: <ToolOutlined />, children: [
     { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' }, { path: '/matrix', name: '运行管理矩阵' }, { path: '/forecast', name: '预报预演' },

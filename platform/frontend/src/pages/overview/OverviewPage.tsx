@@ -284,7 +284,7 @@ export function OverviewPage() {
             <Space wrap className="quick-actions">
               <Button size="small" type="primary" onClick={() => navigate('/alarms')}>处置预警</Button>
               <Button size="small" onClick={() => navigate('/inspection')}>去巡检</Button>
-              <Button size="small" onClick={() => navigate('/profile')}>工程档案</Button>
+              <Button size="small" onClick={() => navigate('/profile')}>一库一档</Button>
             </Space>
           </Card>
         </Col>

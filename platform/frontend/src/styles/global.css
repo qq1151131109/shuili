@@ -222,7 +222,7 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 /* 系统状态：Prometheus 文本 */
 .metrics-output{margin:0;padding:14px 16px;max-height:360px;overflow:auto;background:#0f2430;color:#c9e4ed;border-radius:10px;font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-all}
 
-/* 打印：工程档案、报表、巡检记录可直接归档 */
+/* 打印：一库一档、报表、巡检记录可直接归档 */
 @media print {
   @page { margin: 14mm; }
   .ant-layout-sider, .console-header, .no-print, .ant-btn, .ant-pagination, .ant-tabs-nav { display: none !important; }
@@ -286,12 +286,13 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
   .inspection-queue .ant-collapse-content-box{padding:12px}
 }
 
-/* 工程档案：单库一档，先看结论、责任人和缺口，再进入鉴定记录；整页可打印。 */
+/* 一库一档：先看结论、责任人和缺口，再进入鉴定记录；整页可打印。 */
 .engineering-profile .profile-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
 .engineering-profile .profile-kpi{padding:14px 16px;background:#fff;border:1px solid #e2eaf0;border-radius:10px;min-width:0}
 .engineering-profile .profile-kpi>span{display:block;color:#6d7f8d;font-size:12px}
 .engineering-profile .profile-kpi>strong{display:block;margin:4px 0 2px;font-size:24px;line-height:1.2;overflow-wrap:anywhere}
 .engineering-profile .profile-kpi>small{display:block;color:#6d7f8d;font-size:12px;overflow-wrap:anywhere}
+.engineering-profile .profile-kpi>small>span{display:block}
 .engineering-profile .profile-kpi.is-danger>strong{color:#bd3d39}
 .engineering-profile .profile-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:16px}
 .engineering-profile .profile-side{display:flex;flex-direction:column;gap:16px;min-width:0}

@@ -42,7 +42,7 @@ const record = (
   created_at: '',
 });
 
-describe('工程档案语义', () => {
+describe('一库一档语义', () => {
   it('业务日期按上海时区计算，跨 UTC 零点不乱', () => {
     expect(businessDate(new Date('2026-10-27T16:30:00Z'))).toBe('2026-10-28');
     expect(businessDate(new Date('2026-10-28T15:59:00Z'))).toBe('2026-10-28');

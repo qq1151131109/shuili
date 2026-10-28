@@ -119,7 +119,7 @@ export function EngineeringProfilePage() {
   });
 
   if (!siteId || !site) {
-    return <PageHeader title="工程档案" description="请先选择有权限的水库" />;
+    return <PageHeader title="一库一档" description="请先选择有权限的水库" />;
   }
 
   const records = appraisals.data || [];
@@ -149,7 +149,7 @@ export function EngineeringProfilePage() {
         : appraisals.isError
           ? '鉴定数据获取失败'
           : latest
-            ? `${latest.appraisal_date ? `鉴定于 ${latest.appraisal_date}` : '鉴定日期未登记'} · ${latestValidityText}`
+            ? <><span>{latest.appraisal_date ? `鉴定于 ${latest.appraisal_date}` : '鉴定日期未登记'}</span><span>{latestValidityText}</span></>
             : '尚未录入安全鉴定',
       danger: latestValidity.state === 'expired' || latestValidity.state === 'expiring',
     },
@@ -225,7 +225,7 @@ export function EngineeringProfilePage() {
   return (
     <div className="page-wrap engineering-profile">
       <PageHeader
-        title={`${site.name} · 工程档案`}
+        title={`${site.name} · 一库一档`}
         description="登记信息、责任体系、安全鉴定与档案缺口；检查、交接时可直接打印"
         extra={<Space wrap>
           <Tag color="blue">{reservoirTypeLabels[site.reservoir_type || ''] || site.reservoir_type || '水库'}</Tag>
@@ -438,7 +438,7 @@ export function EngineeringProfilePage() {
       </Row>
 
       <Typography.Paragraph className="profile-print-foot">
-        {site.name} · 工程档案 · 数据生成于 {generatedAt || '—'}。
+        {site.name} · 一库一档 · 数据生成于 {generatedAt || '—'}。
         未闭环预警 {overview.data?.open_alarms ?? '—'} 条，巡检待办 {overview.data?.inspection_open_tasks ?? '—'} 项（逾期 {overview.data?.inspection_overdue_tasks ?? '—'} 项），
         未闭环隐患 {overview.data?.hazards_open ?? '—'} 项，资产故障 {faultAssets ?? '—'} 项。由水库管理平台生成。
       </Typography.Paragraph>
