@@ -157,6 +157,8 @@ def create_app() -> FastAPI:
     twin_origins = " ".join(
         origin.strip() for origin in settings.twin_frame_origins.split(",") if origin.strip()
     )
+    static_dir = Path(__file__).parent / "static"
+    twin_index = static_dir / "twin" / "index.html"
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[o.strip() for o in settings.cors_origins.split(",")] if settings.cors_origins != "*" else ["*"],
@@ -316,6 +318,8 @@ def create_app() -> FastAPI:
             "app": settings.app_name,
             "version": settings.app_version,
             "demo_data": settings.seed_demo,
+            "twin_app": twin_index.is_file(),
+            "twin_app_url": "/twin-app/" if twin_index.is_file() else None,
             "implemented": [
                 "auth_rbac",
                 "audit_log",
@@ -401,7 +405,6 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "private, max-age=60"},
         )
 
-    static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
         console_index = static_dir / "console" / "index.html"
 
@@ -409,9 +412,18 @@ def create_app() -> FastAPI:
         async def static_cache_control(request: Request, call_next):
             response = await call_next(request)
             path = request.url.path
-            if path in {"/", "/index.html", "/console/index.html", "/sw.js", "/manifest.webmanifest"}:
+            if path in {
+                "/",
+                "/index.html",
+                "/console/index.html",
+                "/sw.js",
+                "/manifest.webmanifest",
+                "/twin-app",
+                "/twin-app/",
+                "/twin-app/index.html",
+            }:
                 response.headers["Cache-Control"] = "no-cache, must-revalidate"
-            elif path.startswith("/console/assets/"):
+            elif path.startswith("/console/assets/") or path.startswith("/twin-app/assets/"):
                 response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
             return response
 
@@ -428,6 +440,22 @@ def create_app() -> FastAPI:
             if not icon.is_file():
                 raise HTTPException(404, "图标不存在")
             return FileResponse(icon)
+
+        twin_dir = twin_index.parent
+
+        @app.get("/twin-app", include_in_schema=False)
+        @app.get("/twin-app/", include_in_schema=False)
+        def twin_home() -> FileResponse:
+            if not twin_index.is_file():
+                raise HTTPException(503, "三维场景尚未构建，请先运行 make twin")
+            return FileResponse(twin_index)
+
+        @app.get("/twin-app/{path:path}", include_in_schema=False)
+        def twin_asset(path: str) -> FileResponse:
+            candidate = (twin_dir / path).resolve()
+            if not candidate.is_relative_to(twin_dir) or not candidate.is_file():
+                raise HTTPException(404, "三维资源不存在")
+            return FileResponse(candidate)
 
         app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="static")
 

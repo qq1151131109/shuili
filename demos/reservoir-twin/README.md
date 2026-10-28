@@ -4,7 +4,28 @@
 
 场景、纹理与植被本地生成，不对应真实水库。全部测站与水量计算为模拟数据；天气和视频按配置单独接入。默认没有外部天气请求、真实视频或地图服务。
 
-## 运行与安装
+## 平台同源集成（推荐）
+
+平台交付使用同源静态产物 `/twin-app/`，不需要单独启动 8100 开发服务：
+
+```bash
+# 仓库根目录；产物写入 platform/app/static/twin/
+make twin
+# 或
+node demos/reservoir-twin/scripts/build-app.mjs
+```
+
+- 构建入口是 `app/index.html` + `app/main.js` + `app/vite.config.mjs`，只打包 Vue 3、Three.js、TresJS 和本插件源码；约 1.1MB，无 CDN、远程字体或运行时外链。
+- 依赖解析顺序：`TVT_NODE_MODULES` → `demos/reservoir-twin/app/node_modules` → 本机 TvT 基座 `reference/04-frontend3d/three-vue-tres/node_modules`。干净环境可在 `app/` 执行 `npm install`（`package.json` 已锁定版本）后再构建。
+- 平台内嵌地址是 `/twin-app/?embed=1`：隐藏插件页头和重复平台标识，使用平台工具栏的测点定位、场景视角、巡航/复位/全屏/新窗口，回放条压缩为底部紧凑条。
+- 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 5 分钟 scoped token，自动进入平台实时模式并显示“返回平台”；未登录时显示“演示数据”，不伪造实时。
+- postMessage 协议：
+  - 三维 → 平台：`ros:twin-ready`（场景就绪）、`ros:twin-state`（mode/siteId/siteName/selected/updatedAt/cruise/error）。
+  - 平台 → 三维：`ros:auth`（platformUrl/token/siteId）、`ros:focus`（stationId）、`ros:view`（overview/level/tailwater/cruise/reset）。
+  - token 只走 postMessage 或内存，不写入 URL、localStorage 或 iframe 存储。
+- 平台页面：`platform/frontend/src/pages/twin/TwinPage.tsx`；一张图测点卡通过 `#/twin?station=<id>` 深链进入对应三维测点。
+
+## 运行与安装（TvT 开发基座）
 
 在已有 TvT.js 基座目录安装插件（替换源码路径）：
 

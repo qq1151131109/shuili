@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v12";
+const CACHE = "ros-shell-v14";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
@@ -27,6 +27,17 @@ async function precache() {
     await Promise.all(assets.map((url) => cache.add(url).catch(() => null)));
   } catch {
     // 首次安装网络失败时保留运行期缓存策略，不阻塞安装。
+  }
+  // 三维孪生同源产物：未构建时 503，忽略即可；构建后断网也能打开场景。
+  try {
+    const response = await fetch("/twin-app/", { cache: "no-store" });
+    if (!response.ok) return;
+    const html = await response.clone().text();
+    await cache.put("/twin-app/", response);
+    const assets = [...html.matchAll(/(?:src|href)="(\/twin-app\/assets\/[^"]+)"/g)].map((match) => match[1]);
+    await Promise.all(assets.map((url) => cache.add(url).catch(() => null)));
+  } catch {
+    // 三维产物可选；失败不影响控制台离线壳。
   }
 }
 
@@ -76,6 +87,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   const shellPaths = ["/", "/index.html", "/manifest.webmanifest"];
+  const isTwinNav = url.pathname === "/twin-app/" || url.pathname === "/twin-app/index.html";
   if (request.mode === "navigate" || shellPaths.includes(url.pathname)) {
     event.respondWith(
       fetch(request)
@@ -86,7 +98,16 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/index.html"))),
+        .catch(async () => {
+          const cached = await caches.match(request);
+          if (cached) return cached;
+          if (isTwinNav) {
+            const twin = await caches.match("/twin-app/");
+            if (twin) return twin;
+          }
+          const shell = await caches.match("/index.html");
+          return shell || new Response("离线状态下该页面尚未缓存。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        }),
     );
     return;
   }

@@ -4,7 +4,7 @@ NPM ?= npm
 PORT ?= 8796
 
 .DEFAULT_GOAL := help
-.PHONY: help setup dev build typecheck lint test test-frontend demo-data demo gauge backup prune lock-deps check-external
+.PHONY: help setup dev build twin typecheck lint test test-frontend demo-data demo gauge backup prune lock-deps check-external
 
 help:
 	@echo "水库管理平台常用命令"
@@ -12,6 +12,7 @@ help:
 	@echo "  make setup      安装后端与前端依赖（首次）"
 	@echo "  make dev        启动平台（默认 127.0.0.1:8796）"
 	@echo "  make build      构建 React 控制台到 platform/app/static/console/"
+	@echo "  make twin       构建数字孪生静态产物到 platform/app/static/twin/"
 	@echo "  make typecheck  前端 TypeScript 检查"
 	@echo "  make lint       前端 ESLint"
 	@echo "  make test       运行后端 pytest"
@@ -38,6 +39,9 @@ dev:
 
 build:
 	cd platform/frontend && $(NPM) run build
+
+twin:
+	node demos/reservoir-twin/scripts/build-app.mjs
 
 typecheck:
 	cd platform/frontend && $(NPM) run typecheck

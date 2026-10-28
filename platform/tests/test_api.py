@@ -599,3 +599,14 @@ def test_quality_scan_can_create_data_inspection_task(client, admin_headers, ing
     assert second.status_code == 200
     assert second.json()["task_id"] == body["task_id"]
     assert second.json()["created"] is False
+
+
+def test_twin_app_is_served_with_platform_meta(client):
+    meta = client.get("/api/meta").json()
+    assert meta["twin_app"] is True
+    assert meta["twin_app_url"] == "/twin-app/"
+    page = client.get("/twin-app/")
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    assert 'id="app"' in page.text
+    assert "no-cache" in page.headers["cache-control"]

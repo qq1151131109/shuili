@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Tag, Tooltip as AntTooltip } from 'antd';
 import { FullscreenExitOutlined, FullscreenOutlined } from '@ant-design/icons';
 import L from 'leaflet';
@@ -20,6 +21,7 @@ import {
 import 'leaflet/dist/leaflet.css';
 import type { DikeSegment, Hazard, InspectionPoint, InspectionTrackPoint, RiskSource, Site } from '../../types/api';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
+import { twinStationIdForMetric } from '../twin/stationMap';
 import { Sparkline } from './Sparkline';
 import {
   CAMERA_META,
@@ -846,6 +848,7 @@ function StationCard({ station, alarms, series, seriesLoading, seriesError, seri
   const stationAlarms = alarmsForStation(alarms, station.id);
   const highest = stationAlarms.reduce((min, alarm) => Math.min(min, alarm.level), 4);
   const lastSeen = station.last_seen_at ? formatBusinessTime(station.last_seen_at) : null;
+  const twinId = twinStationIdForMetric(station.metric);
   return (
     <section className="gis-station-card" aria-label="测点详情">
       <div className="gis-station-card-head">
@@ -863,6 +866,11 @@ function StationCard({ station, alarms, series, seriesLoading, seriesError, seri
         <div className="gis-station-card-quality">数据质量：{station.quality_note}</div>
       )}
       <Sparkline station={station} series={series} threshold={seriesThreshold} loading={seriesLoading} error={seriesError} />
+      {twinId && (
+        <div className="gis-station-card-twin">
+          <Link to={`/twin?station=${twinId}`}>在三维场景中查看</Link>
+        </div>
+      )}
       {stationAlarms.length > 0 && (
         <div className="gis-station-card-alarm">
           <Tag color={alarmLevelMeta(highest).color}>{alarmLevelMeta(highest).label}</Tag>

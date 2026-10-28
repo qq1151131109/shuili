@@ -52,7 +52,7 @@ function createPage() {
     let now = 0, timerId = 0
     const weather = Vue.ref({ condition: 'clear', cloudCover: 15, intensity: 0, label: '独立天气', source: 'manual' })
     const weatherMode = Vue.ref('manual')
-    const windowStub = { devicePixelRatio: 1.5, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} }
+    const windowStub = { devicePixelRatio: 1.5, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {}, location: { search: '' } }
     windowStub.parent = windowStub
     const context = {
         ...simulation, ...model, STATION_LIMITS, SITE_CONFIG, resolveQuality,
@@ -61,6 +61,13 @@ function createPage() {
         ACESFilmicToneMapping: 4, PCFSoftShadowMap: 2, SRGBColorSpace: 'srgb',
         performance: { now: () => now },
         window: windowStub,
+        URLSearchParams,
+        document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+        platformHomeUrl: () => '/',
+        isTwinAppStandalone: () => false,
+        bootstrapStandalonePlatform: async () => ({ ok: false, reason: 'unauthenticated' }),
+        renewStandalonePlatform: async () => ({ ok: false, reason: 'unauthenticated' }),
+        RENEW_MS: 240000,
         setInterval: (callback) => { const id = ++timerId; timers.set(id, callback); return id },
         clearInterval: (id) => timers.delete(id), setTimeout: () => ++timerId, clearTimeout() {},
         useWeather: () => ({

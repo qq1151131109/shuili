@@ -120,17 +120,19 @@ scripts/build_console.sh
 
 ## 数字孪生
 
-平台「数字孪生」页签内嵌 TvT.js 三维插件，读数来自 `/api/twin/snapshot`：
+平台「数字孪生」页签内嵌同源三维应用 `/twin-app/`，读数来自 `/api/twin/snapshot`。三维产物随平台离线包交付，不再依赖独立的 `127.0.0.1:8100` 开发服务：
 
 ```bash
-cd reference/04-frontend3d/three-vue-tres
-npx cross-env FES_ENV=predev fes dev --port 8100
+# 在仓库根目录构建；产物写入 platform/app/static/twin/
+make twin
 ```
 
-- 父窗口通过 `postMessage({type:'ros:auth', token, platformUrl, siteId})` 授权；token 不写 URL、不落 iframe localStorage。
-- 平台点位实时；闸门、坝后渗流量等未接入点位继续标注“本地情景模拟（非实测）”。
-- 三维地形/坝体/水尺为程序化示意，不是真实测绘成果；未接 DEM/倾斜摄影/BIM。
-- 修改 `demos/reservoir-twin/` 后同步到 `reference/04-frontend3d/three-vue-tres/src/plugins/reservoir/`。
+- 构建入口在 `demos/reservoir-twin/app/`，Vite 只打包 Vue 3 + Three.js + TresJS 和水库场景，约 1.1MB（gzip JS 323KB）；静态资源无 CDN/远程字体。
+- 平台页通过 `postMessage` 完成握手：三维应用发 `ros:twin-ready`，父窗口回 `ros:auth`（5 分钟 scoped token）；父窗口还可发 `ros:focus`（定位测点）和 `ros:view`（总览/上游水尺/下游水尺/巡航/复位），三维应用回 `ros:twin-state`（平台模式、站点、当前测点、巡航、数据时间、错误）。
+- 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 scoped token，自动进入平台实时模式，并显示“返回平台”；未登录时明确显示“演示数据”，不冒充实时。
+- 平台页提供定位测点、场景视角、巡航/复位、全屏、新窗口和深链接 `#/twin?station=<三维测点>`；一张图测点卡可直接跳转到对应三维测点。
+- 三维地形/坝体/水尺为程序化示意，不是真实测绘成果；未接 DEM/倾斜摄影/BIM。闸门、坝后渗流量等未接入点位继续标注“示意（平台暂无数据）”。
+- 开发调试仍可在 TvT 基座运行 `npx cross-env FES_ENV=predev fes dev --port 8100`；修改 `demos/reservoir-twin/` 后执行 `make twin` 更新平台产物。
 
 ## 部署与安全
 
@@ -226,7 +228,7 @@ OpenAPI：<http://127.0.0.1:8796/docs>
 - **等保/国密/信创/检测报告/软著**：未取得第三方测评或证书，需项目阶段投入。
 - **大模型**：AI 问数走 OpenAI 兼容接口（当前演示配置 DeepSeek）；未配置时降级为本地规则回答，只在站内明示。外部 MCP 服务结果标注来源，不冒充平台实测数据。
 - **SQLite 单机**：开发机短时基准约 1.9 万点/秒（100k 点、批量 500），但这不是生产容量承诺；多库/市级部署请切 PostgreSQL，并补 72 小时浸泡、混合负载与故障注入后再谈 SLA。
-- **数字孪生**：平台只向 iframe 传递 5 分钟有效、仅限 `/api/twin/*` 的 scoped token；CSP 默认只允许 `http://127.0.0.1:8100` 作为三维 iframe 来源，换部署地址需同步调整 `frame-src`。
+- **数字孪生**：平台只向 iframe 传递 5 分钟有效、仅限 `/api/twin/*` 的 scoped token；三维应用默认同源 `/twin-app/`，CSP `frame-src 'self'`。如需外接其他三维地址，用 `TWIN_FRAME_ORIGINS` 配置来源并同步 `frame-src`，不要把完整登录 token 放进 URL 或 iframe 存储。
 - **附件**：巡检照片/检定证书不再匿名可访问；浏览器登录后通过 HttpOnly Cookie 读取，API 客户端可用 Bearer。
 
 ## 目录

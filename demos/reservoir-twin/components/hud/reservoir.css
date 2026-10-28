@@ -309,6 +309,29 @@
 }
 .rt-platform-badge b { color: #5fe3ff; letter-spacing: .06em; }
 .rt-platform-badge em { color: #ffb4a8; font-style: normal; }
+
+/* 直接打开全屏三维页时，明确标注“未连接平台”并给出登录入口 */
+.rt-platform-notice {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 8;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(52, 38, 16, .82);
+    color: #ffe7bf;
+    border: 1px solid rgba(221, 188, 134, .42);
+    font-size: 12px;
+    backdrop-filter: blur(8px);
+}
+.rt-platform-notice b { font-weight: 500; }
+.rt-platform-notice a { color: #ffe7bf; text-decoration: underline; text-underline-offset: 2px; }
+.rt-platform-notice a:hover { color: #fff5df; }
+.rt-home-link { text-decoration: none; display: inline-flex; align-items: center; }
 @media (max-width: 700px) {
     .rt-platform-badge {
         top: auto;
@@ -319,4 +342,60 @@
         justify-content: center;
         flex-wrap: wrap;
     }
+    .rt-platform-notice {
+        top: auto;
+        bottom: 10px;
+        left: 10px;
+        right: 10px;
+        transform: none;
+        justify-content: center;
+        flex-wrap: wrap;
+    }
 }
+
+/* 平台内嵌：保留桌面 HUD 布局，避免 iframe 高度不足时套用手机纵向堆叠 */
+@media (min-width: 701px) {
+    .rt-root.rt-embedded { --rt-hud-top: 12px; --rt-side-bottom: 150px; --rt-right-bottom: 150px; display: block; overflow: hidden; }
+    .rt-embedded .rt-header, .rt-embedded .rt-brand, .rt-embedded .rt-header-state, .rt-embedded .rt-quality, .rt-embedded .rt-clock, .rt-embedded .rt-platform-badge { display: none; }
+    .rt-embedded .rt-canvas { position: absolute; inset: 0; width: auto; height: auto; min-height: 0; margin: 0; }
+    .rt-embedded .rt-stations { position: absolute; top: 12px; bottom: 150px; left: 12px; width: 216px; margin: 0; }
+    .rt-embedded .rt-stations .rt-station-list { max-height: none; grid-template-columns: 1fr; gap: 2px; }
+    .rt-embedded .rt-station { min-height: 0; }
+    .rt-embedded .rt-right-panels { position: absolute; top: 12px; bottom: 150px; right: 12px; width: 232px; display: grid; margin: 0; overflow-y: auto; }
+    .rt-embedded .rt-detail, .rt-embedded .rt-camera { width: auto; margin: 0; }
+    .rt-embedded .rt-alarm { top: 12px; left: 12px; right: 256px; width: auto; max-width: none; margin: 0; padding: 8px 10px; }
+    .rt-embedded .rt-alarm.has-detail { right: 256px; }
+    .rt-embedded .rt-replay { left: 240px; right: 244px; bottom: 12px; width: auto; transform: none; }
+    .rt-embedded .rt-footnote { display: none; }
+    .rt-embedded .rt-hint { display: none; }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+    .rt-embedded .rt-stations { display: none; }
+    .rt-embedded .rt-alarm, .rt-embedded .rt-alarm.has-detail { left: 12px; right: 256px; }
+    .rt-embedded .rt-hydro-gauge { left: 12px; }
+    .rt-embedded .rt-replay { left: 12px; right: 244px; }
+}
+
+/* 平台内嵌：收起环境/视频面板，回放改为底部紧凑条，避免遮挡三维主体 */
+@media (min-width: 701px) {
+    .rt-root.rt-embedded .rt-environment,
+    .rt-root.rt-embedded .rt-camera { display: none; }
+    .rt-root.rt-embedded .rt-replay { position: absolute; left: 12px; right: 244px; bottom: 10px; width: auto; margin: 0; transform: none; padding: 8px 10px; }
+    .rt-root.rt-embedded .rt-replay-value,
+    .rt-root.rt-embedded .rt-replay-note { display: none; }
+    .rt-root.rt-embedded .rt-replay-head { align-items: center; }
+    .rt-root.rt-embedded .rt-replay-head p { margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rt-root.rt-embedded .rt-replay input[type='range'] { margin: 6px 0 0; }
+    .rt-root.rt-embedded .rt-replay-ticks { margin-top: 2px; }
+    .rt-root.rt-embedded .rt-replay-actions { margin-top: 6px; }
+    .rt-root.rt-embedded .rt-replay button,
+    .rt-root.rt-embedded .rt-replay select { min-height: 26px; }
+    .rt-root.rt-embedded .rt-replay input[type='range'] { min-height: 22px; }
+}
+@media (min-width: 1001px) {
+    .rt-root.rt-embedded .rt-replay { left: 240px; }
+}
+
+/* 平台内嵌时页头和平台标识都由平台工具栏承担，任何宽度都不重复显示 */
+.rt-root.rt-embedded .rt-header,
+.rt-root.rt-embedded .rt-platform-badge { display: none; }

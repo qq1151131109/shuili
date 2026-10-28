@@ -20,6 +20,7 @@
             <button type="button" class="rt-btn" data-testid="view-tailwater" @click="$emit('view-tailwater')">下游水尺</button>
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
             <button type="button" class="rt-btn" data-testid="reset-view" @click="$emit('reset-view')">复位视角</button>
+            <a v-if="homeHref" class="rt-btn rt-home-link" :href="homeHref" data-testid="back-to-platform">返回平台</a>
             <div class="rt-clock"><span>本地时钟</span><time data-testid="hud-clock">{{ clock }}</time></div>
         </div>
     </header>
@@ -35,6 +36,7 @@ defineProps({
     dpr: { type: Number, default: 1 },
     mode: { type: String, default: 'demo' },
     siteName: { type: String, default: '青山水库' },
+    homeHref: { type: String, default: '' },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
 defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater'])

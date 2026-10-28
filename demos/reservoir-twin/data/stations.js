@@ -51,6 +51,9 @@ export const STATION_VIEWS = {
 
 export const OVERVIEW_VIEW = { pos: [350, 245, 445], target: [-48, 22, -145] }
 
+/** 平台内嵌总览：机位更近、目标落在坝体，避免矮视口里坝体被底部回放条遮住。 */
+export const EMBEDDED_OVERVIEW_VIEW = { pos: [270, 205, 360], target: [-18, 14, 42] }
+
 /** 领导模式巡航机位 */
 export const CRUISE_VIEWS = [
   { pos: [350, 245, 445], target: [-48, 22, -145], hold: 7 },

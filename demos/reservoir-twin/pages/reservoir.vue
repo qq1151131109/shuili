@@ -1,9 +1,12 @@
 <template>
-    <main class="rt-root" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset">
-        <div v-if="platformMode" class="rt-platform-badge" data-testid="platform-badge">
-            <b>平台实时</b>
-            <span>{{ platformSite?.name || '青山水库' }} · {{ platformUpdatedAt || '等待数据' }}</span>
-            <em v-if="platformError" class="rt-platform-error">{{ platformError }}</em>
+    <main class="rt-root" :class="{ 'rt-embedded': embedded }" data-testid="reservoir-root" :data-playing="playing" :data-preset="activePreset" :data-standalone="standalone">
+        <div v-if="platformMode && platformError" class="rt-platform-badge" data-testid="platform-badge">
+            <b>平台取数异常</b>
+            <em>{{ platformError }}</em>
+        </div>
+        <div v-else-if="standalone && standaloneNotice" class="rt-platform-notice" data-testid="standalone-notice">
+            <b>{{ standaloneNotice }}</b>
+            <a :href="platformHome">打开平台</a>
         </div>
         <div ref="sceneElement" class="rt-canvas" data-testid="reservoir-scene" :data-quality="quality" :data-dpr="canvasState.dpr" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点" tabindex="-1">
             <TresCanvas v-bind="canvasState">
@@ -29,6 +32,7 @@
                     :quality="quality"
                     :weather="sceneWeather"
                     :daylight="daylight"
+                    :compact="embedded"
                     @select="selectStation"
                 />
             </TresCanvas>
@@ -50,6 +54,7 @@
             :dpr="canvasState.dpr"
             :mode="platformMode ? 'platform' : 'demo'"
             :site-name="platformSite?.name || '青山水库'"
+            :home-href="standalone ? platformHome : ''"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
@@ -58,7 +63,6 @@
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? RESERVOIR.floodLimit) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
-        <AlarmList v-if="platformMode" :alarms="platformAlarms" @select="selectStation" />
         <StationDetail
             v-if="selectedStation"
             :station="selectedStation"
@@ -69,6 +73,7 @@
             @view-scene="showScene"
             @close="clearSelection"
         />
+        <AlarmList v-if="platformMode" :alarms="platformAlarms" @select="selectStation" />
         <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" />
         </div>
         <ReplayPanel
@@ -110,7 +115,7 @@
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
-        <footer class="rt-footnote">{{ platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
+        <footer class="rt-footnote">{{ platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
         <div class="rt-hint">拖动旋转 / 滚轮缩放 / 选择测点定位</div>
     </main>
 </template>
@@ -139,6 +144,7 @@ import { resolveQuality } from '../common/quality'
 import { STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 import { configurePlatform, isPlatformReady, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinSnapshot, mergeSnapshot } from '../common/platformAdapter'
+import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { buildReplayFrames, formatFrameTime, frameSpanLabel, toneForLevel, trendOf } from '../common/replay'
 
 const initialTarget = [-48, 22, -145]
@@ -199,6 +205,16 @@ const platformSnapshot = ref(null)
 const platformUpdatedAt = ref('')
 const platformError = ref('')
 const platformTone = ref('normal')
+const platformHome = platformHomeUrl()
+const standalone = ref(false)
+const embedded = ref(false)
+const standaloneNotice = ref('')
+const pendingFocus = ref('')
+let platformOrigin = ''
+let sessionAccessToken = ''
+let sessionSiteId = 0
+let sessionRenewal = null
+let sessionRetry = null
 const replay = reactive({
     active: false,
     playing: false,
@@ -381,9 +397,11 @@ function applyPlatformSnapshot(snapshot) {
     for (const [id, values] of Object.entries(merged.series)) {
         if (values.length) history[id] = values.slice(-120)
     }
+    drainPendingFocus()
     if (replay.active) {
         platformError.value = ''
         applyReplayFrame(replay.index)
+        notifyPlatformState()
         return
     }
     platformTone.value = levelToneFromSnapshot(snapshot)
@@ -400,21 +418,36 @@ function applyPlatformSnapshot(snapshot) {
     updatedAt.value = platformUpdatedAt.value || timeFormatter.format(new Date())
     notice.value = `平台实时数据 · ${platformSite.value?.name || ''}`
     platformError.value = ''
+    notifyPlatformState()
 }
 
+let platformRefreshing = false
 async function refreshPlatform() {
-    if (!isPlatformReady()) return
+    if (!isPlatformReady() || platformRefreshing) return
+    platformRefreshing = true
     try {
         const snapshot = await loadTwinSnapshot(240)
         applyPlatformSnapshot(snapshot)
     } catch (err) {
         platformError.value = err.message || '平台取数失败'
         notice.value = `平台取数失败：${platformError.value}`
+        notifyPlatformState()
+    } finally {
+        platformRefreshing = false
     }
 }
 
+let configuredSiteId = 0
 function startPlatformAuth(payload) {
     if (!configurePlatform(payload)) return
+    const nextSiteId = Number(payload.siteId)
+    const sameSite = platformMode.value && configuredSiteId === nextSiteId
+    configuredSiteId = nextSiteId
+    if (sameSite) {
+        platformError.value = ''
+        void refreshPlatform()
+        return
+    }
     platformMode.value = true
     playing.value = false
     cruise.value = false
@@ -424,15 +457,63 @@ function startPlatformAuth(payload) {
     replay.index = 0
     replayClock = 0
     platformSnapshot.value = null
+    platformError.value = ''
     clearSelection()
-    refreshPlatform()
+    notifyPlatformState()
+    void refreshPlatform()
     if (platformTimer) clearInterval(platformTimer)
     platformTimer = setInterval(refreshPlatform, 10000)
 }
 
+function focusPlatformStation(value) {
+    const id = String(value || '')
+    if (!id) return
+    pendingFocus.value = id
+    if (stations.value.some((station) => station.id === id)) {
+        pendingFocus.value = ''
+        selectStation(id)
+    }
+}
+
+function drainPendingFocus() {
+    const id = pendingFocus.value
+    if (!id) return
+    pendingFocus.value = ''
+    if (stations.value.some((station) => station.id === id)) selectStation(id)
+}
+
+function notifyPlatformState() {
+    if (typeof window === 'undefined' || window.parent === window) return
+    window.parent.postMessage({
+        type: 'ros:twin-state',
+        mode: platformMode.value ? 'platform' : 'demo',
+        siteId: platformSite.value?.id ?? (configuredSiteId || null),
+        siteName: platformSite.value?.name || '',
+        selected: selectedId.value,
+        updatedAt: platformUpdatedAt.value,
+        cruise: cruise.value,
+        error: platformError.value,
+    }, platformOrigin || '*')
+}
+
 function onPlatformMessage(event) {
+    if (typeof window === 'undefined' || window.parent === window) return
     if (event.source !== window.parent) return
     if (!event.data || typeof event.data !== 'object') return
+    if (platformOrigin && event.origin !== platformOrigin) return
+    if (!platformOrigin && event.origin) platformOrigin = event.origin
+    if (event.data.type === 'ros:focus') {
+        focusPlatformStation(event.data.stationId)
+        return
+    }
+    if (event.data.type === 'ros:view') {
+        const view = String(event.data.view || '')
+        if (view === 'level' || view === 'tailwater') focusPlatformStation(view)
+        else if (view === 'cruise') toggleCruise()
+        else if (view === 'reset' || view === 'overview') resetView()
+        notifyPlatformState()
+        return
+    }
     if (event.data.type !== 'ros:auth') return
     startPlatformAuth({
         baseUrl: event.data.platformUrl || event.data.baseUrl,
@@ -444,6 +525,69 @@ function onPlatformMessage(event) {
 function notifyPlatformReady() {
     if (typeof window === 'undefined' || window.parent === window) return
     window.parent.postMessage({ type: 'ros:twin-ready' }, '*')
+}
+
+async function connectStandalone() {
+    standalone.value = true
+    standaloneNotice.value = '正在连接平台会话…'
+    try {
+        const result = await bootstrapStandalonePlatform()
+        if (!result.ok) {
+            standaloneNotice.value = result.reason === 'unauthenticated'
+                ? '未登录平台：当前显示演示数据'
+                : result.reason === 'no_site'
+                    ? '当前账号没有可访问的水库：当前显示演示数据'
+                    : `平台连接失败：${result.message || '请稍后重试'}`
+            return
+        }
+        sessionAccessToken = result.accessToken
+        sessionSiteId = result.siteId
+        standaloneNotice.value = ''
+        startPlatformAuth(result)
+        scheduleSessionRenewal()
+    } catch {
+        standaloneNotice.value = '平台连接失败：无法访问平台接口，当前显示演示数据'
+    }
+}
+
+function scheduleSessionRenewal(delay = RENEW_MS) {
+    clearTimeout(sessionRenewal)
+    clearTimeout(sessionRetry)
+    sessionRenewal = setTimeout(async () => {
+        try {
+            const result = await renewStandalonePlatform(sessionAccessToken, sessionSiteId)
+            if (result.ok) {
+                sessionAccessToken = result.accessToken
+                configurePlatform(result)
+                platformError.value = ''
+                standaloneNotice.value = ''
+                scheduleSessionRenewal()
+                return
+            }
+            if (result.reason === 'unauthenticated') {
+                standaloneNotice.value = '平台会话已过期：当前保持最后一次数据，请重新登录平台'
+                return
+            }
+            platformError.value = '三维授权续期失败，正在重试'
+            notifyPlatformState()
+            sessionRetry = setTimeout(() => scheduleSessionRenewal(0), 15000)
+        } catch {
+            platformError.value = '三维授权续期失败，正在重试'
+            notifyPlatformState()
+            sessionRetry = setTimeout(() => scheduleSessionRenewal(0), 15000)
+        }
+    }, delay)
+}
+
+function stopSessionRenewal() {
+    clearTimeout(sessionRenewal)
+    clearTimeout(sessionRetry)
+    sessionRenewal = null
+    sessionRetry = null
+}
+
+function onVisibilityChange() {
+    if (document.visibilityState === 'visible' && platformMode.value) void refreshPlatform()
 }
 
 function syncHydro(state) {
@@ -506,6 +650,7 @@ function selectStation(id) {
     focus.nonce += 1
     cruise.value = false
     showScene()
+    if (platformMode.value) notifyPlatformState()
 }
 function showScene() {
     if (typeof window === 'undefined' || !window.matchMedia('(max-width: 700px), (max-height: 640px)').matches) return
@@ -592,6 +737,7 @@ function scheduleQualityRefresh() {
 }
 watch(quality, scheduleQualityRefresh)
 onMounted(() => {
+    embedded.value = new URLSearchParams(window.location.search).get('embed') === '1' && window.parent !== window
     refreshQuality()
     window.addEventListener('resize', scheduleQualityRefresh)
     window.addEventListener('orientationchange', scheduleQualityRefresh)
@@ -608,12 +754,16 @@ onMounted(() => {
         tick(seconds)
     }, 250)
     window.addEventListener('message', onPlatformMessage)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     notifyPlatformReady()
+    if (isTwinAppStandalone()) void connectStandalone()
 })
 onBeforeUnmount(() => {
     if (timer) clearInterval(timer)
     if (platformTimer) clearInterval(platformTimer)
+    stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)
+    document.removeEventListener('visibilitychange', onVisibilityChange)
     clearTimeout(qualityTimer)
     sceneResizeObserver?.disconnect()
     window.removeEventListener('resize', scheduleQualityRefresh)

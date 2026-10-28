@@ -14,7 +14,7 @@ import { createWeatherEffects, environmentStyle } from '../../common/environment
 import { createStationMarker } from './stations'
 import { boxCorners, fitPerspectiveView, stationViewBounds, suspendFlightDamping } from './camera.js'
 import { labelViewport, layoutStationLabel } from './labels.js'
-import { CRUISE_VIEWS, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
+import { CRUISE_VIEWS, EMBEDDED_OVERVIEW_VIEW, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
 
 const props = defineProps({
     level: { type: Number, default: 184.2 },
@@ -26,6 +26,7 @@ const props = defineProps({
     cruise: { type: Boolean, default: false },
     resetNonce: { type: Number, default: 0 },
     quality: { type: String, default: 'auto' },
+    compact: { type: Boolean, default: false },
     weather: { type: Object, default: () => ({ condition: 'clear', isDay: true }) },
     daylight: { type: Object, default: null },
 })
@@ -87,6 +88,10 @@ function finishFlight() {
     restoreDamping = null
 }
 
+function overviewView() {
+    return props.compact ? EMBEDDED_OVERVIEW_VIEW : OVERVIEW_VIEW
+}
+
 function fittedView(view, bounds = damBounds) {
     const cam = activeCamera()
     const ctrl = currentControl()
@@ -98,7 +103,7 @@ function fittedView(view, bounds = damBounds) {
 
 function overview(duration = 1.6) {
     cameraMode = 'overview'
-    const view = fittedView(OVERVIEW_VIEW)
+    const view = fittedView(overviewView())
     fittedPose = view
     flyTo(view.pos, view.target, duration)
 }
@@ -628,7 +633,7 @@ onMounted(async () => {
             cam.aspect = rect.width / Math.max(1, rect.height)
             cam.updateProjectionMatrix()
         }
-        const view = fittedView(OVERVIEW_VIEW)
+        const view = fittedView(overviewView())
         fittedPose = view
         cam.position.set(...view.pos)
         ctrl.target.set(...view.target)
@@ -720,6 +725,9 @@ onMounted(async () => {
 
 watch(() => [props.weather, props.daylight], applyEnvironment, { deep: true })
 watch(() => props.quality, applyQuality)
+watch(() => props.compact, () => {
+    if (!props.selectedId && !props.cruise) overview(0.8)
+})
 watch(() => props.stations, updateLabels, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
 watch(() => props.resetNonce, () => overview(1.6))
