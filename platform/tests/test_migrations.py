@@ -108,6 +108,10 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "escalated_at",
         "escalation_count",
     } <= alarm_columns
+    channel_columns = {
+        row[1] for row in connection.execute("pragma table_info(video_channels)")
+    }
+    assert "preview_video_path" in channel_columns
     measurement_indexes = {
         row[1] for row in connection.execute("pragma index_list(measurements)")
     }

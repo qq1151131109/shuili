@@ -58,6 +58,8 @@ gauge/test_data/water_gauge/gpt_image/*
 /core
 /core.*
 *.mp4
+# 视频水尺离线演示素材（随离线包交付）
+!platform/app/static/video-gauge/demo-camera.mp4
 *.webm
 __pycache__/
 *.py[cod]

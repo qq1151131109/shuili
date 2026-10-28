@@ -1043,6 +1043,7 @@ class VideoChannelOut(ORMModel):
     status: str
     last_frame_at: datetime | None
     last_error: str
+    preview_video_path: str
     note: str
 
 
@@ -1059,6 +1060,7 @@ class VideoChannelCreate(BaseModel):
     ptz_supported: bool = False
     presets: list[dict[str, Any]] = Field(default_factory=list)
     status: str = "not_configured"
+    preview_video_path: str = ""
     note: str = ""
 
 
@@ -1071,6 +1073,7 @@ class VideoChannelUpdate(BaseModel):
     ptz_supported: bool | None = None
     presets: list[dict[str, Any]] | None = None
     status: str | None = None
+    preview_video_path: str | None = None
     note: str | None = None
 
 

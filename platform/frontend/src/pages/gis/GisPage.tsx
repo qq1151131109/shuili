@@ -741,7 +741,7 @@ export function GisPage() {
           type="info"
           showIcon
           message="当前站点没有离线底图"
-          description="地图只显示已登记的测点和工程要素。可在 /geo/basemaps.json 增加该库区的离线底图。"
+          description="地图只显示已登记的测点和工程要素。"
         />
       )}
 

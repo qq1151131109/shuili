@@ -941,17 +941,19 @@ def _seed_operations(
 
 
 def _seed_video_gauge(db: Session, site: Site) -> None:
-    """登记视频水尺通道与样图识别记录。
+    """登记视频水尺点位、通道、标定与演示识别记录（幂等）。
 
-    通道状态固定为未接入，识别记录来源为离线样图，页面必须按样例展示；
-    现场接入 GB28181 并完成水尺标定后，才把读数纳入实时展示与比测。
+    通道状态固定为未接入；读数来自离线样图、模拟图或上传，页面按来源展示，
+    现场接入 GB28181 并完成水尺标定与比测后，才把读数当作实时水位。
     """
-    if db.scalars(select(VideoChannel).where(VideoChannel.site_id == site.id)).first() is not None:
-        return
+    static_dir = Path(__file__).parent / "static" / "video-gauge"
     upstream = db.scalars(
         select(Station).where(Station.site_id == site.id, Station.code == "QS-WL-UP")
     ).first()
-    if upstream is None:
+    downstream = db.scalars(
+        select(Station).where(Station.site_id == site.id, Station.code == "QS-WL-DOWN")
+    ).first()
+    if upstream is None or downstream is None:
         return
     video_station = db.scalars(
         select(Station).where(Station.site_id == site.id, Station.code == "QS-VIDEO-01")
@@ -959,69 +961,134 @@ def _seed_video_gauge(db: Session, site: Site) -> None:
     asset = db.scalars(
         select(Asset).where(Asset.site_id == site.id, Asset.code == "SP-01")
     ).first()
-    channel = VideoChannel(
-        site_id=site.id,
-        station_id=video_station.id if video_station else None,
-        asset_id=asset.id if asset else None,
-        code="SP-01",
-        name="坝顶视频球机",
-        source_type="gb28181",
-        channel_ref="",
-        vendor="演示厂商",
-        model="DS-2DE",
-        ptz_supported=True,
-        presets=[],
-        status="not_configured",
-        note="尚未接入 GB28181/WVP 实时视频；接入后在此登记通道编号、预置位和画面质量状态。",
-    )
-    db.add(channel)
-    db.flush()
-    calibration = GaugeCalibration(
-        site_id=site.id,
-        station_id=upstream.id,
-        channel_id=channel.id,
-        gauge_type="decimal_e",
-        unit="m",
-        base_value_m=None,
-        correction_m=0.0,
-        sensitivity=None,
-        roi=[],
-        scene_name="坝前水尺（样例）",
-        status="sample",
-        note=(
-            "样图来自曹家河水位站 2021-05-07，仅用于演示识别、诊断与复核流程；"
-            "现场需重新框定水尺、填写水位基值与修正值，并完成人工比测后才能与雷达水位比较。"
-        ),
-    )
-    db.add(calibration)
-    db.flush()
-    static_dir = Path(__file__).parent / "static" / "video-gauge"
-    samples = [("pillars", 12), ("camera", 10)]
-    for sample_id, minutes_ago in samples:
-        payload_path = static_dir / f"{sample_id}.json"
+
+    def station(code: str, name: str, telemetry: str, lon_offset: float, lat_offset: float) -> Station:
+        existing = db.scalars(
+            select(Station).where(Station.site_id == site.id, Station.code == code)
+        ).first()
+        if existing is not None:
+            return existing
+        created = Station(
+            site_id=site.id, code=code, telemetry_code=telemetry, name=name,
+            type="video", metric="video", unit="m", model="视频水尺",
+            manufacturer="演示厂商", status="offline", last_seen_at=None,
+            install_date=date(2024, 3, 1),
+            lon=(site.lon or DEMO_SITE_LON) + lon_offset,
+            lat=(site.lat or DEMO_SITE_LAT) + lat_offset,
+        )
+        db.add(created)
+        db.flush()
+        return created
+
+    def channel(code: str, name: str, station_id: int | None, preview: str = "", asset_id: int | None = None) -> VideoChannel:
+        existing = db.scalars(
+            select(VideoChannel).where(VideoChannel.site_id == site.id, VideoChannel.code == code)
+        ).first()
+        if existing is not None:
+            if preview and not existing.preview_video_path:
+                existing.preview_video_path = preview
+            return existing
+        created = VideoChannel(
+            site_id=site.id, station_id=station_id, asset_id=asset_id,
+            code=code, name=name, source_type="gb28181", channel_ref="",
+            vendor="演示厂商", model="DS-2DE", ptz_supported=True, presets=[],
+            status="not_configured", preview_video_path=preview,
+            note="尚未接入 GB28181/WVP 实时视频；接入后在此登记通道编号、预置位和画面质量状态。",
+        )
+        db.add(created)
+        db.flush()
+        return created
+
+    def calibration(point: Station, video: VideoChannel, scene: str, note: str) -> GaugeCalibration:
+        existing = db.scalars(
+            select(GaugeCalibration).where(
+                GaugeCalibration.site_id == site.id,
+                GaugeCalibration.station_id == point.id,
+                GaugeCalibration.channel_id == video.id,
+            )
+        ).first()
+        if existing is not None:
+            return existing
+        created = GaugeCalibration(
+            site_id=site.id, station_id=point.id, channel_id=video.id,
+            gauge_type="decimal_e", unit="m", base_value_m=None, correction_m=0.0,
+            sensitivity=None, roi=[], scene_name=scene, status="sample", note=note,
+        )
+        db.add(created)
+        db.flush()
+        return created
+
+    def reading(
+        point: Station, video: VideoChannel, gauge: GaugeCalibration,
+        payload_name: str, *, source: str, minutes_ago: int,
+        image: str = "", annotated: str = "",
+    ) -> None:
+        image = image or f"/video-gauge/{payload_name}-original.jpg"
+        annotated = annotated or f"/video-gauge/{payload_name}-annotated.jpg"
+        if db.scalars(
+            select(GaugeReading.id).where(
+                GaugeReading.station_id == point.id, GaugeReading.image_path == image
+            )
+        ).first() is not None:
+            return
+        payload_path = static_dir / f"{payload_name}.json"
         if not payload_path.exists():
-            continue
+            return
         payload = json.loads(payload_path.read_text(encoding="utf-8"))
         level = payload.get("level_m")
         db.add(
             GaugeReading(
-                site_id=site.id,
-                station_id=upstream.id,
-                channel_id=channel.id,
-                calibration_id=calibration.id,
+                site_id=site.id, station_id=point.id, channel_id=video.id,
+                calibration_id=gauge.id,
                 captured_at=platform_now() - timedelta(minutes=minutes_ago),
                 level_m=float(level) if isinstance(level, (int, float)) else None,
                 status=str(payload.get("status") or "unreadable"),
-                source="sample",
+                source=source,
                 method=str(payload.get("method") or "")[:128],
                 elapsed_ms=int(round(float(payload.get("elapsed_s") or 0) * 1000)) or None,
                 anchors_count=int(payload.get("anchors_count") or 0),
                 residual_m=payload.get("scale_fit_error_m"),
                 waterline_y=payload.get("waterline_y"),
                 reason=str(payload.get("reason") or ""),
-                image_path=f"/video-gauge/{sample_id}-original.jpg",
-                annotated_path=f"/video-gauge/{sample_id}-annotated.jpg",
+                image_path=image, annotated_path=annotated,
                 review_status="pending" if payload.get("status") == "estimated" else "not_required",
             )
         )
+
+    spillway = station("QS-VIDEO-SPILL", "溢洪道水尺", "3120010009", 0.0018, 0.0009)
+    outlet = station("QS-VIDEO-OUTLET", "放水涵洞水尺", "3120010010", -0.0012, -0.0006)
+
+    top = channel(
+        "SP-01", "坝顶视频球机", video_station.id if video_station else None,
+        preview="/video-gauge/demo-camera.mp4", asset_id=asset.id if asset else None,
+    )
+    lower = channel("SP-02", "下游视频球机", downstream.id)
+    spill = channel("SP-03", "溢洪道视频球机", spillway.id)
+    culvert = channel("SP-04", "放水涵洞视频球机", outlet.id)
+
+    top_cal = calibration(
+        upstream, top, "坝前水尺（样例）",
+        "样图来自曹家河水位站 2021-05-07，仅用于演示识别、诊断与复核流程；"
+        "现场需重新框定水尺、填写水位基值与修正值，并完成人工比测后才能与雷达水位比较。",
+    )
+    lower_cal = calibration(
+        downstream, lower, "下游水尺（样例）",
+        "多柱整数尺缺少 m/cm/dm/ft 单位标识，算法拒绝臆测读数；用于演示异常诊断与人工复核。",
+    )
+    spill_cal = calibration(
+        spillway, spill, "溢洪道水尺（模拟）",
+        "模拟演示图，由 gauge 脚本生成并由真实算法识别；不是现场画面，未做现场标定。",
+    )
+    calibration(
+        outlet, culvert, "放水涵洞水尺（待接入）",
+        "尚未运行识别；接入视频后按预置位登记标定并抓拍。",
+    )
+
+    reading(upstream, top, top_cal, "camera", source="sample", minutes_ago=10)
+    reading(downstream, lower, lower_cal, "pillars", source="sample", minutes_ago=12)
+    reading(
+        spillway, spill, spill_cal, "simulated", source="simulated", minutes_ago=8,
+        image="/video-gauge/simulated-gauge.jpg",
+        annotated="/video-gauge/simulated-annotated.jpg",
+    )
     db.flush()

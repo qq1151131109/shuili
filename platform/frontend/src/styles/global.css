@@ -696,20 +696,23 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 
 /* 视频水尺：点位值守、读数主视觉与识别画面 */
 .vg-page .ant-alert{margin-bottom:0}
-.vg-point-list{display:flex;flex-direction:column;gap:8px;max-height:620px;overflow:auto;padding-right:2px}
-.vg-point{display:block;width:100%;padding:12px;border:1px solid #e6eef2;border-radius:10px;background:#fff;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.vg-point-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media (max-width:1200px){.vg-point-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.vg-point{display:block;width:100%;padding:10px 12px;border:1px solid #e6eef2;border-radius:10px;background:#fff;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
 .vg-point:hover{border-color:#9bd0d8;background:#f7fcfd}
 .vg-point.is-active{border-color:#0f6f7f;background:#f0fafb;box-shadow:inset 0 0 0 1px #0f6f7f}
 .vg-point-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vg-point-name{font-weight:600;color:#172b3a}
-.vg-point-meta{margin-top:2px;font-size:12px;color:#7b8b96}
-.vg-point-value{margin-top:6px;font-size:24px;font-weight:600;color:#0f4c5c;font-variant-numeric:tabular-nums}
+.vg-point-meta{margin-top:2px;font-size:12px;color:#7b8b96;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vg-point-value{margin-top:4px;font-size:22px;font-weight:600;color:#0f4c5c;font-variant-numeric:tabular-nums}
 .vg-point-value small{margin-left:4px;font-size:12px;font-weight:400;color:#7b8b96}
 .vg-point-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .vg-point-tags .ant-tag{margin-inline-end:0}
-.vg-snapshot{display:flex;align-items:center;justify-content:center;min-height:260px;border-radius:10px;background:#0e2733;overflow:hidden}
+.vg-snapshot{position:relative;display:flex;align-items:center;justify-content:center;min-height:260px;border-radius:10px;background:#0e2733;overflow:hidden}
 .vg-snapshot .ant-image{width:100%}
 .vg-snapshot-image{width:100%;max-height:420px;object-fit:contain}
+.vg-snapshot-video{display:block;width:100%;max-height:420px;background:#0e2733;object-fit:contain}
+.vg-snapshot-badge{position:absolute;top:10px;left:10px;margin:0}
 .vg-reading{padding:14px 16px;border:1px solid #e6eef2;border-radius:10px;background:#f8fbfc}
 .vg-reading-label{font-size:12px;color:#7b8b96}
 .vg-reading-value{margin:2px 0 8px;font-size:40px;line-height:1.1;font-weight:600;color:#0f4c5c;font-variant-numeric:tabular-nums}

@@ -1,4 +1,4 @@
-import { CameraOutlined, CloudUploadOutlined, ExclamationCircleOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CameraOutlined, CloudUploadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Descriptions, Empty, Form, Image, Input, InputNumber, List, Modal, Radio, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -64,6 +64,7 @@ type VideoChannel = {
   status: string;
   last_frame_at: string | null;
   last_error: string;
+  preview_video_path: string;
   note: string;
 };
 
@@ -163,6 +164,14 @@ const GAUGE_TYPE: Record<string, string> = {
   virtual: '虚拟水尺',
 };
 
+const SOURCE_LABEL: Record<string, { text: string; color: string }> = {
+  sample: { text: '离线样例', color: 'orange' },
+  simulated: { text: '模拟演示', color: 'purple' },
+  algorithm: { text: '算法识别', color: 'blue' },
+  manual: { text: '人工录入', color: 'green' },
+  ingested: { text: '外部接入', color: 'default' },
+};
+
 const DIAGNOSTIC_COLOR: Record<string, string> = { error: 'red', warn: 'orange', info: 'blue' };
 
 function levelText(value: number | null | undefined): string {
@@ -185,7 +194,7 @@ export function VideoGaugePage() {
   const canRecognize = user?.role !== 'viewer';
   const [selected, setSelected] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState('points');
-  const [imageMode, setImageMode] = useState<'annotated' | 'original'>('annotated');
+  const [imageMode, setImageMode] = useState<'video' | 'annotated' | 'original'>('video');
   const [recognizeOpen, setRecognizeOpen] = useState(false);
   const [reviewing, setReviewing] = useState<GaugeReading | null>(null);
   const [recognizeForm] = Form.useForm();
@@ -286,20 +295,23 @@ export function VideoGaugePage() {
   const failedReadings = (points.data || []).reduce((sum, item) => sum + item.failed_24h, 0);
   const pendingReviews = (points.data || []).reduce((sum, item) => sum + item.pending_reviews, 0);
   const onlineChannels = (channels.data || []).filter((item) => item.status === 'online').length;
-  const problemItems = allDiagnostics.filter((item) => item.level !== 'info');
+  const problemItems = allDiagnostics.filter((item) => item.level === 'error');
 
   function openReview(row: GaugeReading) {
     setReviewing(row);
     reviewForm.setFieldsValue({ decision: 'confirmed', value_m: row.level_m ?? undefined, note: '' });
   }
 
-  const snapshot = latest ? (imageMode === 'annotated' ? latest.annotated_path : latest.image_path) : '';
+  const previewVideo = detail.data?.channel?.preview_video_path || '';
+  const hasPreviewVideo = Boolean(previewVideo);
+  const mode = imageMode === 'video' && !hasPreviewVideo ? 'annotated' : imageMode;
+  const snapshot = latest ? (mode === 'annotated' ? latest.annotated_path : latest.image_path) : '';
 
   return (
     <div className="page-wrap vg-page">
       <PageHeader
         title="视频水尺"
-        description="水尺点位、识别记录与人工复核；未接实时视频时不展示直播画面"
+        description="水尺点位、识别记录与人工复核"
         extra={
           <Space wrap>
             <Tag color={onlineChannels > 0 ? 'success' : 'default'}>{onlineChannels > 0 ? '视频已接入' : '实时视频未接入'}</Tag>
@@ -311,19 +323,12 @@ export function VideoGaugePage() {
         }
       />
 
-      <Alert
-        type={onlineChannels > 0 ? 'success' : 'info'}
-        showIcon
-        message={onlineChannels > 0 ? '视频通道已接入，识别记录仍由本地 gauge 服务生成' : '识别由本地 gauge 服务完成，平台只做同源代理、留痕和复核'}
-        description={onlineChannels > 0 ? '实时视频接入后，抓拍帧、云台和预置位按通道状态展示；读数仍需人工复核或现场比测。' : 'gauge 服务未启动时，页面只提示服务未启动，不生成读数。样例记录来自仓库内离线样图，不冒充现场实时抓拍。'}
-      />
-
       <Row gutter={[12, 12]} className="section-row">
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="水尺点位" value={points.data?.length || 0} /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="在线视频通道" value={`${onlineChannels}/${channels.data?.length || 0}`} /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="24h 识别成功率" value={totalReadings ? Math.round(((totalReadings - failedReadings) / totalReadings) * 100) : 0} suffix="%" /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="待复核" value={pendingReviews} /></Card></Col>
-        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="诊断待办" value={problemItems.length} /></Card></Col>
+        <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="异常" value={problemItems.length} /></Card></Col>
         <Col xl={4} md={8} xs={12}><Card size="small"><Statistic title="最近识别" value={latest ? formatBusinessTime(latest.captured_at).slice(5) : '暂无'} valueStyle={{ fontSize: 18, whiteSpace: 'nowrap' }} /></Card></Col>
       </Row>
 
@@ -335,27 +340,25 @@ export function VideoGaugePage() {
             key: 'points',
             label: '点位值守',
             children: (
-              <Row gutter={[16, 16]}>
-                <Col xl={7} lg={9} span={24}>
-                  <Card title="水尺点位" size="small" loading={points.isLoading}>
+              <>
+                <Card title="水尺点位" size="small" loading={points.isLoading}>
                     {points.isError ? <Alert type="error" showIcon message="点位加载失败" /> : !points.data?.length ? (
                       <Empty description="尚未登记视频水尺点位" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                     ) : (
-                      <div className="vg-point-list">
+                      <div className="vg-point-grid">
                         {points.data.map((item) => {
                           const state = pointState(item);
                           return (
-                            <button key={item.station_id} type="button" className={`vg-point${item.station_id === activeId ? ' is-active' : ''}`} onClick={() => { setSelected(item.station_id); setImageMode('annotated'); }}>
+                            <button key={item.station_id} type="button" className={`vg-point${item.station_id === activeId ? ' is-active' : ''}`} onClick={() => { setSelected(item.station_id); setImageMode('video'); }}>
                               <div className="vg-point-head">
                                 <span className="vg-point-name">{item.station_name}</span>
                                 <Tag color={state.color}>{state.text}</Tag>
                               </div>
-                              <div className="vg-point-meta">{item.station_code} · {item.channel_name || '未登记通道'}</div>
+                              <div className="vg-point-meta" title={`${item.station_code} · ${item.channel_name || '未登记通道'}`}>{item.station_code} · {item.channel_name || '未登记通道'}</div>
                               <div className="vg-point-value">{levelText(item.latest?.level_m)}<small>m</small></div>
                               <div className="vg-point-tags">
-                                {item.latest?.source === 'sample' && <Tag color="orange">离线样例</Tag>}
+                                {item.latest?.source && SOURCE_LABEL[item.latest.source] && <Tag color={SOURCE_LABEL[item.latest.source].color}>{SOURCE_LABEL[item.latest.source].text}</Tag>}
                                 {item.channel_status !== 'online' && <Tag>视频未接入</Tag>}
-                                {!item.comparable && <Tag color="gold">基值未标定</Tag>}
                                 {item.pending_reviews > 0 && <Tag color="gold">{item.pending_reviews} 条待复核</Tag>}
                               </div>
                             </button>
@@ -364,26 +367,30 @@ export function VideoGaugePage() {
                       </div>
                     )}
                   </Card>
-                  <Card size="small" className="section-row" title="落点说明">
-                    <Typography.Paragraph type="secondary" className="vg-note">
-                      视频水尺按“点位”管理：一路摄像机 + 一套水尺标定 + 一组识别记录。实时视频、云台和预置位未接入前，只展示已留存的识别记录。
-                    </Typography.Paragraph>
-                  </Card>
-                </Col>
-                <Col xl={17} lg={15} span={24}>
+                <div className="section-row">
                   {!activeId ? <Card><Empty description="先登记一个水尺点位" /></Card> : detail.isError ? <Alert type="error" showIcon message="点位详情加载失败" /> : (
                     <Card
                       loading={detail.isLoading}
-                      title={<Space wrap><span>{point?.station_name || '水尺点位'}</span>{point?.latest?.source === 'sample' && <Tag color="orange">离线样例</Tag>}{point && !point.comparable && <Tag color="gold">基值未标定</Tag>}</Space>}
-                      extra={<Space wrap><Radio.Group size="small" value={imageMode} onChange={(event) => setImageMode(event.target.value)} options={[{ label: '标注图', value: 'annotated' }, { label: '原图', value: 'original' }]} /><Button size="small" icon={<ReloadOutlined />} onClick={() => void detail.refetch()}>刷新</Button></Space>}
+                      title={<Space wrap><span>{point?.station_name || '水尺点位'}</span>{point?.latest?.source && SOURCE_LABEL[point.latest.source] && <Tag color={SOURCE_LABEL[point.latest.source].color}>{SOURCE_LABEL[point.latest.source].text}</Tag>}{point && !point.comparable && <Tag color="gold">基值未标定</Tag>}</Space>}
+                      extra={<Space wrap><Radio.Group size="small" value={mode} onChange={(event) => setImageMode(event.target.value)} options={[...(hasPreviewVideo ? [{ label: '演示视频', value: 'video' }] : []), { label: '标注图', value: 'annotated' }, { label: '原图', value: 'original' }]} /><Button size="small" icon={<ReloadOutlined />} onClick={() => void detail.refetch()}>刷新</Button></Space>}
                     >
                       <Row gutter={[16, 16]}>
                         <Col xl={13} span={24}>
                           <div className="vg-snapshot">
-                            {snapshot ? <Image src={snapshot} alt="水尺识别画面" className="vg-snapshot-image" /> : <Empty description="暂无识别画面" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                            {mode === 'video' && hasPreviewVideo ? (
+                              <video className="vg-snapshot-video" src={previewVideo} controls autoPlay muted loop playsInline />
+                            ) : snapshot ? (
+                              <Image src={snapshot} alt="水尺识别画面" className="vg-snapshot-image" />
+                            ) : <Empty description="暂无识别画面" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
                           </div>
                           <Typography.Paragraph type="secondary" className="vg-note">
-                            {latest?.source === 'sample' ? '仓库内离线样图，不是现场实时抓拍；样图水印为曹家河水位站 2021-05-07，与当前水库无关。' : latest ? '上传图片的识别画面。' : '尚未运行识别。'}
+                            {mode === 'video' && hasPreviewVideo
+                              ? '演示视频由样图多帧合成，用于展示识别过程；不是现场直播，不代表实时水位。'
+                              : latest?.source === 'sample'
+                                ? '仓库内离线样图，不是现场实时抓拍；样图水印为曹家河水位站 2021-05-07，与当前水库无关。'
+                                : latest?.source === 'simulated'
+                                  ? '模拟演示图，由脚本生成并由真实算法识别，不是现场照片。'
+                                  : latest ? '上传图片的识别画面。' : '尚未运行识别。'}
                           </Typography.Paragraph>
                         </Col>
                         <Col xl={11} span={24}>
@@ -392,7 +399,7 @@ export function VideoGaugePage() {
                             <div className={`vg-reading-value${latest?.level_m == null ? ' is-empty' : ''}`}>{levelText(latest?.level_m)}<span>m</span></div>
                             <Space wrap size={6}>
                               {latest && <Tag color={READING_STATUS[latest.status]?.color}>{READING_STATUS[latest.status]?.text || latest.status}</Tag>}
-                              {latest?.source === 'sample' && <Tag color="orange">离线样例</Tag>}
+                              {latest?.source && SOURCE_LABEL[latest.source] && <Tag color={SOURCE_LABEL[latest.source].color}>{SOURCE_LABEL[latest.source].text}</Tag>}
                               {latest && <Tag color={REVIEW_STATUS[latest.review_status]?.color}>{REVIEW_STATUS[latest.review_status]?.text || latest.review_status}</Tag>}
                             </Space>
                             <div className="vg-reading-meta">
@@ -467,8 +474,8 @@ export function VideoGaugePage() {
                       </Card>
                     </Card>
                   )}
-                </Col>
-              </Row>
+                </div>
+              </>
             ),
           },
           {
@@ -492,9 +499,7 @@ export function VideoGaugePage() {
                       ]}
                       expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary" className="vg-note">{row.note || '未登记说明'}；通道编号：{row.channel_ref || '未填写'}。</Typography.Paragraph> }}
                     />
-                    <Typography.Paragraph type="secondary" className="vg-note">
-                      实时视频、云台和预置位需要 GB28181/WVP 或 ONVIF 接入；未接入前不提供“转动摄像头”等假操作。接入后在此登记通道编号、预置位和画面质量状态。
-                    </Typography.Paragraph>
+                    <Typography.Paragraph type="secondary" className="vg-note">云台与预置位需 GB28181/WVP 或 ONVIF 接入。</Typography.Paragraph>
                   </Card>
                 </Col>
                 <Col xl={10} span={24}>
@@ -555,9 +560,6 @@ export function VideoGaugePage() {
                   ]}
                   locale={{ emptyText: '当前没有诊断项' }}
                 />
-                <Typography.Paragraph type="secondary" className="vg-note">
-                  诊断覆盖：视频通道未接入/离线、标定未完成、最近识别未出数、待复核、相邻读数跳变。真实视频链路接入后，再补画面冻结、遮挡和夜间质量检查。
-                </Typography.Paragraph>
               </Card>
             ),
           },
@@ -565,7 +567,7 @@ export function VideoGaugePage() {
       />
 
       <Modal title="识别样图" open={recognizeOpen} onCancel={() => setRecognizeOpen(false)} onOk={() => void recognizeForm.submit()} okText="开始识别" confirmLoading={recognize.isPending} destroyOnClose>
-        <Alert type="warning" showIcon message="单帧识别，不是实时视频" description="识别结果会作为一条样例记录留痕；多柱样图预期返回“未出数”，用于验证算法不臆测单位。" />
+        <Alert type="warning" showIcon message="单帧识别，不是实时视频" description="识别结果会作为样例记录留痕；多柱样图预期返回“未出数”。" />
         <Form name="gauge-recognize" form={recognizeForm} layout="vertical" className="section-row" onFinish={(values) => recognize.mutate(values)}>
           <Form.Item name="sample_id" label="样图" rules={[{ required: true }]}>
             <Select options={[{ value: 'camera', label: '摄像头样图（小数 E 形尺）' }, { value: 'pillars', label: '多柱样图（整数刻度，应拒绝读数）' }]} />
@@ -575,7 +577,7 @@ export function VideoGaugePage() {
       </Modal>
 
       <Modal title="人工复核" open={Boolean(reviewing)} onCancel={() => setReviewing(null)} onOk={() => void reviewForm.submit()} okText="保存复核" confirmLoading={review.isPending} destroyOnClose>
-        <Typography.Paragraph type="secondary">复核会记录当前账号和时间，作为现场比测与验收证据；不会覆盖算法原始读数。</Typography.Paragraph>
+        <Typography.Paragraph type="secondary">复核会记录账号与时间，不覆盖算法原始读数。</Typography.Paragraph>
         <Form name="gauge-review" form={reviewForm} layout="vertical" onFinish={(values) => reviewing && review.mutate({ id: reviewing.id, values })}>
           <Form.Item name="decision" label="复核结论" rules={[{ required: true }]}>
             <Radio.Group options={[{ value: 'confirmed', label: '认可读数' }, { value: 'corrected', label: '填写人工读数' }, { value: 'rejected', label: '判定无效' }]} />
@@ -587,15 +589,6 @@ export function VideoGaugePage() {
         </Form>
       </Modal>
 
-      <Card size="small" className="section-row" title="能力与边界">
-        <Descriptions column={1} size="small">
-          <Descriptions.Item label="当前能力"><Space wrap><Tag color="success">单帧水尺识别</Tag><Tag color="success">识别记录留痕</Tag><Tag color="success">人工复核与修正</Tag><Tag color="success">异常诊断</Tag><Tag color="success">标定台账</Tag></Space></Descriptions.Item>
-          <Descriptions.Item label="未接入"><Space wrap><Tag>GB28181 / WVP 实时视频</Tag><Tag>云台、预置位与巡航</Tag><Tag>录像与视频切片</Tag><Tag>现场真值标定与 ±2cm 比测</Tag></Space></Descriptions.Item>
-          <Descriptions.Item label="适用尺型">当前只验证小数 E 形尺；短尺、长尺、分段、水泥、斜式、方块和虚拟水尺需要现场样本与标定后才能承诺。</Descriptions.Item>
-          <Descriptions.Item label="不做的事">不把样例读数当作实时水位，不伪造直播画面、观测时间或连续读数，不发送正式预警。</Descriptions.Item>
-        </Descriptions>
-        {allDiagnostics.some((item) => item.code === 'channel_not_configured') && <Alert type="info" showIcon icon={<ExclamationCircleOutlined />} message="真实视频链路尚未接入" description="当前页面用于管理水尺点位、识别记录和复核流程；接入 GB28181/WVP 后再启用直播、云台、预置位和视频切片。" />}
-      </Card>
     </div>
   );
 }

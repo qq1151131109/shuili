@@ -49,3 +49,11 @@ def test_video_gauge_sample_assets_are_available(client):
             assert image.status_code == 200
             assert image.headers["content-type"].startswith("image/")
             assert len(image.content) > 10_000
+    for path in ("/video-gauge/simulated-gauge.jpg", "/video-gauge/simulated-annotated.jpg"):
+        image = client.get(path)
+        assert image.status_code == 200
+        assert image.headers["content-type"].startswith("image/")
+    video = client.get("/video-gauge/demo-camera.mp4")
+    assert video.status_code == 200
+    assert video.headers["content-type"] == "video/mp4"
+    assert len(video.content) > 200_000

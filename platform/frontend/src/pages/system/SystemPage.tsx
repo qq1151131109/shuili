@@ -76,7 +76,6 @@ export function SystemPage() {
       </Card>
       <Card className="section-row" title="待外部依赖能力" extra={<Tag color="warning">{meta.data?.pending?.length || 0} 项</Tag>}>
         <Space wrap>{(meta.data?.pending || []).map((item) => <Tag key={item} color="orange">{item}</Tag>)}</Space>
-        <Typography.Paragraph type="secondary" className="boundary-note">这些能力依赖真实设备、视频平台、等保测评或专业模型，未完成前不会在界面伪造结果。</Typography.Paragraph>
       </Card>
       <Card className="section-row" title="关键运行指标">
         {metricsError && <Alert type="warning" showIcon message={metricsError} />}

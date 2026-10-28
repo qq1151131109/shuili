@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import io
+from pathlib import Path
 from types import SimpleNamespace
 
 from PIL import Image
@@ -9,9 +10,13 @@ from PIL import Image
 from app.api import video_gauge
 
 
-def _upstream_station(client, headers, site_id: int) -> dict:
+def _station(client, headers, site_id: int, code: str) -> dict:
     stations = client.get(f"/api/stations?site_id={site_id}", headers=headers).json()
-    return next(station for station in stations if station["code"] == "QS-WL-UP")
+    return next(station for station in stations if station["code"] == code)
+
+
+def _upstream_station(client, headers, site_id: int) -> dict:
+    return _station(client, headers, site_id, "QS-WL-UP")
 
 
 def _first_reading(client, headers, site_id: int) -> tuple[dict, dict]:
@@ -26,17 +31,32 @@ def test_points_expose_sample_records_but_not_fake_realtime(client, admin_header
     res = client.get(f"/api/video-gauge/points?site_id={site_id}", headers=admin_headers)
     assert res.status_code == 200, res.text
     points = res.json()
-    assert len(points) == 1
-    point = points[0]
-    assert point["station_code"] == "QS-WL-UP"
+    assert len(points) == 4
+    by_code = {point["station_code"]: point for point in points}
+    assert set(by_code) == {"QS-WL-UP", "QS-WL-DOWN", "QS-VIDEO-SPILL", "QS-VIDEO-OUTLET"}
+
+    point = by_code["QS-WL-UP"]
     assert point["calibration_status"] == "sample"
     assert point["comparable"] is False
     assert point["channel_status"] == "not_configured"
-    assert point["readings_24h"] >= 2
-    assert point["pending_reviews"] >= 1
+    assert point["readings_24h"] == 1
+    assert point["pending_reviews"] == 1
     assert point["latest"]["source"] == "sample"
     assert point["latest"]["status"] == "estimated"
     assert 0.3 < point["latest"]["level_m"] < 0.4
+
+    downstream = by_code["QS-WL-DOWN"]
+    assert downstream["latest"]["status"] == "unreadable"
+    assert downstream["latest"]["level_m"] is None
+
+    spillway = by_code["QS-VIDEO-SPILL"]
+    assert spillway["latest"]["source"] == "simulated"
+    assert spillway["latest"]["status"] == "estimated"
+    assert 0.70 < spillway["latest"]["level_m"] < 0.77
+
+    outlet = by_code["QS-VIDEO-OUTLET"]
+    assert outlet["latest"] is None
+    assert outlet["readings_24h"] == 0
 
 
 def test_point_detail_keeps_diagnosis_and_compare(client, admin_headers, site_id):
@@ -53,16 +73,20 @@ def test_point_detail_keeps_diagnosis_and_compare(client, admin_headers, site_id
     assert reading["image_path"].startswith("/video-gauge/")
     codes = {item["code"] for item in body["diagnostics"]}
     assert {"channel_not_configured", "calibration_pending"} <= codes
+    assert body["channel"]["preview_video_path"] == "/video-gauge/demo-camera.mp4"
+    video = Path(__file__).resolve().parents[1] / "app/static/video-gauge/demo-camera.mp4"
+    assert video.stat().st_size > 200_000
 
 
 def test_unreadable_sample_is_recorded_without_invented_level(client, admin_headers, site_id):
-    body, _ = _first_reading(client, admin_headers, site_id)
-    pillars = [row for row in body["readings"] if row["image_path"].endswith("pillars-original.jpg")]
-    assert pillars, body["readings"]
-    assert pillars[0]["status"] == "unreadable"
-    assert pillars[0]["level_m"] is None
-    assert pillars[0]["review_status"] == "not_required"
-    assert "单位" in pillars[0]["reason"]
+    station = _station(client, admin_headers, site_id, "QS-WL-DOWN")
+    body = client.get(f"/api/video-gauge/points/{station['id']}?site_id={site_id}", headers=admin_headers).json()
+    pillars = body["readings"][0]
+    assert pillars["status"] == "unreadable"
+    assert pillars["level_m"] is None
+    assert pillars["review_status"] == "not_required"
+    assert "单位" in pillars["reason"]
+    assert body["point"]["station_code"] == "QS-WL-DOWN"
 
 
 def test_calibration_requires_base_before_becoming_comparable(client, admin_headers, site_id):

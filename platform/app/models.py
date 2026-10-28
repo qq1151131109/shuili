@@ -813,6 +813,8 @@ class VideoChannel(Base):
     status: Mapped[str] = mapped_column(String(16), default="not_configured", index=True)
     last_frame_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_error: Mapped[str] = mapped_column(String(255), default="")
+    # 演示/回放视频（同源静态文件）；不是实时流，接入 GB28181 后改用播放地址
+    preview_video_path: Mapped[str] = mapped_column(String(255), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 

@@ -308,7 +308,7 @@ export function OperationsPage() {
         />
       </>}
 
-      <QrModal open={Boolean(qrAsset)} title={`资产二维码 · ${qrAsset?.name || ''}`} value={`asset:${qrAsset?.code || ''}`} description="扫码可读取资产编码；现场巡检和盘点时使用。二维码由平台本地生成，不依赖外部服务。" onClose={() => setQrAsset(null)} />
+      <QrModal open={Boolean(qrAsset)} title={`资产二维码 · ${qrAsset?.name || ''}`} value={`asset:${qrAsset?.code || ''}`} description="扫码可读取资产编码，用于现场巡检和盘点。" onClose={() => setQrAsset(null)} />
       <Modal title={editingAsset ? `编辑资产 · ${editingAsset.name}` : '登记资产'} open={assetOpen} onCancel={() => { setAssetOpen(false); setEditingAsset(null); }} onOk={() => void assetForm.submit()} okText="保存" width={720} destroyOnClose>
         <Form form={assetForm} layout="vertical" onFinish={saveAsset}>
           <Row gutter={12}><Col span={12}><Form.Item name="code" label="资产编码" rules={[{ required: true }]}><Input disabled={Boolean(editingAsset)} /></Form.Item></Col><Col span={12}><Form.Item name="name" label="资产名称" rules={[{ required: true }]}><Input /></Form.Item></Col></Row>
