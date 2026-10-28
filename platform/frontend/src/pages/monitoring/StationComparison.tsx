@@ -64,6 +64,6 @@ export function StationComparison({ stations, siteId, hours, windowStart, window
         </Card>;
       })}
     </div>
-    <Typography.Paragraph className="monitor-data-note">雨量累计覆盖完整所选时段的有效观测；过程线每站最多展示最近 2000 条，裁剪时在卡片标明。缺测处断开，不以零值补齐。</Typography.Paragraph>
+    <Typography.Paragraph className="monitor-data-note">{stations.some((station) => station.metric === 'rainfall') ? '雨量累计覆盖完整所选时段的有效观测；' : ''}过程线每站最多展示最近 2000 条，裁剪时在卡片标明。缺测处断开，不以零值补齐。</Typography.Paragraph>
   </section>;
 }
