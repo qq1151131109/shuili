@@ -15,6 +15,9 @@ const categories = [
   { value: 'dike', label: '堤防' }, { value: 'slope', label: '边坡' }, { value: 'other', label: '其他' },
 ];
 
+// 经纬度只保留到 6 位（约 0.1 米），去掉浮点运算产生的多余尾数。
+const formatCoord = (value: number) => Number(value.toFixed(6)).toString();
+
 export function InspectionSetupPage() {
   const { user } = useAuth();
   const { siteId } = useSite();
@@ -88,15 +91,15 @@ export function InspectionSetupPage() {
             children: (
               <Card extra={<Space><Button icon={<DownloadOutlined />} onClick={() => exportCsv('巡检点位.csv', ['编码', '名称', '类别', '二维码令牌', '经度', '纬度', '状态'], (points.data || []).map((point) => [point.code, point.name, enumLabel(point.category), point.qr_token, point.lon ?? '', point.lat ?? '', point.active ? '启用' : '停用']))}>导出 CSV</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setPointOpen(true)}>新增点位</Button></Space>}>
                 <Table<InspectionPoint>
-                  rowKey="id" loading={points.isLoading} dataSource={points.data || []} scroll={{ x: 900 }}
+                  rowKey="id" loading={points.isLoading} dataSource={points.data || []} scroll={{ x: 946 }}
                   columns={[
-                    { title: '编码', dataIndex: 'code', width: 140 },
-                    { title: '名称', dataIndex: 'name', width: 180 },
-                    { title: '类别', dataIndex: 'category', width: 110, render: (value: string) => enumLabel(value) },
-                    { title: '隐患类型', dataIndex: 'hazard_types', render: (value: string[]) => value?.length ? value.join('、') : '—' },
-                    { title: '二维码令牌', dataIndex: 'qr_token', width: 220, render: (value: string, row) => <Space><Typography.Text copyable={{ text: value }} code>{value}</Typography.Text><Button size="small" type="link" onClick={() => setQrPoint(row)}>二维码</Button></Space> },
-                    { title: '坐标', width: 170, render: (_value, row) => row.lon && row.lat ? `${row.lon}, ${row.lat}` : '未登记' },
-                    { title: '状态', dataIndex: 'active', width: 80, render: (value: boolean) => <Tag color={value ? 'success' : 'default'}>{value ? '启用' : '停用'}</Tag> },
+                    { title: '编码', dataIndex: 'code', width: 100 },
+                    { title: '名称', dataIndex: 'name', width: 150, ellipsis: true },
+                    { title: '类别', dataIndex: 'category', width: 88, render: (value: string) => enumLabel(value) },
+                    { title: '隐患类型', dataIndex: 'hazard_types', width: 198, render: (value: string[]) => value?.length ? <span title={value.join('、')}>{value.join('、')}</span> : '—' },
+                    { title: '二维码令牌', dataIndex: 'qr_token', width: 210, render: (value: string, row) => <Space><Typography.Text copyable={{ text: value }} code>{value}</Typography.Text><Button size="small" type="link" onClick={() => setQrPoint(row)}>二维码</Button></Space> },
+                    { title: '坐标', width: 130, render: (_value, row) => row.lon != null && row.lat != null ? `${formatCoord(row.lon)}, ${formatCoord(row.lat)}` : '未登记' },
+                    { title: '状态', dataIndex: 'active', width: 70, render: (value: boolean) => <Tag color={value ? 'success' : 'default'}>{value ? '启用' : '停用'}</Tag> },
                   ]}
                   locale={{ emptyText: '暂无巡检点位' }}
                 />
