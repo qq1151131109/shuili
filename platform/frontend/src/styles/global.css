@@ -104,6 +104,8 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .overview-alarm>.ant-space:first-child{flex:1;min-width:0}
 .overview-alarm>.ant-space:last-child{flex-shrink:0}
 .overview-alarm .ant-space-item{min-width:0}
+.overview-alarm.alarm-clickable{cursor:pointer;border-radius:6px;transition:background .15s}
+.overview-alarm.alarm-clickable:hover{background:#f2f8fa}
 .station-strip{display:flex;flex-wrap:wrap;gap:8px}
 .station-chip{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid #e3e9ef;border-radius:999px;background:#fff;font-size:12px;cursor:pointer}
 .station-chip:hover{border-color:#1684a5}
@@ -139,6 +141,8 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .today-todo span{font-size:12px;color:#7c8b98}
 .today-todo strong{font-size:20px;line-height:1.1;font-variant-numeric:tabular-nums}
 .today-todo small{font-size:11px;color:#9a6a12}
+.today-todo .todo-clickable{cursor:pointer;transition:background .15s,border-color .15s;border:1px solid transparent}
+.today-todo .todo-clickable:hover{background:#f0f7fa;border-color:#bfd8e4}
 .quick-actions{margin-top:2px}
 @media (max-width:600px){.today-todo{grid-template-columns:repeat(2,minmax(0,1fr))}}
 

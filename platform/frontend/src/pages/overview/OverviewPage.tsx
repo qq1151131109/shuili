@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Col, Empty, Popover, Progress, Row, Space, Table, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
+import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
@@ -97,6 +98,7 @@ function sinceLabel(lastSeen?: string | null): string {
 export function OverviewPage() {
   const { siteId, site, stations, sites, setSiteId } = useSite();
   const navigate = useNavigate();
+  const stationStripRef = useRef<HTMLDivElement>(null);
   const overview = useQuery({
     queryKey: ['overview', siteId],
     queryFn: () => api<Overview>(`/api/dashboard/overview?site_id=${siteId}`),
@@ -243,10 +245,10 @@ export function OverviewPage() {
               </div>
             </div>
             <div className="today-todo">
-              <div><span>待确认预警</span><strong>{unacked}</strong></div>
-              <div><span>巡检待办</span><strong>{data?.inspection_open_tasks ?? 0}</strong><small>逾期 {data?.inspection_overdue_tasks ?? 0}</small></div>
-              <div><span>未闭环隐患</span><strong>{data?.hazards_open ?? 0}</strong></div>
-              <div><span>离线测站</span><strong>{offline.length}</strong></div>
+              <div className="todo-clickable" role="link" title="查看未处置预警" onClick={() => navigate('/alarms?status=open')}><span>待确认预警</span><strong>{unacked}</strong></div>
+              <div className="todo-clickable" role="link" title="查看待办巡检任务" onClick={() => navigate('/inspection?task=active')}><span>巡检待办</span><strong>{data?.inspection_open_tasks ?? 0}</strong><small>逾期 {data?.inspection_overdue_tasks ?? 0}</small></div>
+              <div className="todo-clickable" role="link" title="查看未闭环隐患" onClick={() => navigate('/inspection?view=hazards')}><span>未闭环隐患</span><strong>{data?.hazards_open ?? 0}</strong></div>
+              <div className="todo-clickable" role="link" title="查看离线测站" onClick={() => stationStripRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}><span>离线测站</span><strong>{offline.length}</strong></div>
             </div>
             <Space wrap className="quick-actions">
               <Button size="small" type="primary" onClick={() => navigate('/alarms')}>处置预警</Button>
@@ -259,7 +261,7 @@ export function OverviewPage() {
           <Card title={`最近预警 ${alarms.data?.length || 0} 条`} extra={<Typography.Link onClick={() => navigate('/alarms')}>全部</Typography.Link>}>
             <div className="overview-alarm-list">
               {(alarms.data || []).slice(0, 4).map((alarm) => (
-                <div className="overview-alarm" key={alarm.id}>
+                <div className="overview-alarm alarm-clickable" key={alarm.id} role="link" title="查看预警详情" onClick={() => navigate(`/alarms?focus=${alarm.id}`)}>
                   <Space size={6}>{levelTag(alarm.level)}<Typography.Text ellipsis={{ tooltip: alarm.message }}>{alarm.message}</Typography.Text></Space>
                   <Space size={6}>
                     {alarm.status === 'acked' && <Tag color="warning">已确认未闭环</Tag>}
@@ -296,7 +298,7 @@ export function OverviewPage() {
         </Card>
       )}
 
-      <Card title={`测站状态 ${online}/${stations.length} 在线`} className="section-row" extra={<Typography.Text type="secondary">点击测站查看最后到报时间；离线测站不参与实时结论</Typography.Text>}>
+      <Card ref={stationStripRef} title={`测站状态 ${online}/${stations.length} 在线`} className="section-row" extra={<Typography.Text type="secondary">点击测站查看最后到报时间；离线测站不参与实时结论</Typography.Text>}>
         <div className="station-strip">
           {stations.map((station) => (
             <Popover

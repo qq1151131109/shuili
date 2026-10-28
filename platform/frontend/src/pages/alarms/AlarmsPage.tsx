@@ -87,6 +87,18 @@ export function AlarmsPage() {
     setStatusFilter(value);
     setSearchParams(value === 'all' ? {} : { status: value === 'unclosed' ? 'open,acked' : value }, { replace: true });
   }
+
+  const focusId = searchParams.get('focus');
+  useEffect(() => {
+    if (!focusId || !alarms.data) return;
+    const target = [...(alarms.data || []), ...olderAlarms].find((row) => row.id === Number(focusId));
+    if (!target) return;
+    setSelected(target);
+    const next = new URLSearchParams(searchParams);
+    next.delete('focus');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusId, alarms.data]);
   const notificationRows = useMemo(() => [...(notifications.data || []), ...olderNotifications], [notifications.data, olderNotifications]);
 
   useEffect(() => {

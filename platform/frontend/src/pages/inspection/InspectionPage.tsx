@@ -33,6 +33,7 @@ import {
 import type { UploadFile } from 'antd/es/upload/interface';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
@@ -78,10 +79,21 @@ const taskTypeLabel = (value: string) => ({
   data: '数据质量巡检',
 }[value] || enumLabel(value));
 
+type TaskFilter = 'all' | 'active' | 'overdue' | 'done';
+const taskFilterLabels: Record<TaskFilter, string> = { all: '全部任务', active: '待办中', overdue: '已逾期', done: '已完成' };
+
 export function InspectionPage() {
   const { siteId, site } = useSite();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+  const hazardsView = searchParams.get('view') === 'hazards';
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>(() => {
+    const value = searchParams.get('task');
+    return value === 'active' || value === 'overdue' || value === 'done' ? value : 'all';
+  });
+  const [hazardOpenOnly, setHazardOpenOnly] = useState(hazardsView);
+  const hazardCardRef = useRef<HTMLDivElement>(null);
   const [taskId, setTaskId] = useState<number>();
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordStep, setRecordStep] = useState(0);
@@ -165,11 +177,22 @@ export function InspectionPage() {
     },
   });
 
-  const tasks = useMemo(() => tasksQuery.data || [], [tasksQuery.data]);
-  const routes = useMemo(() => routesQuery.data || [], [routesQuery.data]);
+  const tasks = useMemo(() => tasksQuery.data || [], [tasksQuery.data]);  const routes = useMemo(() => routesQuery.data || [], [routesQuery.data]);
   const points = useMemo(() => pointsQuery.data || [], [pointsQuery.data]);
   const hazards = useMemo(() => hazardsQuery.data || [], [hazardsQuery.data]);
-  const selectedTask = tasks.find((task) => task.id === taskId) || tasks[0];
+  const filteredTasks = useMemo(() => {
+    if (taskFilter === 'all') return tasks;
+    if (taskFilter === 'active') return tasks.filter((task) => ['pending', 'in_progress', 'overdue'].includes(task.status));
+    return tasks.filter((task) => task.status === taskFilter);
+  }, [tasks, taskFilter]);
+  const visibleHazards = useMemo(() => (hazardOpenOnly ? hazards.filter((hazard) => hazard.status !== 'closed') : hazards), [hazards, hazardOpenOnly]);
+  const selectedTask = tasks.find((task) => task.id === taskId) || filteredTasks[0] || tasks[0];
+
+  useEffect(() => {
+    if (hazardsView && hazardCardRef.current) {
+      hazardCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [hazardsView]);
   const selectedRoute = routes.find((route) => route.id === selectedTask?.route_id);
 
   useEffect(() => {
@@ -520,10 +543,14 @@ export function InspectionPage() {
       ) : (
         <Row gutter={[16, 16]}>
           <Col xs={24} xl={14}>
-            <Card title={`巡检任务 ${tasks.length} 项`} loading={tasksQuery.isLoading}>
+            <Card
+              title={<Space>巡检任务 {filteredTasks.length} 项<Select<TaskFilter> size="small" style={{ minWidth: 110 }} value={taskFilter} onChange={setTaskFilter} options={Object.entries(taskFilterLabels).map(([value, label]) => ({ value: value as TaskFilter, label }))} /></Space>}
+              extra={tasks.length !== filteredTasks.length ? <Typography.Text type="secondary">共 {tasks.length} 项，当前筛选 {filteredTasks.length} 项</Typography.Text> : null}
+              loading={tasksQuery.isLoading}
+            >
               <List
-                dataSource={tasks}
-                locale={{ emptyText: <Empty description="当前没有巡检任务" /> }}
+                dataSource={filteredTasks}
+                locale={{ emptyText: <Empty description={taskFilter === 'all' ? '当前没有巡检任务' : `当前筛选（${taskFilterLabels[taskFilter]}）下暂无任务`} /> }}
                 renderItem={(task) => {
                   const meta = statusMeta[task.status] || { color: 'default', label: enumLabel(task.status) };
                   return (
@@ -613,10 +640,15 @@ export function InspectionPage() {
           </Card>
         </Col>
         <Col xs={24} xl={10}>
-          <Card title={`隐患台账 ${hazards.length} 项`} loading={hazardsQuery.isLoading}>
+          <Card
+            ref={hazardCardRef}
+            title={<Space>隐患台账 {visibleHazards.length} 项{hazards.length !== visibleHazards.length ? <Typography.Text type="secondary">（共 {hazards.length} 项）</Typography.Text> : null}</Space>}
+            extra={<Select size="small" style={{ minWidth: 96 }} value={hazardOpenOnly ? 'open' : 'all'} onChange={(value) => setHazardOpenOnly(value === 'open')} options={[{ value: 'open', label: '未闭环' }, { value: 'all', label: '全部' }]} />}
+            loading={hazardsQuery.isLoading}
+          >
             <List
-              dataSource={hazards}
-              locale={{ emptyText: <Empty description="暂无隐患" /> }}
+              dataSource={visibleHazards}
+              locale={{ emptyText: <Empty description={hazardOpenOnly ? '当前没有未闭环隐患' : '暂无隐患'} /> }}
               renderItem={(hazard) => (
                 <List.Item
                   actions={canManage && hazard.status !== 'closed' ? [
