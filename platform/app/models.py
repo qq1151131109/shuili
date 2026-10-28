@@ -713,6 +713,32 @@ class DischargeCurve(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
+class RainfallForecast(Base):
+    """预报面雨量：一次发布、逐时段雨量。
+
+    station_id 为空表示库区/流域面雨量，非空表示单站预报。source 记录来源
+    （demo/import/manual/provider），is_demo 让页面和告警明确标注演示预报，
+    避免把演示数据当成气象部门预报产品。
+    """
+
+    __tablename__ = "rainfall_forecasts"
+    __table_args__ = (Index("ix_rainfall_forecast_site_valid", "site_id", "valid_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"), index=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    valid_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    mm: Mapped[float] = mapped_column(Float, default=0.0)
+    source: Mapped[str] = mapped_column(String(32), default="import", index=True)
+    method: Mapped[str] = mapped_column(String(32), default="areal")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(255), default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
 class ServiceLease(Base):
     """后台任务租约：多实例部署时保证升级叫应/省报只有一个实例执行。"""
 

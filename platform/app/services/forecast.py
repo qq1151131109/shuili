@@ -72,7 +72,8 @@ def _recent_rain(db: Session, site_id: int, hours: int = 3) -> float:
             )
         ).all()
         if rows:
-            totals.append(sum(row[0] for row in rows))
+            # 雨量累加不应为负；负值通常是设备/报文异常，按 0 处理并在质量巡检中单独暴露。
+            totals.append(max(0.0, sum(row[0] for row in rows)))
     return round(sum(totals) / len(totals), 2) if totals else 0.0
 
 
@@ -114,6 +115,13 @@ def _rain_profile(hours: int, total_mm: float | None, observed_3h: float) -> lis
     return [base * weight for weight in weights]
 
 
+def water_station(db: Session, site_id: int) -> Station | None:
+    """预报使用的库水位站：与预报外推保持同一口径。"""
+    return db.scalars(
+        select(Station).where(Station.site_id == site_id, Station.metric == "water_level").order_by(Station.id)
+    ).first()
+
+
 def build_forecast(
     db: Session,
     site: Site,
@@ -121,20 +129,28 @@ def build_forecast(
     rain_mm: float | None = None,
     runoff_coeff: float = 0.55,
     outflow_m3s: float | None = None,
+    *,
+    rain_profile: list[float] | None = None,
+    rain_meta: dict | None = None,
 ) -> dict:
     hours = max(1, min(72, hours))
     points = _recent_water(db, site.id, 6)
     if not points:
         return {"configured": False, "warning": "暂无近 6 小时水位观测，无法外推"}
     current_ts, current_level = points[-1]
-    station = db.scalars(
-        select(Station).where(Station.site_id == site.id, Station.metric == "water_level").order_by(Station.id)
-    ).first()
+    station = water_station(db, site.id)
     slope = _linear_slope(points)
     surface = _surface_area(site)
     catchment = _catchment_area(site)
     observed_rain = _recent_rain(db, site.id, 3)
-    profile = _rain_profile(hours, rain_mm, observed_rain)
+    if rain_profile is not None:
+        profile = [max(0.0, float(value)) for value in list(rain_profile)[:hours]]
+        if len(profile) < hours:
+            profile.extend([0.0] * (hours - len(profile)))
+        rain_source = (rain_meta or {}).get("source_short") or "预报面雨量"
+    else:
+        profile = _rain_profile(hours, rain_mm, observed_rain)
+        rain_source = "用户设定情景" if rain_mm is not None else "近期实测延续"
     total_rain = round(sum(profile), 2)
     curve = _curve(db, site.id, station.id if station else None)
     base_outflow = _curve_flow(curve, current_level) if outflow_m3s is None else max(0.0, outflow_m3s)
@@ -211,6 +227,34 @@ def build_forecast(
         warnings.append("当前水位超出水位-流量曲线适用范围，出库流量推算不可靠。")
     if hit_dead:
         warnings.append("演算触及死水位，实际调度受放水设施能力限制，结果偏保守。")
+    if rain_meta and rain_meta.get("is_demo"):
+        warnings.append("本次计算使用演示预报雨量，不是气象部门预报产品。")
+    if rain_meta and (rain_meta.get("fallback_hours") or 0) > 0:
+        warnings.append(
+            f"预报只覆盖约 {rain_meta.get('cover_hours')} 小时，之后按无雨延续，实际可能仍有降雨。"
+        )
+
+    assumptions = {
+        "hours": hours,
+        "surface_area_km2": surface,
+        "catchment_area_km2": catchment,
+        "runoff_coeff": runoff_coeff,
+        "rain_total_mm": total_rain,
+        "rain_source": rain_source,
+        "base_inflow_m3s": round(base_inflow, 3),
+        "base_outflow_m3s": round(base_outflow + recession, 3),
+        "outflow_source": "水位-流量曲线" if curve else "默认估计",
+        "curve_id": curve.id if curve else None,
+        "curve_calibrated": curve.calibrated if curve else False,
+    }
+    if rain_meta:
+        assumptions.update(
+            {
+                "rain_issued_at": rain_meta.get("issued_at"),
+                "rain_is_demo": bool(rain_meta.get("is_demo")),
+                "rain_cover_hours": rain_meta.get("cover_hours"),
+            }
+        )
 
     return {
         "configured": True,
@@ -223,19 +267,7 @@ def build_forecast(
             "trend_m_per_h": round(slope, 4),
             "observed_rain_3h_mm": observed_rain,
         },
-        "assumptions": {
-            "hours": hours,
-            "surface_area_km2": surface,
-            "catchment_area_km2": catchment,
-            "runoff_coeff": runoff_coeff,
-            "rain_total_mm": total_rain,
-            "rain_source": "用户设定情景" if rain_mm is not None else "近期实测延续",
-            "base_inflow_m3s": round(base_inflow, 3),
-            "base_outflow_m3s": round(base_outflow + recession, 3),
-            "outflow_source": "水位-流量曲线" if curve else "默认估计",
-            "curve_id": curve.id if curve else None,
-            "curve_calibrated": curve.calibrated if curve else False,
-        },
+        "assumptions": assumptions,
         "thresholds": {
             "dead_level": dead_level,
             "flood_limit_level": site.flood_limit_level,

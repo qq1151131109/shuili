@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import platform_now  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import Measurement, Site, Station  # noqa: E402
+from app.services.rainfall_forecast import seed_demo_forecast  # noqa: E402
 
 OFFSETS = {
     "QS-WL-UP": (-0.006, 0.004),
@@ -120,11 +121,13 @@ def main() -> None:
                     )
                 )
                 inserted += 1
+        forecast_points = seed_demo_forecast(db, site)
         db.commit()
         print(
             f"已刷新 {site.name}：{len(stations)} 个测站，{inserted} 条观测，"
             f"清除 {removed_mismatch} 条指标不一致记录；时间范围 {start:%m-%d %H:%M}–{now:%m-%d %H:%M}。"
         )
+        print(f"已刷新演示预报：{forecast_points} 个逐小时时段（非气象部门产品）。")
 
 
 if __name__ == "__main__":

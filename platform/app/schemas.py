@@ -1199,3 +1199,20 @@ class GaugePointDetailOut(BaseModel):
     readings: list[GaugeReadingOut]
     compare: dict[str, Any] | None = None
     diagnostics: list[GaugeDiagnosticOut] = Field(default_factory=list)
+
+
+# ---------- rainfall forecast ----------
+class RainfallForecastPointIn(BaseModel):
+    valid_at: datetime
+    mm: float = Field(ge=0, le=500)
+    interval_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class RainfallForecastIn(BaseModel):
+    site_id: int
+    issued_at: datetime | None = None
+    source: str = Field(default="import", min_length=1, max_length=32)
+    method: str = Field(default="areal", max_length=32)
+    station_id: int | None = None
+    note: str = Field(default="", max_length=255)
+    points: list[RainfallForecastPointIn] = Field(min_length=1, max_length=2000)

@@ -15,6 +15,7 @@ const FIELD_LABELS: Record<string, string> = {
   rain_mm: '雨量', inflow_m3s: '入流', outflow_m3s: '出流', gate_pct: '闸门开度', final_level: '期末水位', change: '水位变化',
   drop: '水位降幅', released_wan_m3: '下泄水量', time_to_flood_limit_h: '预计触及汛限', time_to_crest_h: '预计触及坝顶', max_outflow_m3s: '最大出流',
   station: '测站', metric: '指标', source: '来源', status: '状态', result: '结果', category: '类别', title: '标题', note: '说明', responsible: '责任人', location: '位置', unit: '单位',
+  rain_source: '雨量来源', rain_issued_at: '预报发布时间', rain_is_demo: '演示预报', rain_cover_hours: '预报覆盖时长 (小时)', rain_forecast_total_mm: '预报面雨量',
 };
 
 const ENUM_LABELS: Record<string, string> = {
@@ -28,7 +29,7 @@ const ENUM_LABELS: Record<string, string> = {
   in_stock: '在库', out_stock: '已出库', recycle: '回收', scrap: '报废',
   pending_approval: '待审批', approved: '已批准', rejected: '已驳回', cancelled: '已撤销',
   enabled: '已启用', disabled: '未启用', active: '启用', inactive: '停用', online: '在线', offline: '离线', material: '物资', equipment: '设备', system: '制度', training: '培训', funding: '资金', drill: '演练', review: '复核',
-  dam: '大坝', upstream_slope: '上游坝坡', downstream_slope: '下游坝坡', outlet: '放水涵管', toe: '坝脚', dike: '堤防', spillway: '溢洪道', power: '供电', other: '其他', rate: '变化率', trend: '趋势', threshold: '阈值', forecast: '外推预警', compound: '复合条件',
+  dam: '大坝', upstream_slope: '上游坝坡', downstream_slope: '下游坝坡', outlet: '放水涵管', toe: '坝脚', dike: '堤防', spillway: '溢洪道', power: '供电', other: '其他', rate: '变化率', trend: '趋势', threshold: '阈值', forecast: '外推预警', 'forecast-rainfall': '预报雨量预警', compound: '复合条件',
   controlled: '已管控', resolved: '已解决', ongoing: '进行中', wecom: '企业微信', webhook: '通知接口', sms: '短信', email: '邮件',
 };
 

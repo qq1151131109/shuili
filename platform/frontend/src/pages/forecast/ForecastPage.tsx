@@ -1,11 +1,12 @@
-import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Form, InputNumber, Row, Select, Spin, Table } from 'antd';
+import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Form, InputNumber, Row, Segmented, Select, Space, Spin, Statistic, Table, Tag, Typography } from 'antd';
 import type { TableProps } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
+import { useAuth } from '../../auth/AuthProvider';
 import { fieldLabel, formatBusinessTime, formatSummaryValue } from '../../utils/display';
 
 type ForecastParams = {
@@ -36,12 +37,45 @@ type RehearsalResult = {
   series?: ForecastPoint[];
   summary?: Record<string, unknown>;
 };
+type RainfallPoint = { ts: string; mm: number; cumulative_mm: number; interval_minutes: number };
+type RainfallForecastResult = {
+  available: boolean;
+  source?: string;
+  source_label?: string;
+  source_short?: string;
+  is_demo?: boolean;
+  method?: string;
+  method_label?: string;
+  issued_at?: string;
+  stale?: boolean;
+  stale_hours?: number;
+  valid_from?: string;
+  valid_to?: string;
+  points: RainfallPoint[];
+  totals?: Record<string, number>;
+  total_mm?: number;
+  note?: string;
+  reason?: string;
+  source_status?: string;
+};
+type ForecastWarningResult = {
+  created: boolean;
+  updated?: boolean;
+  closed?: boolean;
+  alarm_id?: number;
+  level?: number;
+  projected_value?: number;
+  projected_at?: string;
+  reason?: string;
+  message?: string;
+};
 
 const initialParams: ForecastParams = { hours: 24, runoff_coeff: 0.55, gate_pct: 50, rehearsal_hours: 12 };
 const fieldLabels: Record<string, string> = {
   level: '水位 (m)', ts: '观测时间', station: '测站', trend_m_per_h: '水位趋势 (m/h)', observed_rain_3h_mm: '近 3 小时雨量 (mm)',
   hours: '时长 (小时)', surface_area_km2: '库面面积 (km²)', catchment_area_km2: '集水面积 (km²)', runoff_coeff: '径流系数',
-  rain_total_mm: '情景总雨量 (mm)', rain_source: '雨量来源', base_inflow_m3s: '基础入库流量 (m³/s)', base_outflow_m3s: '出库流量 (m³/s)',
+  rain_total_mm: '情景总雨量 (mm)', rain_source: '雨量来源', rain_issued_at: '预报发布时间', rain_is_demo: '演示预报', rain_cover_hours: '预报覆盖时长 (小时)',
+  base_inflow_m3s: '基础入库流量 (m³/s)', base_outflow_m3s: '出库流量 (m³/s)',
   outflow_source: '出库流量来源', curve_id: '流量曲线编号', curve_calibrated: '流量曲线率定', dead_level: '死水位 (m)',
   flood_limit_level: '汛限水位 (m)', crest_elevation: '坝顶高程 (m)', max_level: '最高水位 (m)', min_level: '最低水位 (m)',
   final_level: '期末水位 (m)', change: '水位变化 (m)', volume_change_wan_m3: '库容变化 (万 m³)', time_to_flood_limit_h: '预计触及汛限 (小时)',
@@ -54,28 +88,86 @@ function formatValue(value: unknown): string {
   return formatSummaryValue(value);
 }
 
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function thresholdText(value: unknown): string {
+  const hours = asNumber(value);
+  return hours === undefined ? '未触及' : `${hours} 小时后`;
+}
+
+const TIME_KEYS = new Set(['ts', 'generated_at', 'issued_at', 'rain_issued_at', 'projected_at', 'acked_at', 'closed_at']);
+
 function StructuredDetails({ title, values }: { title: string; values?: Record<string, unknown> }) {
   const entries = Object.entries(values || {});
   return <Card title={title} size="small">
-    {entries.length ? <Descriptions size="small" column={{ xs: 1, sm: 2, xl: 3 }} bordered>
-      {entries.map(([key, value]) => <Descriptions.Item key={key} label={fieldLabels[key] || fieldLabel(key)}>{formatValue(value)}</Descriptions.Item>)}
+    {entries.length ? <Descriptions size="small" column={1} bordered>
+      {entries.map(([key, value]) => <Descriptions.Item key={key} label={fieldLabels[key] || fieldLabel(key)}>{TIME_KEYS.has(key) ? formatBusinessTime(value) : formatValue(value)}</Descriptions.Item>)}
     </Descriptions> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无数据" />}
   </Card>;
 }
 
-function ForecastChart({ data, loading, warning }: { data?: ForecastPoint[]; loading: boolean; warning?: string }) {
+function RainfallChart({ points }: { points: RainfallPoint[] }) {
+  const labels = points.map((point) => formatBusinessTime(point.ts).slice(5, 16));
+  const option = {
+    animation: false,
+    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => `${value} mm` },
+    legend: { data: ['逐时段雨量', '累计雨量'], top: 0 },
+    grid: { left: 8, right: 8, top: 34, bottom: 24, containLabel: true },
+    xAxis: { type: 'category', data: labels, axisLabel: { hideOverlap: true } },
+    yAxis: [
+      { type: 'value', name: 'mm', axisLabel: { formatter: (value: number) => value.toFixed(1) } },
+      { type: 'value', name: '累计 mm', splitLine: { show: false } },
+    ],
+    series: [
+      { name: '逐时段雨量', type: 'bar', data: points.map((point) => point.mm), itemStyle: { color: '#2f7fa8' } },
+      { name: '累计雨量', type: 'line', yAxisIndex: 1, data: points.map((point) => point.cumulative_mm), smooth: false, showSymbol: false, lineStyle: { width: 2, color: '#d97706' } },
+    ],
+  };
+  return <ReactECharts option={option} style={{ height: 220, width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />;
+}
+
+function ForecastChart({ data, loading, warning, thresholds }: { data?: ForecastPoint[]; loading: boolean; warning?: string; thresholds?: Record<string, unknown> }) {
   const points = data || [];
   if (loading && points.length === 0) return <Spin tip="正在获取预报数据…" />;
   if (points.length === 0) return <Empty description={warning || '暂无可绘制的水位预报数据'} />;
+  const flood = asNumber(thresholds?.flood_limit_level);
+  const crest = asNumber(thresholds?.crest_elevation);
+  const levels = points.map((point) => point.level).filter((value) => Number.isFinite(value));
+  const dataMin = levels.length ? Math.min(...levels) : 0;
+  const dataMax = levels.length ? Math.max(...levels) : 1;
+  // 阈值离预报范围太远时不强行拉长纵轴，否则过程线会被压成一条直线；阈值仍在上方“控制阈值”卡中展示。
+  const showFlood = flood !== undefined && flood <= dataMax + 2;
+  const showCrest = crest !== undefined && crest <= dataMax + 2;
+  const lowest = Math.min(dataMin, showFlood ? flood : dataMin);
+  const highest = Math.max(dataMax, showFlood ? flood : dataMax, showCrest ? crest : dataMax);
+  const rawSpan = Math.max(0.1, highest - lowest + 0.15);
+  const magnitude = 10 ** Math.floor(Math.log10(rawSpan / 5));
+  const ratio = rawSpan / 5 / magnitude;
+  const step = (ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10) * magnitude;
+  const axisMin = Math.floor((lowest - 0.05) / step) * step;
+  const axisMax = Math.ceil((highest + 0.05) / step) * step;
+  const markLines = [
+    ...(showFlood ? [{ yAxis: flood, label: { position: 'insideStartTop', formatter: `汛限 ${flood.toFixed(2)}` }, lineStyle: { color: '#d4380d', type: 'dashed' } }] : []),
+    ...(showCrest ? [{ yAxis: crest, label: { position: 'insideStartTop', formatter: `坝顶 ${crest.toFixed(2)}` }, lineStyle: { color: '#8c1d18', type: 'dashed' } }] : []),
+  ];
   const option = {
     color: ['#1677a6', '#e58b32', '#38a57a'],
     tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => `${value} m` },
     legend: { data: ['预报水位', '下界', '上界'] },
-    grid: { left: 62, right: 24, top: 42, bottom: 48 },
-    xAxis: { type: 'category', name: '预报小时', boundaryGap: false, data: points.map((point) => point.hour), axisLabel: { formatter: (value: string) => `${value} h` } },
-    yAxis: { type: 'value', name: '水位 (m)', scale: true },
+    grid: { left: 70, right: 24, top: 42, bottom: 56 },
+    xAxis: { type: 'category', boundaryGap: false, data: points.map((point) => point.hour), axisLabel: { formatter: (value: string) => `${value} h` } },
+    yAxis: {
+      type: 'value',
+      name: '水位 (m)',
+      min: axisMin,
+      max: axisMax,
+      interval: step,
+      axisLabel: { formatter: (value: number) => value.toFixed(step < 0.1 ? 2 : 1) },
+    },
     series: [
-      { name: '预报水位', type: 'line', smooth: false, connectNulls: false, showSymbol: true, symbolSize: 6, data: points.map((point) => point.level), lineStyle: { width: 2 } },
+      { name: '预报水位', type: 'line', smooth: false, connectNulls: false, showSymbol: true, symbolSize: 6, data: points.map((point) => point.level), lineStyle: { width: 2 }, markLine: { symbol: 'none', silent: true, data: markLines } },
       { name: '下界', type: 'line', smooth: false, connectNulls: false, showSymbol: false, data: points.map((point) => point.lower ?? null), lineStyle: { type: 'dashed', width: 1.5 } },
       { name: '上界', type: 'line', smooth: false, connectNulls: false, showSymbol: false, data: points.map((point) => point.upper ?? null), lineStyle: { type: 'dashed', width: 1.5 } },
     ],
@@ -102,14 +194,33 @@ const rehearsalColumns: TableProps<ForecastPoint>['columns'] = [
 
 export function ForecastPage() {
   const { siteId } = useSite();
+  const { user } = useAuth();
+  const canOperate = user?.role === 'admin' || user?.role === 'manager';
+  const client = useQueryClient();
   const [form] = Form.useForm<ForecastParams>();
   const [params, setParams] = useState<ForecastParams>(initialParams);
-  const forecast = useQuery({
-    queryKey: ['forecast-reservoir', siteId, params],
+  const [rainMode, setRainMode] = useState<'forecast' | 'scenario'>('forecast');
+  const [warningLoading, setWarningLoading] = useState(false);
+  const [warningResult, setWarningResult] = useState<ForecastWarningResult | null>(null);
+  const [warningError, setWarningError] = useState('');
+
+  const rainfall = useQuery({
+    queryKey: ['forecast-rainfall', siteId, 48],
     enabled: Boolean(siteId),
+    queryFn: () => api<RainfallForecastResult>(`/api/forecast/rainfall?site_id=${siteId}&hours=48`),
+  });
+  const rainfallData = rainfall.data;
+  const forecastAvailable = Boolean(rainfallData?.available);
+  const useForecastRain = rainMode === 'forecast' && forecastAvailable;
+
+  const forecast = useQuery({
+    queryKey: ['forecast-reservoir', siteId, params, useForecastRain],
+    // 预报雨量还在加载时先不计算，避免先闪出一版“无预报”情景结果。
+    enabled: Boolean(siteId) && (rainMode === 'scenario' || !rainfall.isLoading),
     queryFn: () => {
       const query = new URLSearchParams({ site_id: String(siteId), hours: String(params.hours), runoff_coeff: String(params.runoff_coeff) });
-      if (params.rain_mm !== undefined) query.set('rain_mm', String(params.rain_mm));
+      if (useForecastRain) query.set('use_forecast_rain', 'true');
+      else if (params.rain_mm !== undefined) query.set('rain_mm', String(params.rain_mm));
       if (params.outflow_m3s !== undefined) query.set('outflow_m3s', String(params.outflow_m3s));
       return api<ForecastResult>(`/api/forecast/reservoir?${query.toString()}`);
     },
@@ -131,16 +242,112 @@ export function ForecastPage() {
       gate_pct: values.gate_pct ?? initialParams.gate_pct,
       rehearsal_hours: values.rehearsal_hours ?? initialParams.rehearsal_hours,
     });
+    setWarningResult(null);
+    setWarningError('');
+  }
+
+  async function createWarning() {
+    if (!siteId) return;
+    setWarningLoading(true);
+    setWarningError('');
+    setWarningResult(null);
+    try {
+      const query = new URLSearchParams({ site_id: String(siteId), hours: String(params.hours), runoff_coeff: String(params.runoff_coeff) });
+      if (params.outflow_m3s !== undefined) query.set('outflow_m3s', String(params.outflow_m3s));
+      const result = await api<ForecastWarningResult>(`/api/forecast/warning?${query.toString()}`, { method: 'POST' });
+      setWarningResult(result);
+      await Promise.all(['alarms', 'alarm-stats', 'alarm-critical', 'overview-alarms'].map((key) => client.invalidateQueries({ queryKey: [key, siteId] })));
+    } catch (error) {
+      setWarningError(error instanceof Error ? error.message : '生成预报预警失败');
+    } finally {
+      setWarningLoading(false);
+    }
   }
 
   return <div className="page-wrap">
-    <PageHeader title="水情预报" description="水库水位情景外推与闸门开度预演" />
-    <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据" />
-    <Card className="section-row" title="情景参数">
+    <PageHeader title="水情预报" description="预报面雨量、水位涨势与闸门预演" />
+    <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据；预报成果仅平台内部参考，不对外发布" />
+
+    <Card
+      className="section-row"
+      title="预报结论"
+      extra={<Space>{forecast.isFetching && <Spin size="small" />}{canOperate && useForecastRain && forecastData?.configured && <Button type="primary" loading={warningLoading} onClick={() => void createWarning()}>生成预报预警</Button>}</Space>}
+    >
+      {forecast.isError ? <Alert type="error" showIcon message="水位预报加载失败" description={forecast.error instanceof Error ? forecast.error.message : '请求失败，请稍后重试'} /> : forecast.isLoading ? <Spin tip="正在计算水位涨势…" /> : !forecastData?.configured ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={forecastData?.warning || '暂无可用的水位预报'} />
+      ) : (
+        <>
+          <Row gutter={[16, 16]}>
+            <Col xs={12} xl={6}><Statistic title="预计最高水位" value={asNumber(forecastData.summary?.max_level) ?? 0} precision={2} suffix="m" /></Col>
+            <Col xs={12} xl={6}><Statistic title="预计超汛限" value={thresholdText(forecastData.summary?.time_to_flood_limit_h)} /></Col>
+            <Col xs={12} xl={6}><Statistic title="预计超坝顶" value={thresholdText(forecastData.summary?.time_to_crest_h)} /></Col>
+            <Col xs={12} xl={6}><Statistic title="较当前最大涨幅" value={(asNumber(forecastData.summary?.max_level) ?? 0) - (asNumber(forecastData.current?.level) ?? 0)} precision={2} suffix="m" /></Col>
+          </Row>
+          <Typography.Paragraph type="secondary" className="boundary-note">
+            当前水位 {formatValue(forecastData.current?.level)} m。{useForecastRain
+              ? '按最新预报面雨量计算。预报预警只进入平台预警列表并留痕，不对外发布；对外发布须由水文机构或防汛指挥机构按权限发布。'
+              : '当前按情景雨量或近期实测延续计算；接入预报后可切换为预报雨量。'}
+          </Typography.Paragraph>
+          {warningError && <Alert className="section-row" type="error" showIcon message="生成预报预警失败" description={warningError} />}
+          {warningResult && <Alert
+            className="section-row"
+            type={warningResult.created || warningResult.updated || warningResult.closed ? 'success' : 'info'}
+            showIcon
+            message={warningResult.created ? `已生成预报预警 #${warningResult.alarm_id}` : warningResult.updated ? `已更新预报预警 #${warningResult.alarm_id}` : warningResult.closed ? `已关闭原预报预警 #${warningResult.alarm_id}` : '未生成预报预警'}
+            description={warningResult.message || warningResult.reason}
+          />}
+        </>
+      )}
+    </Card>
+
+    <Card
+      className="section-row"
+      title="预报面雨量 · 未来 48 小时"
+      extra={<Segmented
+        size="small"
+        value={useForecastRain ? 'forecast' : 'scenario'}
+        onChange={(value) => { setRainMode(value as 'forecast' | 'scenario'); setWarningResult(null); setWarningError(''); }}
+        options={[{ label: '预报雨量', value: 'forecast', disabled: !forecastAvailable }, { label: '情景雨量', value: 'scenario' }]}
+      />}
+    >
+      {rainfall.isError ? <Alert type="error" showIcon message="预报面雨量加载失败" description={rainfall.error instanceof Error ? rainfall.error.message : '请求失败，请稍后重试'} /> : rainfall.isLoading ? <Spin tip="正在读取预报面雨量…" /> : !rainfallData?.available ? (
+        <>
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={rainfallData?.reason || '暂无预报面雨量'} />
+          <Typography.Paragraph type="secondary" className="boundary-note">{rainfallData?.note || '接入气象预报或上级平台预报后自动启用；当前可用下方情景雨量试算。'}</Typography.Paragraph>
+        </>
+      ) : (
+        <>
+          <Space wrap className="section-row">
+            <Tag color={rainfallData.is_demo ? 'orange' : 'blue'}>{rainfallData.source_label}</Tag>
+            <Tag>{rainfallData.method_label || '面雨量'}</Tag>
+            <Typography.Text type="secondary">发布 {formatBusinessTime(rainfallData.issued_at)}</Typography.Text>
+            {rainfallData.stale && <Tag color="warning">预报已发布 {rainfallData.stale_hours} 小时，注意时效</Tag>}
+          </Space>
+          {rainfallData.is_demo && <Alert
+            className="section-row"
+            type="warning"
+            showIcon
+            message="演示预报数据，不是气象部门预报产品"
+            description="仅用于演示“预报雨量 → 水位涨势 → 预报预警”的流程，不能当作真实天气预报或调度依据。"
+          />}
+          <Row gutter={[16, 16]} className="section-row">
+            {[['1h', '1 小时'], ['3h', '3 小时'], ['6h', '6 小时'], ['24h', '24 小时']].map(([key, label]) => (
+              <Col xs={12} xl={6} key={key}>
+                <Statistic title={`未来 ${label}面雨量`} value={rainfallData.totals?.[key] ?? 0} precision={1} suffix="mm" />
+              </Col>
+            ))}
+          </Row>
+          <RainfallChart points={rainfallData.points} />
+          <Typography.Paragraph type="secondary" className="boundary-note">{rainfallData.note}</Typography.Paragraph>
+        </>
+      )}
+    </Card>
+
+    <Card className="section-row" title="计算参数">
       <Form form={form} layout="vertical" initialValues={initialParams} onFinish={submit}>
         <Row gutter={[16, 0]}>
           <Col xs={24} sm={12} xl={4}><Form.Item name="hours" label="预见期 (小时)" rules={[{ required: true }]}><Select options={[6, 12, 24, 48, 72].map((hours) => ({ value: hours, label: `${hours} 小时` }))} /></Form.Item></Col>
-          <Col xs={24} sm={12} xl={4}><Form.Item name="rain_mm" label="面雨量 (mm)" extra="留空时采用近期实测延续"><InputNumber min={0} max={1000} step={1} style={{ width: '100%' }} placeholder="实测延续" /></Form.Item></Col>
+          <Col xs={24} sm={12} xl={4}><Form.Item name="rain_mm" label="情景面雨量 (mm)" extra={useForecastRain ? '当前使用预报面雨量，此项不参与计算' : '留空时采用近期实测延续'}><InputNumber disabled={useForecastRain} min={0} max={1000} step={1} style={{ width: '100%' }} placeholder="实测延续" /></Form.Item></Col>
           <Col xs={24} sm={12} xl={4}><Form.Item name="runoff_coeff" label="径流系数" rules={[{ required: true }]}><InputNumber min={0} max={1} step={0.05} style={{ width: '100%' }} /></Form.Item></Col>
           <Col xs={24} sm={12} xl={4}><Form.Item name="outflow_m3s" label="出库流量 (m³/s)" extra="留空时按曲线估算"><InputNumber min={0} max={10000} step={0.1} style={{ width: '100%' }} placeholder="按曲线估算" /></Form.Item></Col>
           <Col xs={24} sm={12} xl={4}><Form.Item name="gate_pct" label="闸门开度 (%)" rules={[{ required: true }]}><InputNumber min={0} max={100} step={5} style={{ width: '100%' }} /></Form.Item></Col>
@@ -150,14 +357,13 @@ export function ForecastPage() {
       </Form>
     </Card>
 
-    {forecast.isError && <Alert className="section-row" type="error" showIcon message="水位预报加载失败" description={forecast.error instanceof Error ? forecast.error.message : '请求失败，请稍后重试'} />}
     <Row gutter={[16, 16]} className="section-row">
       <Col xs={24} xl={12}><StructuredDetails title="当前观测" values={forecastData?.configured ? forecastData.current : undefined} /></Col>
       <Col xs={24} xl={12}><StructuredDetails title="模型假设" values={forecastData?.configured ? forecastData.assumptions : undefined} /></Col>
     </Row>
     <div className="section-row"><StructuredDetails title="控制阈值" values={forecastData?.configured ? forecastData.thresholds : undefined} /></div>
     <Card className="section-row" title={`水位过程线 · ${params.hours} 小时`} extra={forecast.isFetching && <Spin size="small" />}>
-      {forecast.isError ? <Empty description="水位预报加载失败，请查看上方错误详情" /> : <ForecastChart data={forecastData?.configured ? forecastData.series : undefined} loading={forecast.isLoading} warning={forecastData?.warning} />}
+      {forecast.isError ? <Empty description="水位预报加载失败，请查看上方错误详情" /> : <ForecastChart data={forecastData?.configured ? forecastData.series : undefined} loading={forecast.isLoading} warning={forecastData?.warning} thresholds={forecastData?.thresholds} />}
     </Card>
     <Card className="section-row" title={`预报明细 · ${params.hours} 小时`}>
       <Collapse items={[{ key: 'forecast-details', label: '查看逐小时预报数据', children: forecastData?.configured && forecastData.series?.length ? <Table<ForecastPoint> rowKey="hour" size="small" scroll={{ x: 900 }} pagination={{ pageSize: 12 }} columns={forecastColumns} dataSource={forecastData.series} /> : <Empty description={forecastData?.warning || '暂无可展示的预报明细'} /> }]} />

@@ -511,7 +511,8 @@ def areal_rainfall(
         .order_by(Station.id)
     ).all()
     stations = [
-        {"station_id": station_id, "station_name": name, "total_mm": round(float(total or 0), 1), "samples": count}
+        # 雨量累计不应为负；负值来自设备/报文异常时按 0 计，异常本身由质量巡检暴露。
+        {"station_id": station_id, "station_name": name, "total_mm": round(max(0.0, float(total or 0)), 1), "samples": count}
         for station_id, name, total, count in rows
     ]
     if not stations:

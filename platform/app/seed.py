@@ -44,6 +44,7 @@ from .models import (
 )
 from .security import hash_password
 from .services.ingest import ingest_one
+from .services.rainfall_forecast import seed_demo_forecast
 
 random.seed(20261026)
 
@@ -92,12 +93,17 @@ def seed_if_empty(db: Session) -> bool:
             _repair_demo_geometry(db, site)
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
+            seed_demo_forecast(db, site)
             db.commit()
         return False
     if not settings.seed_demo:
         _bootstrap_production(db)
         return True
     _seed(db)
+    site = db.scalars(select(Site).order_by(Site.id)).first()
+    if site is not None:
+        seed_demo_forecast(db, site)
+        db.commit()
     return True
 
 
