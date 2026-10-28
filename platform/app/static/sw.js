@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v14";
+const CACHE = "ros-shell-v15";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
@@ -65,7 +65,8 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.pathname.startsWith(CONSOLE_PREFIX)) {
-    if (url.pathname.startsWith("/console/assets/") || url.pathname === "/console/" || url.pathname === "/console/index.html") {
+    if (url.pathname.startsWith("/console/assets/")) {
+      // 带 hash 的构建产物可以长缓存；新版本会使用新文件名。
       event.respondWith(
         caches.match(request).then((cached) => {
           const network = fetch(request).then((response) => {
@@ -74,6 +75,16 @@ self.addEventListener("fetch", (event) => {
           });
           return cached || network.catch(() => new Response("离线状态下该控制台资源尚未缓存。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }));
         }),
+      );
+    } else if (url.pathname === "/console/" || url.pathname === "/console/index.html") {
+      // 入口 HTML 必须网络优先，否则新构建会被旧缓存长期挡住。
+      event.respondWith(
+        fetch(request)
+          .then((response) => {
+            if (response.ok) void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
+            return response;
+          })
+          .catch(() => caches.match(request).then((cached) => cached || caches.match("/index.html"))),
       );
     } else {
       event.respondWith(fetch(request));
