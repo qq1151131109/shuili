@@ -45,6 +45,7 @@ from ..schemas import (
     PlatformCheckRunOut,
     SafetyAppraisalCreate,
     SafetyAppraisalOut,
+    SafetyAppraisalPatch,
     ServiceContractCreate,
     ServiceContractOut,
     SparePartCreate,
@@ -419,9 +420,41 @@ def create_appraisal(
 ) -> SafetyAppraisalOut:
     if payload.category not in APPRAISAL_CATEGORIES:
         raise HTTPException(status_code=422, detail="档案类别不合法")
+    if payload.valid_until and payload.appraisal_date and payload.valid_until < payload.appraisal_date:
+        raise HTTPException(status_code=422, detail="有效期不能早于鉴定日期")
     _site(db, user, payload.site_id)
     appraisal = SafetyAppraisal(**payload.model_dump())
     db.add(appraisal)
+    db.commit()
+    db.refresh(appraisal)
+    return SafetyAppraisalOut.model_validate(appraisal)
+
+
+@router.patch("/appraisals/{appraisal_id}", response_model=SafetyAppraisalOut)
+def update_appraisal(
+    appraisal_id: int,
+    payload: SafetyAppraisalPatch,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> SafetyAppraisalOut:
+    appraisal = db.get(SafetyAppraisal, appraisal_id)
+    if appraisal is None:
+        raise HTTPException(status_code=404, detail="档案记录不存在")
+    ensure_site_access(user, appraisal.site_id)
+    updates = payload.model_dump(exclude_unset=True)
+    if "category" in updates and updates["category"] not in APPRAISAL_CATEGORIES:
+        raise HTTPException(status_code=422, detail="档案类别不合法")
+    for key in ("title", "organization", "conclusion", "issues", "file_url"):
+        if key in updates and updates[key] is None:
+            raise HTTPException(status_code=422, detail="文本字段不能为空值")
+    apply_patch(
+        appraisal,
+        updates,
+        {"category", "title", "organization", "appraisal_date", "valid_until", "conclusion", "issues", "file_url"},
+    )
+    if appraisal.valid_until and appraisal.appraisal_date and appraisal.valid_until < appraisal.appraisal_date:
+        db.rollback()
+        raise HTTPException(status_code=422, detail="有效期不能早于鉴定日期")
     db.commit()
     db.refresh(appraisal)
     return SafetyAppraisalOut.model_validate(appraisal)

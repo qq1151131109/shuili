@@ -285,3 +285,82 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
   .inspection-steps{font-size:11px;margin-bottom:12px}
   .inspection-queue .ant-collapse-content-box{padding:12px}
 }
+
+/* 工程档案：单库一档，先看结论、责任人和缺口，再进入鉴定记录；整页可打印。 */
+.engineering-profile .profile-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.engineering-profile .profile-kpi{padding:14px 16px;background:#fff;border:1px solid #e2eaf0;border-radius:10px;min-width:0}
+.engineering-profile .profile-kpi>span{display:block;color:#6d7f8d;font-size:12px}
+.engineering-profile .profile-kpi>strong{display:block;margin:4px 0 2px;font-size:24px;line-height:1.2;overflow-wrap:anywhere}
+.engineering-profile .profile-kpi>small{display:block;color:#6d7f8d;font-size:12px;overflow-wrap:anywhere}
+.engineering-profile .profile-kpi.is-danger>strong{color:#bd3d39}
+.engineering-profile .profile-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start;margin-bottom:16px}
+.engineering-profile .profile-side{display:flex;flex-direction:column;gap:16px;min-width:0}
+.engineering-profile .profile-levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.engineering-profile .profile-levels>div{padding:8px 10px;background:#f6f9fb;border-radius:8px;min-width:0}
+.engineering-profile .profile-levels span{display:block;color:#6d7f8d;font-size:12px}
+.engineering-profile .profile-levels strong{display:block;font-size:14px}
+.engineering-profile .profile-levels .is-missing strong{color:#a36a00}
+.engineering-profile .profile-roles{display:flex;flex-direction:column}
+.engineering-profile .profile-role{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px dashed #e4ecf0}
+.engineering-profile .profile-role:last-child{border-bottom:0}
+.engineering-profile .profile-role strong{display:block}
+.engineering-profile .profile-role small{display:block;color:#6d7f8d;font-size:12px}
+.engineering-profile .profile-role a,.engineering-profile .profile-role>span{white-space:nowrap;color:#0f6b87}
+.engineering-profile .profile-role.is-missing strong{color:#a36a00}
+.engineering-profile .profile-role .is-muted{color:#8a9aa6}
+.engineering-profile .profile-ledger{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.engineering-profile .profile-ledger>div{padding:8px 10px;background:#f6f9fb;border-radius:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.engineering-profile .profile-ledger span{color:#6d7f8d;font-size:12px}
+.engineering-profile .profile-ledger strong{font-size:16px}
+.engineering-profile .profile-ledger .is-missing strong{color:#a36a00}
+.engineering-profile .profile-record-groups{display:flex;flex-direction:column;gap:18px}
+.engineering-profile .profile-record-group>h5{margin:0 0 8px;display:flex;align-items:baseline;gap:8px}
+.engineering-profile .profile-record-group>h5 small{color:#6d7f8d;font-size:12px;font-weight:400}
+.engineering-profile .profile-record{display:flex;gap:12px;padding:12px;border:1px solid #e4ecf0;border-radius:8px;margin-bottom:8px;background:#fff}
+.engineering-profile .profile-record-main{flex:1;min-width:0}
+.engineering-profile .profile-record-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.engineering-profile .profile-record-meta{margin-top:4px;color:#6d7f8d;font-size:12px;overflow-wrap:anywhere}
+.engineering-profile .profile-record-issues{margin-top:6px;color:#8a5a00;font-size:12px;overflow-wrap:anywhere}
+.engineering-profile .profile-record-links{margin-top:6px;font-size:12px}
+.engineering-profile .profile-gaps{display:flex;flex-direction:column;gap:10px}
+.engineering-profile .profile-gap{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:8px;background:#f8fafb}
+.engineering-profile .profile-gap>div{min-width:0}
+.engineering-profile .profile-gap strong{display:block;font-size:13px}
+.engineering-profile .profile-gap small{display:block;color:#6d7f8d;font-size:12px;overflow-wrap:anywhere}
+.engineering-profile .profile-gap.is-expired,.engineering-profile .profile-gap.is-expiring{background:#fff7f6}
+.engineering-profile .profile-gap-actions{margin-top:10px}
+.engineering-profile .profile-risks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.engineering-profile .profile-risk{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:12px;border:1px solid #e4ecf0;border-radius:8px;background:#fff;cursor:pointer;text-align:left;font:inherit}
+.engineering-profile .profile-risk:hover{border-color:#1684a5}
+.engineering-profile .profile-risk span{color:#6d7f8d;font-size:12px}
+.engineering-profile .profile-risk strong{font-size:24px;line-height:1.1}
+.engineering-profile .profile-risk small{color:#0f6b87;font-size:12px}
+.engineering-profile .profile-risk.is-warn strong{color:#bd3d39}
+.engineering-profile .profile-print-foot{display:none}
+@media(max-width:1100px){.engineering-profile .profile-grid{grid-template-columns:1fr}}
+@media(max-width:900px){
+  .engineering-profile .profile-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .engineering-profile .profile-levels{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:600px){
+  .console-content:has(.engineering-profile){padding-top:20px}
+  .engineering-profile .profile-kpis{gap:8px}
+  .engineering-profile .profile-kpi{padding:12px}
+  .engineering-profile .profile-kpi>strong{font-size:20px}
+  .engineering-profile .profile-grid{gap:12px;margin-bottom:12px}
+  .engineering-profile .profile-ledger{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .engineering-profile .profile-role{flex-direction:column;gap:4px}
+  .engineering-profile .profile-role a,.engineering-profile .profile-role>span{white-space:normal;overflow-wrap:anywhere}
+  .engineering-profile .profile-record{flex-direction:column}
+  .engineering-profile .profile-record>.ant-btn{align-self:flex-end}
+  .engineering-profile .profile-risks{gap:8px}
+}
+@media print{
+  .engineering-profile .profile-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .engineering-profile .profile-kpi{border:1px solid #d9d9d9;break-inside:avoid}
+  .engineering-profile .profile-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+  .engineering-profile .profile-record{break-inside:avoid}
+  .engineering-profile .profile-risk{break-inside:avoid;cursor:default}
+  .engineering-profile .profile-risk small{display:none}
+  .engineering-profile .profile-print-foot{display:block;margin-top:16px;color:#666;font-size:12px;line-height:1.6}
+}

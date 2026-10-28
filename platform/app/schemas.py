@@ -919,13 +919,24 @@ class ServiceContractOut(ORMModel):
 class SafetyAppraisalCreate(BaseModel):
     site_id: int
     category: str = "appraisal"
-    title: str
-    organization: str = ""
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+    organization: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""
     appraisal_date: date | None = None
     valid_until: date | None = None
-    conclusion: str = ""
-    issues: str = ""
-    file_url: str = ""
+    conclusion: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] = ""
+    issues: Annotated[str, StringConstraints(max_length=2000)] = ""
+    file_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] = ""
+
+
+class SafetyAppraisalPatch(BaseModel):
+    category: str | None = None
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)] | None = None
+    organization: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
+    appraisal_date: date | None = None
+    valid_until: date | None = None
+    conclusion: Annotated[str, StringConstraints(strip_whitespace=True, max_length=128)] | None = None
+    issues: Annotated[str, StringConstraints(max_length=2000)] | None = None
+    file_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
 
 
 class SafetyAppraisalOut(ORMModel):
