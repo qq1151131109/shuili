@@ -207,13 +207,18 @@ function TwinSession({ siteId }: { siteId: number }) {
 
   return (
     <>
+      <PageHeader
+        title="数字孪生"
+        extra={
+          <Space wrap size={8}>
+            <Tag color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>
+            <Tag color={modeColor}>{modeLabel}</Tag>
+            <Typography.Text strong>{site?.name || twinState.siteName || '当前水库'}</Typography.Text>
+            {twinState.updatedAt && <Typography.Text type="secondary">数据 {twinState.updatedAt}</Typography.Text>}
+          </Space>
+        }
+      />
       <div className="twin-toolbar">
-        <Space wrap size={8}>
-          <Tag color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>
-          <Tag color={modeColor}>{modeLabel}</Tag>
-          <Typography.Text strong>{site?.name || twinState.siteName || '当前水库'}</Typography.Text>
-          {twinState.updatedAt && <Typography.Text type="secondary">数据 {twinState.updatedAt}</Typography.Text>}
-        </Space>
         <Space wrap size={8}>
           <span className="twin-station-picker">
             <Typography.Text type="secondary">定位测点</Typography.Text>
@@ -312,21 +317,25 @@ export function TwinPage() {
   const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<TwinMeta>('/api/meta'), staleTime: 300_000 });
   return (
     <div className="page-wrap twin-page">
-      <PageHeader title="数字孪生" description="平台实时数据与三维场景" />
-      {!siteId ? (
-        <Card><Empty description="请先选择有权限的水库" /></Card>
-      ) : meta.isLoading ? (
-        <Card><div className="twin-state"><Spin /></div></Card>
-      ) : meta.data?.twin_app === false ? (
-        <Card>
-          <Result
-            status="warning"
-            title="三维场景未部署"
-            subTitle="当前平台包中没有三维产物。运行 make twin 构建三维场景后刷新本页；未部署时不会用演示数据冒充实时场景。"
-          />
-        </Card>
-      ) : (
+      {siteId && !meta.isLoading && meta.data?.twin_app !== false ? (
         <TwinSession key={siteId} siteId={siteId} />
+      ) : (
+        <>
+          <PageHeader title="数字孪生" description="平台实时数据与三维场景" />
+          {!siteId ? (
+            <Card><Empty description="请先选择有权限的水库" /></Card>
+          ) : meta.isLoading ? (
+            <Card><div className="twin-state"><Spin /></div></Card>
+          ) : (
+            <Card>
+              <Result
+                status="warning"
+                title="三维场景未部署"
+                subTitle="当前平台包中没有三维产物。运行 make twin 构建三维场景后刷新本页；未部署时不会用演示数据冒充实时场景。"
+              />
+            </Card>
+          )}
+        </>
       )}
     </div>
   );
