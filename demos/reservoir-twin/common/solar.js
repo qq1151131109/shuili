@@ -210,6 +210,14 @@ export function createDaylightController(site, options = {}) {
         timeMode = 'live'; playing = false; remaining = DAY_MS
         sample(); publish()
     }
+    // 供平台时间轴使用：把场景钉在某一时刻（含日期），用于历史/预报帧的连续光照。
+    function setTimestamp(value) {
+        if (disposed) return
+        if (typeof value !== 'number' || !Number.isFinite(value)) throw new RangeError('timestamp 必须为有限数值')
+        timeMode = 'manual'; playing = false; remaining = DAY_MS
+        timestamp = value
+        publish()
+    }
     function advanceDay() {
         if (disposed) return
         sample()
@@ -222,5 +230,5 @@ export function createDaylightController(site, options = {}) {
         timer = null
     }
     publish()
-    return { getSnapshot: snapshot, setMinute, setPlaying, setLive, advanceDay, dispose }
+    return { getSnapshot: snapshot, setMinute, setPlaying, setLive, setTimestamp, advanceDay, dispose }
 }

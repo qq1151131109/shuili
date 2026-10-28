@@ -25,6 +25,7 @@ export function useDaylight(site, options = {}) {
         setMinute: controller.setMinute,
         setPlaying: controller.setPlaying,
         setLive: controller.setLive,
+        setTimestamp: controller.setTimestamp,
         advanceDay: controller.advanceDay,
         dispose: controller.dispose,
     }

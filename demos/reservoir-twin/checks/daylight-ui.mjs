@@ -119,7 +119,7 @@ assert.match(page.template.content, /:daylight="daylight"/)
 assert.match(page.template.content, /@update:time-minute="setMinute"/)
 assert.match(page.template.content, /@time-play="setPlaying\(!timePlaying\)"/)
 assert.match(page.template.content, /@time-live="setLive"/)
-assert.match(page.template.content, /:clock="clock"/)
+assert.match(page.template.content, /:clock="headerClock"/)
 assert.match(page.template.content, /:updated-at="updatedAt"/)
 const panel = descriptors.get('../components/hud/EnvironmentPanel.vue').template.content
 assert.match(panel, /daylight\.phaseLabel/)

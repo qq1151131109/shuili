@@ -425,7 +425,10 @@
     .rt-root.rt-embedded.rt-has-alarm .rt-alarm, .rt-root.rt-embedded.rt-has-alarm .rt-alarm.has-detail { top: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 94px; overflow-y: auto; z-index: 3; }
     .rt-root.rt-embedded.rt-has-alarm .rt-stations, .rt-root.rt-embedded.rt-has-alarm .rt-right-panels, .rt-root.rt-embedded.rt-has-alarm .rt-hydro-gauge { top: 118px; }
     .rt-root.rt-embedded .rt-stations.is-collapsed { bottom: auto; }
-    .rt-root.rt-embedded .rt-view-light { left: 240px; bottom: 132px; max-width: calc(100% - 496px); }
+    /* 平台内嵌不暴露调试用的曝光开关，避免与水位分带/时间轴叠压。 */
+    .rt-root.rt-embedded .rt-view-light { display: none; }
+    /* 内嵌条宽有限，图例让位给起止时刻；段标签已由右上角徽标表达。 */
+    .rt-root.rt-embedded .rt-timeline-legend { display: none; }
 }
 @media (min-width: 701px) and (max-width: 1000px) {
     .rt-root.rt-embedded .rt-stations { display: flex; width: 210px; }
@@ -441,3 +444,18 @@
 @media (max-width: 700px) {
     .rt-root.rt-embedded .rt-view-light { position: relative; inset: auto; max-width: none; margin: 10px; }
 }
+
+/* 平台模式底部信息栈：水位分带 + 时间轴同一列，避免两个绝对定位面板互相叠压。 */
+.rt-bottom-stack { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5; width: min(660px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 8px; }
+.rt-root.rt-embedded .rt-bottom-stack { left: 12px; right: 244px; bottom: 10px; width: auto; transform: none; }
+@media (min-width: 1001px) {
+    .rt-root.rt-embedded .rt-bottom-stack { left: 240px; }
+}
+.rt-root .rt-bottom-stack > * { position: static; left: auto; right: auto; bottom: auto; width: 100%; max-width: none; margin: 0; transform: none; }
+.rt-root.rt-platform { --rt-side-bottom: 215px; }
+.rt-root.rt-platform.rt-embedded { --rt-side-bottom: 200px; }
+/* 栈内面板必须回到文档流：覆盖前面按独立浮层写的绝对定位。 */
+.rt-root .rt-bottom-stack > .rt-replay,
+.rt-root.rt-embedded .rt-bottom-stack > .rt-replay { position: static; left: auto; right: auto; bottom: auto; width: 100%; max-width: none; margin: 0; transform: none; }
+/* 平台内嵌时底部信息栈更高，测点列表相应上收，避免被水位分带覆盖。 */
+.rt-root.rt-embedded.rt-platform .rt-stations { bottom: 222px; }

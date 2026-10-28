@@ -119,16 +119,18 @@ weather: {
 
 可选 `observedAt` 只填真实采集元数据时间，不以本地时钟冒充。支持 HTTP(S) MP4/WebM 和浏览器原生 HLS（例如 Safari）；RTSP 需网关转换，WebRTC 需另接专用播放器。类型支持不代表编码、权限、跨域或源服务已验证。点击打开才附加视频源，不自动播放；关闭、切换或卸载时停止并清除源。
 
-## 平台水位回放与告警点定位
+## 平台时间轴、分带与业务对象
 
-平台模式通过 `ros:auth` 获取 token 后，以 `points=240` 请求 `/api/twin/snapshot`，把 `water_level` 与 `water_level_down` 的 `series` 按时间对齐成回放帧。底部“水位回放”面板支持拖动、播放/暂停、1×/2×/4×/8× 和“回到实时”。
+平台模式通过 `ros:auth` 获取 token 后，以 `/api/twin/context?hours=48&points=240` 单请求拿到：测站最新值与过程线、48 小时历史窗口、最近一次预报留痕、特征水位与派生量、可上图业务对象。底部“时间轴”把实测段与预报段拼成一条帧序列，支持拖动、播放/暂停、1×/2×/4×/8× 和“回到实时”。
 
-- 回放只使用平台实际返回的 series，不插值、不补造缺测时刻；面板明确标注“不是整编后的历史曲线，不用于调度决策”。
-- 回放时水位、尾水、HUD、告警条和过程线详情同步到当前帧；平台 10 秒轮询不会把回放位置重置到最新。
-- `snapshot.alarms` 映射到三维测点，右侧“平台预警”列表显示级别、测站、内容和时间；点击即定位相机、选中测点并打开详情。
-- 测点颜色沿用平台 `tone`；无法映射到三维测点的告警不会伪造位置。
+- 历史帧只使用平台实际返回的有效点，不插值、不补造缺测；预报段只取落在最后一次实测之后的 `ForecastRun.predicted` 点，历史期预报点不进入未来段。
+- 每帧同时驱动水位、尾水、雨强、闸门开度、渗压、位移、测点读数、告警色调**和场景光照**：拖到历史/预报时刻，太阳方位与昼夜随帧变化。
+- 底部同时给出“水位分带”：死水位/正常蓄水位/汛限/坝顶的当前位置与距离，以及蓄水量、库容占比、可纳雨量；三维里用半透明高程面标出汛限与坝顶层位（只是层位示意，不是淹没范围）。
+- 巡检点、危险源、堤防分段、视频通道按台站经纬度经 `data/site.js` 的 `geoAnchor` 配准落到场景；标签按屏幕空间去重，点击标记打开业务对象卡片。坐标只做示意配准，不是测绘成果。
+- 数据陈旧（超过 2 倍上报间隔）与质量回退（最新样本可疑/剔除）会写进测点的来源说明，不把旧值当实时。
+- `context.alarms` 映射到三维测点，右侧“平台预警”列表点击即定位相机并打开详情；无法映射的告警不伪造位置。
 
-浏览器验收需在平台 `/twin` 页完成，检查回放帧数/时间跨度、播放后读数变化、拖到起点、回到实时，以及点击告警后测点列表 active 与详情打开。
+浏览器验收需在平台 `/twin` 页完成：时间轴帧数与跨度、拖到历史/预报帧后读数与光照变化、回到实时、水位分带派生量、业务对象点击卡片、告警定位，以及控制台 0 错误、0 外部请求。
 
 ## 静态检查与验证范围
 
@@ -145,10 +147,10 @@ node demos/reservoir-twin/checks/daylight-ui.mjs
 node demos/reservoir-twin/checks/hydro-demo.mjs
 node demos/reservoir-twin/checks/hydro-page.mjs
 node demos/reservoir-twin/checks/hydro-ui.mjs
-node demos/reservoir-twin/checks/replay.mjs
+node demos/reservoir-twin/checks/timeline.mjs
 ```
 
-`simulation`、`weather`、`replay` 为独立 Node 检查；涉及 SFC/Three 的检查使用已有 TvT 基座依赖，不安装包或启动应用。几何检查使用Canvas桩，不代替渲染验收。已完成本轮桌面、390×844竖屏和844×390横屏浏览器复测，连续光照、水尺无遮挡、手机完整坝体、雨天雾色及夜灯证据见 `preview/continuous-daylight-2026-10-23/`。完整覆盖与限制见 [ACCEPTANCE.md](ACCEPTANCE.md)。`preview/field-test-2026-10-23/` 保留修复前问题，根目录旧图属于更早版本；尚无手机真机或真实天气／视频源验收。
+`simulation`、`weather`、`timeline` 为独立 Node 检查；涉及 SFC/Three 的检查使用已有 TvT 基座依赖，不安装包或启动应用。几何检查使用Canvas桩，不代替渲染验收。已完成本轮桌面、390×844竖屏和844×390横屏浏览器复测，连续光照、水尺无遮挡、手机完整坝体、雨天雾色及夜灯证据见 `preview/continuous-daylight-2026-10-23/`。完整覆盖与限制见 [ACCEPTANCE.md](ACCEPTANCE.md)。`preview/field-test-2026-10-23/` 保留修复前问题，根目录旧图属于更早版本；尚无手机真机或真实天气／视频源验收。
 
 ## 工程替换入口
 
@@ -164,6 +166,9 @@ node demos/reservoir-twin/checks/replay.mjs
 | `data/site.js`、`weather.js`、`common/useWeather.js` | 站址配置、天气适配与请求生命周期 |
 | `data/stations.js` | 十项测点、阈值、实体锚点、标签偏移、定位机位 |
 | `common/hydroDemo.js`、`components/hud/HydroGaugeOverlay.vue` | 连续降雨／退水阶段、累计雨量、读尺趋势与峰值 |
+| `common/timeline.js`、`components/hud/TimelinePanel.vue` | 历史+预报帧序列、三段式时间轴、业务时区解析 |
+| `common/geo.js`、`data/site.js` | 经纬度→场景配准、业务对象上图 |
+| `common/platformAdapter.js`、`components/hud/LevelStrip.vue` | 平台上下文映射、数据可信度、水位分带与派生量 |
 | `data/simulation.js` | 简化库容／出流、水量平衡积分与模拟测值 |
 | `pages/reservoir.vue`、`components/hud/` | 页面状态、面板与视频入口 |
 

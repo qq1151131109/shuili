@@ -6,12 +6,13 @@
 import * as THREE from 'three'
 import { nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useTresContext, useLoop } from '@tresjs/core'
-import { SCENE, createTerrain } from '../../common/terrain'
+import { SCENE, createTerrain, terrainHeight } from '../../common/terrain'
 import { createWaterMaterial, createWaterSurface } from '../../common/water'
 import { createDam } from '../../common/dam'
 import { createLandscape } from '../../common/landscape'
 import { createWeatherEffects, environmentStyle } from '../../common/environment'
 import { createStationMarker } from './stations'
+import { createObjectMarker } from './objects'
 import { boxCorners, fitPerspectiveView, stationViewBounds, suspendFlightDamping } from './camera.js'
 import { labelViewport, layoutStationLabel } from './labels.js'
 import { CRUISE_VIEWS, EMBEDDED_OVERVIEW_VIEW, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
@@ -29,8 +30,10 @@ const props = defineProps({
     compact: { type: Boolean, default: false },
     weather: { type: Object, default: () => ({ condition: 'clear', isDay: true }) },
     daylight: { type: Object, default: null },
+    levels: { type: Object, default: null },
+    objects: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'select-object'])
 
 const { scene, camera, controls, renderer } = useTresContext()
 const { onBeforeRender } = useLoop()
@@ -57,6 +60,12 @@ let pointerNdc
 
 const markers = new Map() // id -> { marker, anchorGroup }
 const hitMeshes = []
+const objectHitMeshes = []
+const objectMarkers = new Map() // key -> marker
+let objectGroup = null
+let levelBands = []
+let objectLabelAt = 0
+let objectGroundAt = 0
 const clock = { elapsed: 0 }
 const stats = { fps: 0, frames: 0, startedAt: performance.now() }
 const tmpVec3 = new THREE.Vector3()
@@ -449,6 +458,129 @@ function buildStations() {
     }
 }
 
+const BAND_SPECS = [
+    { key: 'flood', color: '#ffb454', opacity: 0.13 },
+    { key: 'crest', color: '#ff6b6b', opacity: 0.07 },
+]
+const OBJECT_PRIORITY = { risk: 3, dike: 2, inspection: 1, video: 0 }
+let hoverObjectKey = ''
+
+/** 对象落地高度：按上游库面/下游尾水分别取参考水位，坝体范围不低于坝顶，避免浮空或埋进坝体。 */
+function objectGroundY(x, z, waterYValue, tailYValue) {
+    const reference = z > SCENE.dam.zToe ? tailYValue : waterYValue
+    let base = Math.max(terrainHeight(x, z), reference + 0.8)
+    const onDam = z > SCENE.dam.zStart - 12 && z < SCENE.dam.zToe + 4 && Math.abs(x) < SCENE.dam.halfLength + 10
+    if (onDam) base = Math.max(base, SCENE.dam.crestY + 1.2)
+    return base + 1.4
+}
+
+// 特征水位面：只表达“汛限/坝顶在哪一层高程”，不是淹没范围，也不代表现场地形。
+function buildLevelBands() {
+    if (!levelBands.length) {
+        for (const spec of BAND_SPECS) {
+            const mesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(1500, 1800),
+                new THREE.MeshBasicMaterial({
+                    color: spec.color,
+                    transparent: true,
+                    opacity: spec.opacity,
+                    depthWrite: false,
+                    side: THREE.DoubleSide,
+                }),
+            )
+            mesh.rotation.x = -Math.PI / 2
+            mesh.position.set(0, 0, -380)
+            mesh.renderOrder = 2
+            mesh.userData.bandKey = spec.key
+            root.add(mesh)
+            levelBands.push({ ...spec, mesh })
+        }
+    }
+    syncLevelBands()
+}
+
+function syncLevelBands() {
+    if (!levelBands.length) return
+    const values = {
+        flood: Number(props.levels?.flood_limit_level),
+        crest: Number(props.levels?.crest_elevation),
+    }
+    for (const band of levelBands) {
+        const value = values[band.key]
+        const visible = Number.isFinite(value) && value > SCENE.reservoir.deadLevel
+        band.mesh.visible = visible
+        if (visible) band.mesh.position.y = SCENE.elevationToY(value)
+    }
+}
+
+function disposeObjectLayer() {
+    objectHitMeshes.length = 0
+    objectMarkers.clear()
+    if (!objectGroup) return
+    objectGroup.traverse((node) => {
+        node.geometry?.dispose?.()
+        node.material?.map?.dispose?.()
+        node.material?.dispose?.()
+    })
+    root.remove(objectGroup)
+    objectGroup = null
+}
+
+function buildObjects() {
+    disposeObjectLayer()
+    objectGroup = new THREE.Group()
+    objectGroup.name = 'business-objects'
+    root.add(objectGroup)
+    for (const item of props.objects) {
+        if (!Number.isFinite(item.x) || !Number.isFinite(item.z)) continue
+        const marker = createObjectMarker(item)
+        marker.group.position.set(item.x, objectGroundY(item.x, item.z, waterY, tailY), item.z)
+        objectGroup.add(marker.group)
+        objectMarkers.set(marker.key, marker)
+        objectHitMeshes.push(marker.hit, marker.sprite)
+    }
+    objectLabelAt = 0
+}
+
+function updateObjectGround(now) {
+    if (!objectMarkers.size) return
+    if (now - objectGroundAt < 400) return
+    objectGroundAt = now
+    for (const marker of objectMarkers.values()) {
+        marker.group.position.y = objectGroundY(marker.item.x, marker.item.z, waterY, tailY)
+    }
+}
+
+// 屏幕空间去重：同一块画面只保留优先级最高的标签，圆点和拾取体始终保留。
+function updateObjectLabels(now) {
+    if (!objectMarkers.size) return
+    if (now - objectLabelAt < 260) return
+    objectLabelAt = now
+    const cam = activeCamera()
+    if (!cam || !canvasEl) return
+    const width = canvasEl.clientWidth
+    const height = canvasEl.clientHeight
+    const kept = []
+    const ordered = [...objectMarkers.values()].sort(
+        (a, b) => (OBJECT_PRIORITY[b.item.kind] ?? 0) - (OBJECT_PRIORITY[a.item.kind] ?? 0),
+    )
+    for (const marker of ordered) {
+        marker.node.visible = true
+        marker.ring.visible = true
+        const world = marker.sprite.getWorldPosition(tmpVec3)
+        const projected = world.clone().project(cam)
+        const x = (projected.x * 0.5 + 0.5) * width
+        const y = (-projected.y * 0.5 + 0.5) * height
+        const inside = projected.z < 1 && x > 16 && x < width - 16 && y > 16 && y < height - 16
+        const collision = kept.some((point) => Math.hypot(point.x - x, point.y - y) < 74)
+        const hovered = hoverObjectKey && hoverObjectKey === marker.key
+        marker.sprite.visible = inside && (hovered || !collision)
+        marker.ring.scale.setScalar(hovered ? 1.35 : 1)
+        marker.ring.material.opacity = hovered ? 0.95 : 0.7
+        if (marker.sprite.visible) kept.push({ x, y })
+    }
+}
+
 function updateLabels() {
     for (const def of props.stations) {
         const entry = markers.get(def.id)
@@ -484,17 +616,24 @@ function bindPointer() {
 
 let pointerDownAt = null
 
-function pickStation(event) {
+function pickTarget(event) {
     const cam = activeCamera()
-    if (!cam || !canvasEl) return ''
+    if (!cam || !canvasEl) return null
     const rect = canvasEl.getBoundingClientRect()
     pointerNdc.set(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
     )
     raycaster.setFromCamera(pointerNdc, cam)
-    const hits = raycaster.intersectObjects(hitMeshes.filter(object => object.visible && object.parent?.visible), false)
-    return hits.length ? hits[0].object.userData.stationId : ''
+    const stationHit = raycaster
+        .intersectObjects(hitMeshes.filter(object => object.visible && object.parent?.visible), false)[0]
+    const objectHit = raycaster
+        .intersectObjects(objectHitMeshes.filter(object => object.visible && object.parent?.visible), false)[0]
+    if (stationHit && (!objectHit || stationHit.distance <= objectHit.distance)) {
+        return { type: 'station', id: stationHit.object.userData.stationId }
+    }
+    if (objectHit) return { type: 'object', key: objectHit.object.userData.objectKey }
+    return null
 }
 
 function onPointerMove(event) {
@@ -507,10 +646,13 @@ function onPointerMove(event) {
         }
         return
     }
-    const id = pickStation(event)
-    if (id !== hoverId) {
+    const target = pickTarget(event)
+    const id = target?.type === 'station' ? target.id : ''
+    const objectKey = target?.type === 'object' ? target.key : ''
+    if (id !== hoverId || objectKey !== hoverObjectKey) {
         hoverId = id
-        if (canvasEl) canvasEl.style.cursor = id ? 'pointer' : ''
+        hoverObjectKey = objectKey
+        if (canvasEl) canvasEl.style.cursor = (id || objectKey) ? 'pointer' : ''
     }
 }
 
@@ -534,8 +676,10 @@ function onPointerUp(event) {
     const dragged = pointerDownAt.dragged
     pointerDownAt = null
     if (moved > 6 || dragged) return
-    const id = pickStation(event)
-    if (id) emit('select', id)
+    const target = pickTarget(event)
+    if (!target) return
+    if (target.type === 'station') emit('select', target.id)
+    else emit('select-object', target.key)
 }
 
 function onPointerLeave() {
@@ -614,6 +758,8 @@ onMounted(async () => {
     buildWater()
     buildDam()
     buildStations()
+    buildLevelBands()
+    buildObjects()
     weatherEffects = createWeatherEffects({ mobile: window.innerWidth <= 700 })
     root.add(weatherEffects.group)
     buildNightLights()
@@ -658,6 +804,9 @@ onMounted(async () => {
         lakeMesh.position.y = waterY
         damRefs.gaugeLine.position.y = waterY
         syncTailwater()
+        const nowMs = performance.now()
+        updateObjectGround(nowMs)
+        updateObjectLabels(nowMs)
 
         // 水面着色器
         lakeMaterial.uniforms.uTime.value = t
@@ -729,6 +878,8 @@ watch(() => props.compact, () => {
     if (!props.selectedId && !props.cruise) overview(0.8)
 })
 watch(() => props.stations, updateLabels, { deep: true })
+watch(() => props.levels, syncLevelBands, { deep: true })
+watch(() => props.objects, buildObjects, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
 watch(() => props.resetNonce, () => overview(1.6))
 watch(() => props.cruise, (on) => {

@@ -5,6 +5,17 @@ export const SITE_CONFIG = {
     coordinates: { lat: null, lon: null },
     // 示意模型北向从 -Z 向 +X 旋转的角度；0 表示 +X 东、+Y 上、+Z 南，未经现场方向校准。
     northOffsetDeg: 0,
+    // 业务对象上图用的站址配准：锚点经纬度对应场景 (x, z)，按 metersPerUnit 压缩。
+    // 只把带经纬度的巡检点/危险源/堤防/视频落到示意场景，不是测绘成果；
+    // 现场接入 DEM 或倾斜摄影后应改用真实投影参数。
+    geoAnchor: {
+        lon: 119.7985,
+        lat: 30.2485,
+        x: 0,
+        z: 66,
+        metersPerUnit: 4,
+        rotationDeg: 0,
+    },
     // 仅供太阳/时间演示；不代表真实水库位置，也不作为实时天气请求坐标。
     solarFallback: {
         name: '太阳时间演示点（非真实站址）',

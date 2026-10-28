@@ -24,7 +24,7 @@
 </template>
 
 <script setup>
-import { formatFrameTime } from '../../common/replay.js'
+import { formatFrameTime } from '../../common/timeline.js'
 
 defineProps({
     alarms: { type: Array, default: () => [] },
