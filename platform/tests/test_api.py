@@ -175,6 +175,10 @@ def test_twin_snapshot(client, admin_headers, site_id):
     assert water["source"] == "平台实时"
     assert 1 <= len(water["series"]) <= 5
     assert water["decimals"] == 2
+    assert water["status"] in {"online", "offline"}
+    assert water["last_seen_at"]
+    assert isinstance(water["data_age_minutes"], int)
+    assert water["expected_interval_minutes"] >= 1
 
 
 def test_backfill_is_idempotent_and_quality_reports_gaps(client, admin_headers, ingest_headers, site_id):

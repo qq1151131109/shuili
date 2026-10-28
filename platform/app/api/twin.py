@@ -36,6 +36,7 @@ def snapshot(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    now = platform_now()
     site = db.get(Site, site_id)
     if site is None:
         raise HTTPException(status_code=404, detail="水库不存在")
@@ -110,6 +111,12 @@ def snapshot(
                 "decimals": DECIMALS.get(station.unit, 2),
                 "value": latest.value if latest else None,
                 "ts": latest.ts.isoformat() if latest else None,
+                "data_age_minutes": (
+                    max(0, int((now - latest.ts).total_seconds() // 60)) if latest else None
+                ),
+                "status": station.status,
+                "last_seen_at": station.last_seen_at.isoformat() if station.last_seen_at else None,
+                "expected_interval_minutes": station.expected_interval_minutes,
                 "quality": latest.quality if latest else None,
                 "tone": tone,
                 "source": "平台实时" if latest else "平台（暂无数据）",

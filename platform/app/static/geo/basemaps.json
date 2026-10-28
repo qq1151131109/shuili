@@ -1,0 +1,11 @@
+{
+  "basemaps": [
+    {
+      "id": "qingshan",
+      "name": "青山湖库区",
+      "bbox": [119.73, 30.2, 119.84, 30.29],
+      "file": "/geo/qingshan-basemap.geojson",
+      "attribution": "© OpenStreetMap 贡献者（ODbL）"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v10";
+const CACHE = "ros-shell-v11";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
@@ -10,7 +10,9 @@ const SHELL = [
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
-  "/geo/local-context.geojson"
+  "/geo/local-context.geojson",
+  "/geo/basemaps.json",
+  "/geo/qingshan-basemap.geojson"
 ];
 
 async function precache() {

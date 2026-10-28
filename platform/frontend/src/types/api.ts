@@ -351,3 +351,42 @@ export interface RawMeasurement {
   source: string;
   raw: unknown;
 }
+
+export interface DikeSegment {
+  id: number;
+  site_id: number;
+  code: string;
+  name: string;
+  start_station: string;
+  end_station: string;
+  length_km: number;
+  dike_type: string;
+  grade: string;
+  risk_level: string;
+  status: string;
+  responsible: string;
+  phone: string;
+  last_inspection_at?: string | null;
+  next_inspection_at?: string | null;
+  lon?: number | null;
+  lat?: number | null;
+  notes?: string;
+}
+
+export interface RiskSource {
+  id: number;
+  site_id: number;
+  code: string;
+  name: string;
+  category: string;
+  location: string;
+  hazard_type: string;
+  risk_level: string;
+  responsible: string;
+  phone: string;
+  status: string;
+  lon?: number | null;
+  lat?: number | null;
+  identified_at: string;
+  review_due_at?: string | null;
+}

@@ -41,6 +41,40 @@ from .services.ingest import ingest_one
 
 random.seed(20261026)
 
+# 演示站址使用真实青山湖库区（临安）坐标，离线底图 qingshan-basemap.geojson 与此对应。
+DEMO_SITE_LON = 119.798611
+DEMO_SITE_LAT = 30.2475
+DEMO_SITE_OLD = (119.95, 30.25)
+DEMO_STATION_OFFSETS = {
+    "QS-WL-UP": (-0.0036, 0.0025),
+    "QS-WL-DOWN": (0.0044, -0.0035),
+    "QS-RG": (0.0004, 0.0008),
+    "QS-PZ-01": (0.0006, -0.0007),
+    "QS-PZ-02": (0.0010, -0.0010),
+    "QS-GNSS-01": (0.0012, 0.0015),
+    "QS-VIDEO-01": (-0.0001, 0.0011),
+    "QS-GATE-01": (0.0014, -0.0001),
+}
+DEMO_INSPECTION_OFFSETS = [
+    (0.0002, 0.0010),
+    (-0.0006, 0.0004),
+    (0.0008, -0.0010),
+    (0.0016, 0.0006),
+    (0.0012, -0.0004),
+    (0.0009, -0.0016),
+    (0.0040, -0.0020),
+    (0.0060, -0.0025),
+]
+DEMO_DIKE_OFFSETS = [(0.0012, -0.0018), (0.0020, -0.0016), (0.0028, -0.0012)]
+DEMO_RISK_OFFSETS = [
+    (0.0008, -0.0010),
+    (0.0005, -0.0008),
+    (0.0022, -0.0016),
+    (0.0015, 0.0008),
+    (0.0002, 0.0012),
+    (0.0018, -0.0012),
+]
+
 
 def seed_if_empty(db: Session) -> bool:
     if db.scalars(select(User)).first() is not None:
@@ -49,6 +83,7 @@ def seed_if_empty(db: Session) -> bool:
         site = db.scalars(select(Site).order_by(Site.id)).first()
         if site is not None:
             _backfill_demo_last_seen(db, site)
+            _repair_demo_geometry(db, site)
             _seed_operations(db, site)
             db.commit()
         return False
@@ -69,6 +104,47 @@ def _backfill_demo_last_seen(db: Session, site: Site) -> None:
             changed = True
     if changed:
         db.flush()
+
+
+def _repair_demo_geometry(db: Session, site: Site) -> None:
+    """把旧演示库从富阳示意点迁到真实青山湖库区，和离线底图对齐。
+
+    只处理仍是旧演示坐标的 QS001，避免覆盖现场调整过的坐标。
+    """
+    if site.code != "QS001":
+        return
+    if abs((site.lon or 0) - DEMO_SITE_OLD[0]) > 1e-6 or abs((site.lat or 0) - DEMO_SITE_OLD[1]) > 1e-6:
+        return
+    site.lon, site.lat = DEMO_SITE_LON, DEMO_SITE_LAT
+    site.river = "南苕溪"
+    for station in db.scalars(select(Station).where(Station.site_id == site.id)).all():
+        offset = DEMO_STATION_OFFSETS.get(station.code)
+        if offset:
+            station.lon = round(site.lon + offset[0], 6)
+            station.lat = round(site.lat + offset[1], 6)
+    point_offsets = {f"P-{index + 1:02d}": offset for index, offset in enumerate(DEMO_INSPECTION_OFFSETS)}
+    for point in db.scalars(select(InspectionPoint).where(InspectionPoint.site_id == site.id)).all():
+        offset = point_offsets.get(point.code)
+        if offset:
+            point.lon = round(site.lon + offset[0], 6)
+            point.lat = round(site.lat + offset[1], 6)
+    dike_offsets = {
+        "QS-DK-01": DEMO_DIKE_OFFSETS[0],
+        "QS-DK-02": DEMO_DIKE_OFFSETS[1],
+        "QS-DK-03": DEMO_DIKE_OFFSETS[2],
+    }
+    for dike in db.scalars(select(DikeSegment).where(DikeSegment.site_id == site.id)).all():
+        offset = dike_offsets.get(dike.code)
+        if offset:
+            dike.lon = round(site.lon + offset[0], 6)
+            dike.lat = round(site.lat + offset[1], 6)
+    risk_offsets = dict(zip((f"FX-{index + 1:02d}" for index in range(len(DEMO_RISK_OFFSETS))), DEMO_RISK_OFFSETS))
+    for risk in db.scalars(select(RiskSource).where(RiskSource.site_id == site.id)).all():
+        offset = risk_offsets.get(risk.code)
+        if offset:
+            risk.lon = round(site.lon + offset[0], 6)
+            risk.lat = round(site.lat + offset[1], 6)
+    db.flush()
 
 
 def _bootstrap_production(db: Session) -> None:
@@ -110,7 +186,7 @@ def _seed(db: Session) -> None:
         code="QS001",
         name="青山水库",
         region="浙江 杭州",
-        river="钱塘江支流",
+        river="南苕溪",
         reservoir_type="medium",
         total_capacity=1200.0,
         normal_level=185.0,
@@ -132,8 +208,8 @@ def _seed(db: Session) -> None:
             "management": {"name": "王强", "title": "水库管理所主任", "phone": "13800000003"},
             "patrol": {"name": "赵敏", "title": "巡查员", "phone": "13800000004"},
         },
-        lon=119.95,
-        lat=30.25,
+        lon=DEMO_SITE_LON,
+        lat=DEMO_SITE_LAT,
     )
     db.add(site)
     db.flush()
@@ -151,16 +227,7 @@ def _seed(db: Session) -> None:
         ("QS-VIDEO-01", "3120010007", "坝顶视频监控", "video", "video", "-", "球机", None, None, ""),
         ("QS-GATE-01", "3120010008", "溢洪道闸门", "gate", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS"),
     ]
-    station_offsets = {
-        "QS-WL-UP": (-0.006, 0.004),
-        "QS-WL-DOWN": (0.005, -0.003),
-        "QS-RG": (0.000, 0.002),
-        "QS-PZ-01": (-0.001, 0.001),
-        "QS-PZ-02": (0.001, 0.001),
-        "QS-GNSS-01": (0.000, 0.005),
-        "QS-VIDEO-01": (0.002, 0.000),
-        "QS-GATE-01": (0.003, 0.001),
-    }
+    station_offsets = DEMO_STATION_OFFSETS
     stations: dict[str, Station] = {}
     for code, telemetry, name, stype, metric, unit, model, rmin, rmax, acc in station_defs:
         offset_lon, offset_lat = station_offsets.get(code, (0.0, 0.0))
@@ -180,8 +247,8 @@ def _seed(db: Session) -> None:
             status="online",
             last_seen_at=now,
             install_date=date(2024, 3, 1),
-            lon=(site.lon or 119.95) + offset_lon,
-            lat=(site.lat or 30.25) + offset_lat,
+            lon=(site.lon or DEMO_SITE_LON) + offset_lon,
+            lat=(site.lat or DEMO_SITE_LAT) + offset_lat,
         )
         db.add(station)
         stations[code] = station
@@ -308,13 +375,14 @@ def _seed(db: Session) -> None:
     ]
     point_objs = []
     for idx, (code, name, category, hazard_types) in enumerate(points):
+        offset_lon, offset_lat = DEMO_INSPECTION_OFFSETS[idx]
         point = InspectionPoint(
             site_id=site.id,
             code=code,
             name=name,
             category=category,
-            lon=site.lon + idx * 0.0003,
-            lat=site.lat + idx * 0.0002,
+            lon=round(site.lon + offset_lon, 6),
+            lat=round(site.lat + offset_lat, 6),
             qr_token=f"QS001-{code}",
             hazard_types=hazard_types,
         )
@@ -378,8 +446,8 @@ def _ensure_dike_points(db: Session, site: Site) -> list[InspectionPoint]:
                 code=code,
                 name=name,
                 category="dike",
-                lon=site.lon,
-                lat=site.lat,
+                lon=round(site.lon + DEMO_INSPECTION_OFFSETS[6 if code == "P-07" else 7][0], 6),
+                lat=round(site.lat + DEMO_INSPECTION_OFFSETS[6 if code == "P-07" else 7][1], 6),
                 qr_token=f"{site.code}-{code}",
                 hazard_types=hazard_types,
             )
@@ -470,8 +538,8 @@ def _seed_operations(
             dike_type="土堤", grade="4", crest_elevation=172.5, design_level=171.2,
             risk_level="medium", status="watch", responsible="赵敏", phone="13800000004",
             inspection_point_id=by_code["P-07"].id, last_inspection_at=now - timedelta(days=3),
-            next_inspection_at=now - timedelta(days=1), lon=site.lon + 0.001,
-            lat=site.lat - 0.001, notes="堤身局部渗水，已列入观察。",
+            next_inspection_at=now - timedelta(days=1), lon=round(site.lon + 0.0012, 6),
+            lat=round(site.lat - 0.0018, 6), notes="堤身局部渗水，已列入观察。",
         ),
         DikeSegment(
             site_id=site.id, code="QS-DK-02", name="右岸堤防 0+800~1+600",
@@ -479,8 +547,8 @@ def _seed_operations(
             dike_type="土堤", grade="4", crest_elevation=172.3, design_level=171.0,
             risk_level="high", status="abnormal", responsible="王强", phone="13800000003",
             inspection_point_id=by_code["P-08"].id, last_inspection_at=now - timedelta(hours=20),
-            next_inspection_at=now + timedelta(days=2), lon=site.lon - 0.001,
-            lat=site.lat - 0.0012, notes="堤脚冲刷，已抛石护脚，汛期加密巡查。",
+            next_inspection_at=now + timedelta(days=2), lon=round(site.lon + 0.0020, 6),
+            lat=round(site.lat - 0.0016, 6), notes="堤脚冲刷，已抛石护脚，汛期加密巡查。",
         ),
         DikeSegment(
             site_id=site.id, code="QS-DK-03", name="下游护岸 1+600~2+200",
@@ -488,7 +556,7 @@ def _seed_operations(
             dike_type="护岸", grade="5", crest_elevation=170.8, design_level=169.9,
             risk_level="low", status="normal", responsible="赵敏", phone="13800000004",
             last_inspection_at=now - timedelta(days=2), next_inspection_at=now + timedelta(days=10),
-            lon=site.lon - 0.0016, lat=site.lat - 0.0016, notes="",
+            lon=round(site.lon + 0.0028, 6), lat=round(site.lat - 0.0012, 6), notes="",
         ),
     ]
     db.add_all(segments)
@@ -547,8 +615,7 @@ def _seed_operations(
     db.flush()
     for risk, (dlon, dlat) in zip(
         risks,
-        [(0.0012, -0.0008), (0.0006, -0.0004), (-0.0010, -0.0010),
-         (0.0008, 0.0005), (-0.0004, 0.0006), (0.0016, -0.0002)],
+        DEMO_RISK_OFFSETS,
     ):
         risk.lon = round(site.lon + dlon, 6)
         risk.lat = round(site.lat + dlat, 6)
