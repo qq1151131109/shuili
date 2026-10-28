@@ -4,6 +4,7 @@ import { Alert, Button, Card, Col, Drawer, Empty, Row, Select, Space, Statistic,
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
@@ -22,18 +23,21 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const { stations, siteId } = useSite();
   const { user } = useAuth();
   const canReview = user?.role === 'admin' || user?.role === 'manager';
-  const candidates = stations.filter((station) => kind === 'rain' ? ['water_level', 'water_level_down', 'rainfall'].includes(station.metric) : ['pore_pressure', 'displacement'].includes(station.metric));
-  const [stationId, setStationId] = React.useState<number>();
-  const [hours, setHours] = React.useState(24);
+  const candidates = stations.filter((station) => kind === 'rain' ? ['water_level', 'water_level_up', 'water_level_down', 'rainfall'].includes(station.metric) : ['pore_pressure', 'displacement'].includes(station.metric));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const stationId = Number(searchParams.get('station_id'));
+  const requestedHours = Number(searchParams.get('hours'));
+  const hours = RANGES.some((range) => range.value === requestedHours) ? requestedHours : 24;
+  function setStationId(value: number) {
+    setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set('station_id', String(value)); return next; });
+  }
+  function setHours(value: number) {
+    setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set('hours', String(value)); return next; });
+  }
   const [rawOpen, setRawOpen] = React.useState(false);
   const [qualityTaskLoading, setQualityTaskLoading] = React.useState(false);
   const queryClient = useQueryClient();
   const selected = candidates.find((item) => item.id === stationId) || candidates[0];
-  const selectedId = selected?.id;
-  React.useEffect(() => {
-    if (!selectedId) { setStationId(undefined); return; }
-    if (stationId !== selectedId) setStationId(selectedId);
-  }, [selectedId, stationId]);
   const series = useQuery({
     queryKey: ['series', siteId, selected?.id, selected?.metric, hours],
     enabled: Boolean(siteId && selected),

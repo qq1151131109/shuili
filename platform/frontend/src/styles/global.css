@@ -45,6 +45,8 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 @media(max-width:600px){
   .console-header{height:120px;min-height:120px;align-content:center}
   .console-header .ant-space-item{min-width:0}
+  .console-header .assistant-entry-btn{padding-inline:8px}
+  .console-header .assistant-entry-btn .anticon+span{display:none}
   .console-content{padding-top:calc(20px + var(--console-header-height,120px) - 56px)}
   .chart-shell{min-height:280px;display:block}
   .page-header>.ant-space,.page-header .ant-space{flex-wrap:wrap}
@@ -127,6 +129,55 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .alarm-summary-item strong{font-size:26px;font-variant-numeric:tabular-nums}
 .clickable-row{cursor:pointer}
 .clickable-row:hover td{background:#f7fbfc!important}
+.alarm-workbench .alarm-summary{grid-template-columns:repeat(6,minmax(0,1fr))}
+.alarm-workbench>.page-header{margin-bottom:14px}
+.alarm-workbench>.alarm-summary{margin-bottom:10px}
+.alarm-workbench .alarm-filter-bar{margin-bottom:10px}
+.alarm-workbench .ant-alert{margin-bottom:10px}
+.alarm-workbench .ant-tabs-nav{margin-bottom:10px}
+.alarm-workbench .alarm-summary-item{width:100%;text-align:left;font:inherit;color:inherit;padding:10px 12px;gap:6px}
+.alarm-workbench .alarm-summary-item strong{font-size:24px}
+.alarm-scope-note{color:#6d7f8d;font-size:12px;margin:0 0 8px}
+.alarm-scope-note summary,.alarm-time-filter summary{cursor:pointer}
+.alarm-scope-note p{margin:6px 0}
+.alarm-time-filter{font-size:12px;color:#536575}
+.alarm-time-filter .alarm-filter-bar{margin:8px 0 0}
+.alarm-list-scope{font-size:12px;margin-bottom:8px!important}
+.alarm-workbench button.alarm-summary-item{cursor:pointer}
+.alarm-workbench button.alarm-summary-item:hover{border-color:#1684a5;background:#f2f8fa}
+.alarm-workbench button.alarm-summary-item:focus-visible{outline:2px solid #1684a5;outline-offset:2px}
+.alarm-sync-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 10px;color:#6d7f8d;font-size:12px}
+@media(min-width:601px) and (max-width:1100px){.alarm-workbench .alarm-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.alarm-filter-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.alarm-filter-bar>*{max-width:100%;min-width:0}
+.alarm-mobile-list{display:none}
+.alarm-mobile-card{border:1px solid #dbe5ec;border-radius:10px;background:#fff;padding:14px;min-width:0;overflow-wrap:anywhere}
+.alarm-mobile-card .ant-typography{overflow-wrap:anywhere}
+.alarm-mobile-card p{margin:8px 0;line-height:1.6}
+.alarm-mobile-card .ant-space{flex-wrap:wrap;max-width:100%}
+.alarm-detail-footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.alarm-rule-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 16px}
+.alarm-rule-grid .ant-select,.alarm-rule-grid .ant-input-number{width:100%!important;min-width:0}
+.alarm-workbench .ant-alert{margin-bottom:12px}
+.alarm-workbench .ant-tabs-content-holder{min-width:0}
+@media(max-width:600px){
+  .console-content:has(>.alarm-workbench){padding-top:18px}
+  .alarm-workbench .page-header{margin-bottom:12px;gap:8px}
+  .alarm-workbench .alarm-summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:10px}
+  .alarm-workbench .alarm-summary-item{padding:8px;gap:4px;flex-direction:column;align-items:flex-start;border-radius:8px}
+  .alarm-workbench .alarm-summary-item strong{font-size:22px}
+  .alarm-workbench .alarm-summary-item span{font-size:11px}
+  .alarm-workbench .alarm-sync-status{margin:6px 0 10px}
+  .alarm-desktop-table{display:none}
+  .alarm-mobile-list{display:grid;gap:10px}
+  .alarm-filter-bar{gap:8px}
+  .alarm-filter-bar .ant-select,.alarm-filter-bar .ant-input-search,.alarm-filter-bar .ant-picker{flex:1 1 145px;width:auto!important;min-width:0!important}
+  .alarm-workbench .ant-card-head-title .ant-space{flex-wrap:wrap}
+  .alarm-workbench .ant-card-head-title{overflow-wrap:anywhere}
+  .alarm-rule-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+  .alarm-detail-footer .ant-btn{flex:1 1 auto}
+}
+
 @media (max-width:900px){.alarm-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:600px){.alarm-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 

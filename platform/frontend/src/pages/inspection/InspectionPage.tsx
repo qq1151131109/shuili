@@ -95,6 +95,7 @@ export function InspectionPage() {
   const [hazardOpenOnly, setHazardOpenOnly] = useState(hazardsView);
   const hazardCardRef = useRef<HTMLDivElement>(null);
   const [taskId, setTaskId] = useState<number>();
+  const requestedTaskId = Number(searchParams.get('task_id'));
   const [recordOpen, setRecordOpen] = useState(false);
   const [recordStep, setRecordStep] = useState(0);
   const [scanOpen, setScanOpen] = useState(false);
@@ -177,7 +178,8 @@ export function InspectionPage() {
     },
   });
 
-  const tasks = useMemo(() => tasksQuery.data || [], [tasksQuery.data]);  const routes = useMemo(() => routesQuery.data || [], [routesQuery.data]);
+  const tasks = useMemo(() => tasksQuery.data || [], [tasksQuery.data]);
+  const routes = useMemo(() => routesQuery.data || [], [routesQuery.data]);
   const points = useMemo(() => pointsQuery.data || [], [pointsQuery.data]);
   const hazards = useMemo(() => hazardsQuery.data || [], [hazardsQuery.data]);
   const filteredTasks = useMemo(() => {
@@ -186,7 +188,7 @@ export function InspectionPage() {
     return tasks.filter((task) => task.status === taskFilter);
   }, [tasks, taskFilter]);
   const visibleHazards = useMemo(() => (hazardOpenOnly ? hazards.filter((hazard) => hazard.status !== 'closed') : hazards), [hazards, hazardOpenOnly]);
-  const selectedTask = tasks.find((task) => task.id === taskId) || filteredTasks[0] || tasks[0];
+  const selectedTask = filteredTasks.find((task) => task.id === taskId) || filteredTasks[0];
 
   useEffect(() => {
     if (hazardsView && hazardCardRef.current) {
@@ -196,12 +198,19 @@ export function InspectionPage() {
   const selectedRoute = routes.find((route) => route.id === selectedTask?.route_id);
 
   useEffect(() => {
-    if (!tasks.length) {
+    if (requestedTaskId > 0 && tasks.some((task) => task.id === requestedTaskId)) {
+      setTaskFilter('all');
+      setTaskId(requestedTaskId);
+    }
+  }, [requestedTaskId, tasks]);
+
+  useEffect(() => {
+    if (!filteredTasks.length) {
       setTaskId(undefined);
       return;
     }
-    if (!taskId || !tasks.some((task) => task.id === taskId)) setTaskId(tasks[0].id);
-  }, [tasks, taskId]);
+    if (!taskId || !filteredTasks.some((task) => task.id === taskId)) setTaskId(filteredTasks[0].id);
+  }, [filteredTasks, taskId]);
 
   const recordsQuery = useQuery({
     queryKey: ['inspection-records', selectedTask?.id],

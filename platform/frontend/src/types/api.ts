@@ -97,6 +97,9 @@ export type AlarmLevel = 1 | 2 | 3 | 4;
 export interface Alarm {
   id: number;
   site_id: number;
+  station_id: number;
+  rule_id: number | null;
+  metric: string;
   level: AlarmLevel;
   status: AlarmStatus;
   message: string;
@@ -152,6 +155,10 @@ export interface NotificationChannels {
 
 export interface NotificationLog {
   id: number;
+  site_id?: number;
+  alarm_id: number | null;
+  target: string;
+  response_code?: number | null;
   created_at: string;
   level: AlarmLevel;
   channel: string;
@@ -322,6 +329,10 @@ export interface AlarmStats {
   closed_alarms: number;
   escalated_alarms: number;
   call_rate: number;
+  acknowledged_rate: number;
+  acknowledged_alarms: number;
+  unclosed: number;
+  scope?: { site_id: number | null; site_ids: number[] | null; record_range: string; description: string; acknowledged_basis: string; unclosed_statuses: string[] };
   open_alarms: number;
   alarms_by_level: Record<string, number>;
   alarms_by_kind: Record<string, number>;

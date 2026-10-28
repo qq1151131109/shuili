@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class ORMModel(BaseModel):
@@ -239,26 +239,31 @@ class IngestBatchOut(ORMModel):
 
 
 # ---------- alarm ----------
+AlarmRuleText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
 class AlarmRuleCreate(BaseModel):
-    site_id: int
-    station_id: int | None = None
-    metric: str
+    model_config = ConfigDict(extra="forbid")
+
+    site_id: int = Field(ge=1)
+    station_id: int | None = Field(default=None, ge=1)
+    metric: AlarmRuleText = Field(max_length=32)
     operator: str = "ge"
-    threshold_a: float
-    threshold_b: float | None = None
-    level: int = 3
-    name: str
-    message_template: str = "{station} {metric} 触发预警：{value}"
+    threshold_a: float = Field(allow_inf_nan=False)
+    threshold_b: float | None = Field(default=None, allow_inf_nan=False)
+    level: int = Field(default=3, ge=1, le=4)
+    name: AlarmRuleText = Field(max_length=128)
+    message_template: str = Field(default="{station} {metric} 触发预警：{value}", max_length=255)
     enabled: bool = True
-    cooldown_minutes: int = 30
+    cooldown_minutes: int = Field(default=30, ge=0, le=10080)
     rule_type: str = "threshold"
-    window_minutes: int = 60
-    trend_points: int = 6
-    lead_minutes: int = 60
+    window_minutes: int = Field(default=60, ge=1, le=10080)
+    trend_points: int = Field(default=6, ge=3, le=100)
+    lead_minutes: int = Field(default=60, ge=1, le=1440)
     rate_operator: str = "ge"
-    rate_threshold: float | None = None
+    rate_threshold: float | None = Field(default=None, allow_inf_nan=False)
     suppress_lower: bool = True
-    escalate_minutes: int = 0
+    escalate_minutes: int = Field(default=0, ge=0, le=1440)
 
 
 class AlarmRuleOut(ORMModel):
@@ -309,7 +314,7 @@ class AlarmOut(ORMModel):
 
 
 class AlarmClose(BaseModel):
-    note: str = ""
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
 # ---------- inspection ----------

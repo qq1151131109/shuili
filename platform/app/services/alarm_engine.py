@@ -517,8 +517,9 @@ def alarm_stats(
     acked = sum(1 for alarm in all_alarms if alarm.status == "acked")
     closed = sum(1 for alarm in all_alarms if alarm.status == "closed")
     escalated = sum(1 for alarm in all_alarms if (alarm.escalation_count or 0) > 0)
-    handled = acked + closed
+    acknowledged = sum(1 for alarm in all_alarms if alarm.acked_at is not None)
     total = len(all_alarms)
+    acknowledged_rate = round(acknowledged / total, 3) if total else 0.0
     return {
         "open_alarms": len(alarms),
         "alarms_by_level": by_level,
@@ -528,5 +529,17 @@ def alarm_stats(
         "acked_alarms": acked,
         "closed_alarms": closed,
         "escalated_alarms": escalated,
-        "call_rate": round(handled / total, 3) if total else 0.0,
+        "unclosed": len(alarms),
+        "acknowledged_alarms": acknowledged,
+        "acknowledged_rate": acknowledged_rate,
+        # 兼容旧调用方；含义统一为确认率，不把关闭状态当作人工确认证据。
+        "call_rate": acknowledged_rate,
+        "scope": {
+            "site_id": site_id,
+            "site_ids": [site_id] if site_id is not None else site_ids,
+            "record_range": "all_history",
+            "description": "所选水库或当前用户可见水库的全部历史预警，不受列表筛选和分页限制",
+            "acknowledged_basis": "acked_at 非空；自动恢复或直接关闭均不视为确认",
+            "unclosed_statuses": ["open", "acked"],
+        },
     }

@@ -190,11 +190,11 @@ def _aliyun_send(phones: list[str], text: str, timeout: float) -> tuple[int | No
         except Exception:
             payload = {}
         code = str(payload.get("Code", ""))
-        if response.status_code == 200 and code in {"", "OK"}:
+        if response.status_code == 200 and code == "OK":
             return response.status_code, "", ",".join(phones)
-        return response.status_code, (payload.get("Message") or code or response.text)[:255], ",".join(phones)
+        return response.status_code, str(payload.get("Message") or code or response.text or f"HTTP {response.status_code}: 短信网关未返回成功凭据")[:255], ",".join(phones)
     except Exception as exc:
-        return None, str(exc)[:255], ",".join(phones)
+        return None, (str(exc) or type(exc).__name__)[:255], ",".join(phones)
 
 
 def _generic_send(phones: list[str], text: str, timeout: float) -> tuple[int | None, str, str]:
@@ -215,9 +215,9 @@ def _generic_send(phones: list[str], text: str, timeout: float) -> tuple[int | N
         )
         if 200 <= response.status_code < 300:
             return response.status_code, "", ",".join(phones)
-        return response.status_code, response.text[:255], ",".join(phones)
+        return response.status_code, (response.text or f"HTTP {response.status_code}")[:255], ",".join(phones)
     except Exception as exc:
-        return None, str(exc)[:255], ",".join(phones)
+        return None, (str(exc) or type(exc).__name__)[:255], ",".join(phones)
 
 
 def send_sms(
@@ -322,9 +322,9 @@ def _generic_voice_send(
         )
         if 200 <= response.status_code < 300:
             return response.status_code, "", ",".join(phones)
-        return response.status_code, response.text[:255], ",".join(phones)
+        return response.status_code, (response.text or f"HTTP {response.status_code}")[:255], ",".join(phones)
     except Exception as exc:
-        return None, str(exc)[:255], ",".join(phones)
+        return None, (str(exc) or type(exc).__name__)[:255], ",".join(phones)
 
 
 def send_voice(
@@ -432,6 +432,51 @@ def notify_alarm_sms(
         station_id=station.id,
         site_id=station.site_id,
         level=alarm.level,
+    )
+
+
+def retry_alarm_notification(
+    db: Session,
+    original: NotificationLog,
+    alarm: Alarm,
+    station: Station,
+    site: Site | None,
+) -> NotificationLog:
+    """按原通道重试，使用当前通道凭据；通道改配时留痕 skipped，不跨通道补发。"""
+    channel, _, provider = original.channel.partition(":")
+    reason = ""
+    if alarm.level > settings.alarm_notify_min_level:
+        reason = f"级别 {alarm.level} 高于通知阈值 {settings.alarm_notify_min_level}"
+    elif channel == "sms" and provider and sms_configured() and provider != sms_provider():
+        reason = "原短信通道已改配，无法按原通道重试"
+    elif channel == "voice" and provider and voice_configured() and provider != (voice_provider() or "generic"):
+        reason = "原语音通道已改配，无法按原通道重试"
+    elif channel in {"wecom", "dingtalk", "generic"} and settings.alarm_webhook_url and channel != settings.alarm_webhook_type:
+        reason = "原 Webhook 通道已改配，无法按原通道重试"
+    if reason:
+        retried = NotificationLog(
+            alarm_id=alarm.id, site_id=original.site_id, station_id=station.id,
+            level=alarm.level, channel=original.channel, target=original.target,
+            status="skipped", error=reason,
+        )
+        db.add(retried)
+        db.flush()
+        observability.inc("ros_notifications_total", {"channel": retried.channel, "status": "skipped"})
+        return retried
+    if channel in {"sms", "voice"}:
+        # 保留原失败日志中的接收人，不能因当前责任人调整而给其他人补发。
+        phones = [phone.strip() for phone in original.target.split(",") if phone.strip()]
+        sender = send_sms if channel == "sms" else send_voice
+        retried = sender(
+            db, site=site, text=_text(alarm, station, site), phones=phones,
+            alarm_id=alarm.id, station_id=station.id, site_id=original.site_id, level=alarm.level,
+        )
+        if retried.status == "skipped":
+            retried.channel = original.channel
+        return retried
+    return notify_alarm(
+        db, alarm, station, site,
+        webhook_type=original.channel if original.channel != "webhook" else settings.alarm_webhook_type,
     )
 
 
