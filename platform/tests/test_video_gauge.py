@@ -292,3 +292,33 @@ def test_review_history_keeps_each_decision(client, admin_headers, site_id):
     assert rows[1]["note"] == "历史一：认可算法读数"
     assert rows[0]["reviewer"]
     assert rows[0]["reviewed_at"]
+
+
+def test_recognize_upload_stores_reading(client, admin_headers, site_id, monkeypatch):
+    """上传识别是同步路由（线程池）：直接覆盖 def 化后的读文件与入库路径。"""
+    station = _upstream_station(client, admin_headers, site_id)
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 200, 200)).save(buffer, "JPEG")
+    jpeg = buffer.getvalue()
+    payload = {
+        "status": "estimated",
+        "level_m": 0.44,
+        "elapsed_s": 1.2,
+        "method": "test",
+        "anchors": [{"value": value} for value in (0.6, 0.5, 0.4)],
+        "waterline": {"y": 120},
+        "reason": "上传识别测试",
+        "annotated_image": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode(),
+    }
+    monkeypatch.setattr(video_gauge, "_gauge_request", lambda *args, **kwargs: payload)
+    res = client.post(
+        "/api/video-gauge/recognize/upload",
+        data={"site_id": site_id, "station_id": station["id"], "threshold": "0.5"},
+        files={"file": ("frame.jpg", jpeg, "image/jpeg")},
+        headers=admin_headers,
+    )
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert body["level_m"] == 0.44
+    assert body["status"] == "estimated"
+    assert body["annotated_path"].startswith("/uploads/video-gauge/")

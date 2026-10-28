@@ -14,6 +14,14 @@ def test_console_path_still_serves_assets(client):
     assert 'id="root"' in res.text
 
 
+def test_console_entry_is_never_heuristically_cached(client):
+    """入口 HTML 两个路径都必须 no-cache，否则发新版后旧 index 会挡住新构建。"""
+    for path in ("/console/", "/console/index.html"):
+        res = client.get(path)
+        assert res.status_code == 200
+        assert res.headers["cache-control"] == "no-cache, must-revalidate"
+
+
 def test_legacy_entry_is_removed(client):
     assert client.get("/legacy/").status_code == 404
     assert client.get("/app.js").status_code == 404
