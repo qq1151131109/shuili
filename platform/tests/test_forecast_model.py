@@ -18,6 +18,7 @@ from app.models import (
     RainfallForecast,
     Site,
     Station,
+    WeatherFetchStatus,
 )
 from app.services import runoff, weather
 from app.services.capacity import seed_demo_capacity_curve
@@ -27,6 +28,7 @@ def _drop_site(site_id: int) -> None:
     with SessionLocal() as db:
         db.execute(delete(ForecastRun).where(ForecastRun.site_id == site_id))
         db.execute(delete(RainfallForecast).where(RainfallForecast.site_id == site_id))
+        db.execute(delete(WeatherFetchStatus).where(WeatherFetchStatus.site_id == site_id))
         db.execute(delete(ForecastParameter).where(ForecastParameter.site_id == site_id))
         db.execute(delete(CapacityCurve).where(CapacityCurve.site_id == site_id))
         db.execute(delete(DischargeCurve).where(DischargeCurve.site_id == site_id))
@@ -107,7 +109,7 @@ def _make_site(*, with_flow: bool = False, rain: bool = True) -> int:
             db.flush()
             for index in range(30 * 24):
                 hour = now - timedelta(hours=30 * 24 - index)
-                value = 2.0 if 24 <= index < 30 else 0.0
+                value = 2.0 if 30 * 24 - 30 <= index < 30 * 24 - 24 else 0.0
                 db.add(
                     Measurement(
                         site_id=site.id,
@@ -198,7 +200,7 @@ def test_scs_runoff_uses_antecedent_moisture():
     profile = [0.0, 10.0, 20.0, 0.0]
     series = runoff.runoff_series(profile, dry, 0.0)
     assert len(series) == 4
-    assert sum(series) == runoff.scs_cumulative_runoff(30.0, 0.0, dry)
+    assert abs(sum(series) - runoff.scs_cumulative_runoff(30.0, 0.0, dry)) < 0.001
 
 
 def test_forecast_uses_scs_parameters_and_pa(client, admin_headers):
@@ -381,3 +383,29 @@ def test_weather_grid_weights_and_meta():
     assert len(grid) == 9
     assert abs(sum(weight for *_, weight in grid) - 1.0) < 1e-9
     assert radius >= 3.0
+
+
+def test_weather_grid_marks_areal_forecast(client, admin_headers, monkeypatch):
+    site_id = _make_site(rain=False)
+    try:
+        now = platform_now().replace(minute=0, second=0, microsecond=0)
+        points = weather.ForecastPoints(
+            [{"valid_at": now + timedelta(hours=hour), "mm": 1.0} for hour in range(1, 25)],
+            {"grid_points": 9, "grid_radius_km": 3.0, "note": "9 个格网点面积加权"},
+        )
+        monkeypatch.setattr(weather, "fetch_open_meteo", lambda site: points)
+        res = client.post(
+            "/api/forecast/rainfall/fetch",
+            params={"site_id": site_id, "force": True},
+            headers=admin_headers,
+        )
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["method"] == "areal"
+        assert body["grid_points"] == 9
+        data = client.get(
+            "/api/forecast/rainfall", params={"site_id": site_id}, headers=admin_headers
+        ).json()
+        assert data["method_label"] == "面雨量"
+    finally:
+        _drop_site(site_id)

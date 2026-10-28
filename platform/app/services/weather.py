@@ -184,9 +184,12 @@ def fetch_open_meteo(site: Site) -> ForecastPoints:
     except ValueError as exc:
         raise WeatherError("气象预报返回的不是有效 JSON") from exc
 
-    if payload.get("error"):
+    if isinstance(payload, dict) and payload.get("error"):
         raise WeatherError(f"气象预报返回错误：{payload.get('reason') or '未知原因'}")
     responses = payload if isinstance(payload, list) else [payload]
+    for item in responses:
+        if isinstance(item, dict) and item.get("error"):
+            raise WeatherError(f"气象预报返回错误：{item.get('reason') or '未知原因'}")
     now = platform_now()
     totals: dict[datetime, float] = {}
     weight_used = 0.0

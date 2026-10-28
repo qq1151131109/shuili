@@ -267,7 +267,7 @@ export function WeatherPage() {
             className="section-row"
             size="small"
             title="未来 24 小时预报面雨量"
-            extra={status?.last_success_at ? <Tag color={statusColor}>{`最近成功 ${formatBusinessTime(status.last_success_at)}`}</Tag> : undefined}
+            extra={<Space wrap>{data?.method_label && <Tag color="blue">{data.method_label}</Tag>}{status?.last_success_at && <Tag color={statusColor}>{`最近成功 ${formatBusinessTime(status.last_success_at)}`}</Tag>}</Space>}
           >
             {!data?.available ? (
               <Empty description={data?.reason || '暂无可用预报面雨量'} />

@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Segmented, Select, Space, Spin, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
 import type { TableProps } from 'antd';
 import ReactECharts from 'echarts-for-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
@@ -139,16 +139,92 @@ type AccuracyRun = {
   total_rain_mm: number;
   matched: number;
   predicted: number;
+  complete: boolean;
   mae_m: number | null;
   rmse_m: number | null;
   bias_m: number | null;
+  nse: number | null;
+  qualified_rate: number | null;
+  predicted_peak_level: number | null;
+  observed_peak_level: number | null;
+  peak_error_m: number | null;
+  peak_time_error_h: number | null;
+  runoff_depth_error_mm: number | null;
+};
+type AccuracySummary = {
+  runs: number;
+  evaluated_runs: number;
+  completed_runs: number;
+  matched: number;
+  threshold_m: number;
+  mae_m: number;
+  rmse_m: number;
+  bias_m: number;
+  qualified_rate: number;
+  nse: number | null;
+  peak_samples?: number;
+  mean_abs_peak_error_m?: number;
+  mean_abs_peak_time_error_h?: number;
+  mean_abs_runoff_depth_error_mm?: number;
 };
 type AccuracyResult = {
   available: boolean;
   runs: AccuracyRun[];
   by_hour: Array<{ hour: number; samples: number; mae_m: number; bias_m: number }>;
+  summary?: AccuracySummary | null;
+  threshold_m?: number;
   reason?: string;
   note?: string;
+};
+type ForecastParameterResult = {
+  site_id: number;
+  model: 'linear' | 'scs_cn';
+  runoff_coeff: number;
+  curve_number: number;
+  initial_abstraction_ratio: number;
+  pa_max_mm: number;
+  pa_decay_k: number;
+  baseflow_m3s: number;
+  calibrated: boolean;
+  calibrated_at?: string | null;
+  calibration_note?: string;
+  source: string;
+  note?: string;
+  updated_at?: string | null;
+};
+type ParameterCalibrationResult = {
+  available: boolean;
+  reason?: string;
+  days?: number;
+  samples?: number;
+  daily_samples?: number;
+  rain_total_mm?: number;
+  observed_runoff_mm?: number;
+  predicted_runoff_mm?: number;
+  baseflow_m3s?: number;
+  candidate?: Record<string, number | string>;
+  metrics?: { rmse_mm: number; mae_mm: number; bias_mm: number; nse: number | null; r2: number };
+  applied?: boolean;
+  note?: string;
+};
+type DischargeCalibrationResult = {
+  available: boolean;
+  reason?: string;
+  samples?: number;
+  h0?: number;
+  a?: number;
+  b?: number;
+  r2?: number;
+  rmse_m3s?: number;
+  applied?: boolean;
+};
+type CapacityCalibrationResult = {
+  available: boolean;
+  reason?: string;
+  comparison?: Array<{ level: number; old_storage_wan_m3: number; new_storage_wan_m3: number; difference_wan_m3: number }>;
+  top_difference_wan_m3?: number | null;
+  siltation_wan_m3?: number | null;
+  applied?: boolean;
 };
 type DischargeResult = {
   available: boolean;
@@ -355,6 +431,18 @@ export function ForecastPage() {
   const capacityFileRef = useRef<HTMLInputElement>(null);
   const [dischargeOpen, setDischargeOpen] = useState(false);
   const [dischargeForm] = Form.useForm();
+  const [parameterOpen, setParameterOpen] = useState(false);
+  const [parameterForm] = Form.useForm();
+  const [parameterSaving, setParameterSaving] = useState(false);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [calibrationDays, setCalibrationDays] = useState(90);
+  const [calibrationLoading, setCalibrationLoading] = useState(false);
+  const [calibrationResult, setCalibrationResult] = useState<ParameterCalibrationResult | null>(null);
+  const [dischargeCalibrationText, setDischargeCalibrationText] = useState('');
+  const [dischargeCalibrationResult, setDischargeCalibrationResult] = useState<DischargeCalibrationResult | null>(null);
+  const [dischargeCalibrating, setDischargeCalibrating] = useState(false);
+  const [capacityCalibrationResult, setCapacityCalibrationResult] = useState<CapacityCalibrationResult | null>(null);
+  const [capacityCalibrating, setCapacityCalibrating] = useState(false);
   const [runLoading, setRunLoading] = useState(false);
   const [reverseForm] = Form.useForm();
   const [reverseLoading, setReverseLoading] = useState(false);
@@ -407,8 +495,19 @@ export function ForecastPage() {
   const accuracyQuery = useQuery({
     queryKey: ['forecast-accuracy', siteId],
     enabled: Boolean(siteId),
-    queryFn: () => api<AccuracyResult>(`/api/forecast/accuracy?site_id=${siteId}`),
+    queryFn: () => api<AccuracyResult>(`/api/forecast/accuracy?site_id=${siteId}&threshold_m=0.1`),
   });
+  const parametersQuery = useQuery({
+    queryKey: ['forecast-parameters', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<ForecastParameterResult>(`/api/forecast/parameters?site_id=${siteId}`),
+  });
+  const parametersData = parametersQuery.data;
+  useEffect(() => {
+    if (!parametersData) return;
+    setParams((previous) => ({ ...previous, runoff_coeff: parametersData.runoff_coeff }));
+    form.setFieldsValue({ runoff_coeff: parametersData.runoff_coeff });
+  }, [parametersData?.updated_at, parametersData?.runoff_coeff, form]);
   const forecastData = forecast.data;
   const rehearsalData = rehearsal.data;
   const capacityData = capacityQuery.data;
@@ -593,6 +692,133 @@ export function ForecastPage() {
     }
   }
 
+  function openParameters() {
+    if (!parametersData) return;
+    parameterForm.setFieldsValue(parametersData);
+    setParameterOpen(true);
+  }
+
+  async function saveParameters(values: Partial<ForecastParameterResult>) {
+    if (!siteId) return;
+    setParameterSaving(true);
+    try {
+      await api('/api/forecast/parameters', {
+        method: 'PUT',
+        body: JSON.stringify({ ...values, site_id: siteId }),
+      });
+      message.success('产汇流参数已保存；手工修改后需重新率定');
+      setParameterOpen(false);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['forecast-parameters', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-accuracy', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '参数保存失败');
+    } finally {
+      setParameterSaving(false);
+    }
+  }
+
+  async function runParameterCalibration(apply = false) {
+    if (!siteId) return;
+    setCalibrationLoading(true);
+    try {
+      const query = new URLSearchParams({
+        site_id: String(siteId),
+        days: String(calibrationDays),
+        apply: String(apply),
+      });
+      const result = await api<ParameterCalibrationResult>(
+        `/api/forecast/parameters/calibrate?${query.toString()}`,
+        { method: 'POST' },
+      );
+      setCalibrationResult(result);
+      if (apply && result.available) {
+        message.success('率定参数已应用');
+        setCalibrationOpen(false);
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ['forecast-parameters', siteId] }),
+          client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+          client.invalidateQueries({ queryKey: ['forecast-accuracy', siteId] }),
+        ]);
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '参数率定失败');
+    } finally {
+      setCalibrationLoading(false);
+    }
+  }
+
+  function parseDischargeText(text: string) {
+    return text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => {
+        const [level, flow] = line.split(/[,，\s]+/).map(Number);
+        return { level, flow };
+      })
+      .filter((point) => Number.isFinite(point.level) && Number.isFinite(point.flow) && point.flow > 0);
+  }
+
+  async function runDischargeCalibration(apply = false) {
+    if (!siteId) return;
+    const points = parseDischargeText(dischargeCalibrationText);
+    if (points.length < 4) {
+      message.error('至少需要 4 行“水位,流量(m³/s)”，且流量大于 0');
+      return;
+    }
+    setDischargeCalibrating(true);
+    try {
+      const result = await api<DischargeCalibrationResult>('/api/forecast/discharge-curve/calibrate', {
+        method: 'POST',
+        body: JSON.stringify({ site_id: siteId, points, apply }),
+      });
+      setDischargeCalibrationResult(result);
+      if (apply) {
+        message.success('泄流曲线率定结果已应用');
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ['forecast-discharge', siteId] }),
+          client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+          client.invalidateQueries({ queryKey: ['forecast-inflow', siteId] }),
+        ]);
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '泄流曲线率定失败');
+    } finally {
+      setDischargeCalibrating(false);
+    }
+  }
+
+  async function runCapacityCalibration(apply = false) {
+    if (!siteId) return;
+    const points = parseCapacityText(capacityText);
+    if (points.length < 2) {
+      message.error('至少需要两行“水位,库容(万m³)”');
+      return;
+    }
+    setCapacityCalibrating(true);
+    try {
+      const result = await api<CapacityCalibrationResult>('/api/forecast/capacity-curve/calibrate', {
+        method: 'POST',
+        body: JSON.stringify({ site_id: siteId, points, source: '实测复核', apply }),
+      });
+      setCapacityCalibrationResult(result);
+      if (apply) {
+        message.success('库容曲线复核结果已应用');
+        await Promise.all([
+          client.invalidateQueries({ queryKey: ['forecast-capacity', siteId] }),
+          client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+        ]);
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '库容曲线复核失败');
+    } finally {
+      setCapacityCalibrating(false);
+    }
+  }
+
   return <div className="page-wrap">
     <PageHeader title="水情预报" description="预报面雨量、水位涨势与闸门预演" />
     <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据；预报成果仅平台内部参考，不对外发布" />
@@ -721,6 +947,33 @@ export function ForecastPage() {
       )}
     </Card>
 
+    <Card
+      className="section-row"
+      title="产汇流参数"
+      extra={<Space wrap>{canOperate && <Button onClick={openParameters}>编辑参数</Button>}{canOperate && <Button type="primary" ghost onClick={() => { setCalibrationResult(null); setCalibrationOpen(true); }}>参数率定</Button>}</Space>}
+    >
+      {parametersQuery.isError ? <Alert type="error" showIcon message="产汇流参数加载失败" description={parametersQuery.error instanceof Error ? parametersQuery.error.message : '请求失败'} /> : parametersQuery.isLoading ? <Spin tip="正在读取产汇流参数…" /> : !parametersData ? <Empty description="暂无产汇流参数" /> : (
+        <>
+          <Space wrap className="section-row">
+            <Tag color="blue">{parametersData.model === 'scs_cn' ? 'SCS-CN 产流' : '线性径流'}</Tag>
+            <Tag color={parametersData.calibrated ? 'success' : 'warning'}>{parametersData.calibrated ? '已率定' : '未率定'}</Tag>
+            {parametersData.calibrated_at && <Typography.Text type="secondary">率定于 {formatBusinessTime(parametersData.calibrated_at)}</Typography.Text>}
+          </Space>
+          <Row gutter={[16, 16]}>
+            <Col xs={12} xl={4}><Statistic title="径流系数" value={parametersData.runoff_coeff} precision={2} /></Col>
+            {parametersData.model === 'scs_cn' && <Col xs={12} xl={4}><Statistic title="综合 CN" value={parametersData.curve_number} /></Col>}
+            {parametersData.model === 'scs_cn' && <Col xs={12} xl={4}><Statistic title="初损率 λ" value={parametersData.initial_abstraction_ratio} precision={2} /></Col>}
+            {parametersData.model === 'scs_cn' && <Col xs={12} xl={4}><Statistic title="前期影响雨量 Pa" value={asNumber(forecastData?.assumptions?.pa_mm) ?? '—'} precision={1} suffix="mm" /></Col>}
+            <Col xs={12} xl={4}><Statistic title="基流" value={parametersData.baseflow_m3s} precision={2} suffix="m³/s" /></Col>
+            <Col xs={12} xl={4}><Statistic title="近 30 天雨量" value={asNumber(forecastData?.assumptions?.pa_rain_30d_mm) ?? '—'} precision={1} suffix="mm" /></Col>
+          </Row>
+          <Typography.Paragraph type="secondary" className="boundary-note">
+            {parametersData.calibration_note || parametersData.note || '参数由历史日水量平衡率定；未率定时只作趋势参考。'}
+          </Typography.Paragraph>
+        </>
+      )}
+    </Card>
+
     <Card className="section-row" title="计算参数">
       <Form form={form} layout="vertical" initialValues={initialParams} onFinish={submit}>
         <Row gutter={[16, 0]}>
@@ -785,6 +1038,16 @@ export function ForecastPage() {
       ) : (
         <>
           {!accuracyData.available && <Alert type="info" showIcon message="暂无可对比的误差" description={accuracyData.reason} />}
+          {accuracyData.summary && (
+            <Row gutter={[16, 16]} className="section-row">
+              <Col xs={12} xl={4}><Statistic title={`合格率（±${accuracyData.summary.threshold_m} m）`} value={(accuracyData.summary.qualified_rate * 100).toFixed(1)} suffix="%" /></Col>
+              <Col xs={12} xl={4}><Statistic title="确定性系数 NSE" value={accuracyData.summary.nse ?? '—'} precision={3} /></Col>
+              <Col xs={12} xl={4}><Statistic title="平均绝对误差" value={accuracyData.summary.mae_m} precision={3} suffix="m" /></Col>
+              <Col xs={12} xl={4}><Statistic title="洪峰水位误差" value={accuracyData.summary.mean_abs_peak_error_m ?? '—'} precision={3} suffix="m" /></Col>
+              <Col xs={12} xl={4}><Statistic title="峰现时间误差" value={accuracyData.summary.mean_abs_peak_time_error_h ?? '—'} precision={2} suffix="h" /></Col>
+              <Col xs={12} xl={4}><Statistic title="径流深误差" value={accuracyData.summary.mean_abs_runoff_depth_error_mm ?? '—'} precision={2} suffix="mm" /></Col>
+            </Row>
+          )}
           {accuracyData.available && <Table
             rowKey="hour"
             size="small"
@@ -810,9 +1073,14 @@ export function ForecastPage() {
                 { title: '预报时间', dataIndex: 'issued_at', render: (value: string) => formatBusinessTime(value) },
                 { title: '雨量来源', dataIndex: 'rain_source' },
                 { title: '面雨量 (mm)', dataIndex: 'total_rain_mm', render: (value: number) => value.toFixed(1) },
+                { title: '状态', dataIndex: 'complete', render: (value: boolean) => <Tag color={value ? 'success' : 'processing'}>{value ? '已完成' : '进行中'}</Tag> },
                 { title: '对比点', render: (_value: unknown, row: AccuracyRun) => `${row.matched}/${row.predicted}` },
                 { title: 'MAE (m)', dataIndex: 'mae_m', render: (value: number | null) => value ?? '—' },
-                { title: 'RMSE (m)', dataIndex: 'rmse_m', render: (value: number | null) => value ?? '—' },
+                { title: 'NSE', dataIndex: 'nse', render: (value: number | null) => value ?? '—' },
+                { title: '合格率', dataIndex: 'qualified_rate', render: (value: number | null) => value === null ? '—' : `${(value * 100).toFixed(1)}%` },
+                { title: '洪峰误差 (m)', dataIndex: 'peak_error_m', render: (value: number | null) => value ?? '—' },
+                { title: '峰现误差 (h)', dataIndex: 'peak_time_error_h', render: (value: number | null) => value ?? '—' },
+                { title: '径流深误差 (mm)', dataIndex: 'runoff_depth_error_mm', render: (value: number | null) => value ?? '—' },
               ]}
             />,
           }]} />
@@ -900,6 +1168,19 @@ export function ForecastPage() {
         style={{ marginTop: 12, fontFamily: 'monospace' }}
         placeholder={'175,0\n180,300\n185,1200\n188,1500'}
       />
+      <Space className="section-row" wrap>
+        <Button loading={capacityCalibrating} onClick={() => void runCapacityCalibration(false)}>按实测点复核</Button>
+        {capacityCalibrationResult?.available && <Button type="primary" loading={capacityCalibrating} onClick={() => void runCapacityCalibration(true)}>应用复核结果</Button>}
+      </Space>
+      {capacityCalibrationResult && (capacityCalibrationResult.available ? (
+        <Alert
+          className="section-row"
+          type="info"
+          showIcon
+          message={`最高共用水位蓄量差 ${capacityCalibrationResult.top_difference_wan_m3 ?? '—'} 万m³，估算淤积 ${capacityCalibrationResult.siltation_wan_m3 ?? '—'} 万m³`}
+          description="复核会把当前编辑区点位保存为已率定曲线；淤积量为最高共用水位处蓄量差的近似，不是断面法测量成果。"
+        />
+      ) : <Alert className="section-row" type="warning" showIcon message={capacityCalibrationResult.reason || '复核失败'} />)}
     </Modal>
 
     <Modal
@@ -921,6 +1202,91 @@ export function ForecastPage() {
         </Row>
         <Form.Item name="note" label="说明"><Input.TextArea rows={2} /></Form.Item>
       </Form>
+      <Typography.Paragraph strong style={{ marginTop: 8 }}>实测率定（水位,流量）</Typography.Paragraph>
+      <Typography.Paragraph type="secondary" className="boundary-note">每行“水位,流量(m³/s)”，至少 4 行且不少于 3 个不同水位；率定按幂函数拟合，h0 在最低实测水位以下搜索。</Typography.Paragraph>
+      <Input.TextArea
+        rows={5}
+        value={dischargeCalibrationText}
+        onChange={(event) => setDischargeCalibrationText(event.target.value)}
+        style={{ fontFamily: 'monospace' }}
+        placeholder={'184.2,2.5\n184.6,4.1\n185.0,6.8\n185.4,10.2'}
+      />
+      <Space className="section-row" wrap>
+        <Button loading={dischargeCalibrating} onClick={() => void runDischargeCalibration(false)}>试算率定</Button>
+        {dischargeCalibrationResult?.available && <Button type="primary" loading={dischargeCalibrating} onClick={() => void runDischargeCalibration(true)}>应用率定结果</Button>}
+      </Space>
+      {dischargeCalibrationResult && (dischargeCalibrationResult.available ? (
+        <Alert
+          className="section-row"
+          type="info"
+          showIcon
+          message={`h0=${dischargeCalibrationResult.h0} m，a=${dischargeCalibrationResult.a}，b=${dischargeCalibrationResult.b}，R²=${dischargeCalibrationResult.r2}`}
+          description={`样本 ${dischargeCalibrationResult.samples} 个，RMSE ${dischargeCalibrationResult.rmse_m3s} m³/s。率定结果仍受涨落、闸门组合与测流误差影响。`}
+        />
+      ) : <Alert className="section-row" type="warning" showIcon message={dischargeCalibrationResult.reason || '率定失败'} />)}
+    </Modal>
+
+    <Modal
+      title="编辑产汇流参数"
+      open={parameterOpen}
+      onCancel={() => setParameterOpen(false)}
+      onOk={() => parameterForm.submit()}
+      confirmLoading={parameterSaving}
+      okText="保存"
+      cancelText="取消"
+      width={640}
+    >
+      <Form form={parameterForm} layout="vertical" onFinish={saveParameters}>
+        <Row gutter={12}>
+          <Col span={12}><Form.Item name="model" label="产流模型"><Select options={[{ value: 'scs_cn', label: 'SCS-CN（含前期影响雨量）' }, { value: 'linear', label: '线性径流系数' }]} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="runoff_coeff" label="径流系数（线性模型）"><InputNumber min={0} max={1} step={0.05} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="curve_number" label="综合 CN（SCS）"><InputNumber min={30} max={98} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="initial_abstraction_ratio" label="初损率 λ（SCS）"><InputNumber min={0} max={0.5} step={0.05} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="pa_max_mm" label="Pa 上限 (mm)"><InputNumber min={5} max={300} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="pa_decay_k" label="Pa 消退系数 K"><InputNumber min={0.3} max={1} step={0.01} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="baseflow_m3s" label="基流 (m³/s)"><InputNumber min={0} max={100} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="note" label="说明"><Input /></Form.Item></Col>
+        </Row>
+        <Alert type="warning" showIcon message="手工修改会把参数标记为未率定；保存后可用“参数率定”重新拟合。" />
+      </Form>
+    </Modal>
+
+    <Modal
+      title="产汇流参数率定"
+      open={calibrationOpen}
+      onCancel={() => setCalibrationOpen(false)}
+      footer={[
+        <Button key="run" loading={calibrationLoading} onClick={() => void runParameterCalibration(false)}>开始率定</Button>,
+        <Button key="apply" type="primary" disabled={!calibrationResult?.available} loading={calibrationLoading} onClick={() => void runParameterCalibration(true)}>应用候选参数</Button>,
+      ]}
+      width={640}
+    >
+      <Alert type="info" showIcon message="用历史日水量平衡反推的径流深率定参数；反推误差会传入参数，样本少时只作参考。" />
+      <Space className="section-row" wrap>
+        <Typography.Text>率定天数</Typography.Text>
+        <InputNumber min={14} max={365} value={calibrationDays} onChange={(value) => setCalibrationDays(Number(value) || 90)} addonAfter="天" />
+      </Space>
+      {calibrationResult ? (calibrationResult.available ? (
+        <>
+          <Descriptions className="section-row" size="small" column={2} bordered items={[
+            { key: 'samples', label: '有效降雨日', children: `${calibrationResult.samples} 天` },
+            { key: 'rain', label: '累计雨量', children: `${calibrationResult.rain_total_mm} mm` },
+            { key: 'observed', label: '实测径流深', children: `${calibrationResult.observed_runoff_mm} mm` },
+            { key: 'predicted', label: '率定径流深', children: `${calibrationResult.predicted_runoff_mm} mm` },
+            { key: 'rmse', label: 'RMSE', children: `${calibrationResult.metrics?.rmse_mm} mm` },
+            { key: 'mae', label: 'MAE', children: `${calibrationResult.metrics?.mae_mm} mm` },
+            { key: 'nse', label: 'NSE', children: calibrationResult.metrics?.nse ?? '—' },
+            { key: 'r2', label: 'R²', children: calibrationResult.metrics?.r2 ?? '—' },
+          ]} />
+          <Space wrap>
+            {Object.entries(calibrationResult.candidate || {}).map(([key, value]) => <Tag key={key}>{key}={String(value)}</Tag>)}
+          </Space>
+          {((calibrationResult.metrics?.nse ?? 0) < 0 || (calibrationResult.metrics?.r2 ?? 0) < 0.3) && (
+            <Alert className="section-row" type="warning" showIcon message="拟合效果差，不建议直接应用" description="NSE 为负或 R² 偏低，说明历史日水量平衡样本与模型不匹配；应补充场次洪水资料、核对库容与出库曲线后再率定。" />
+          )}
+          <Typography.Paragraph type="secondary" className="boundary-note">{calibrationResult.note}</Typography.Paragraph>
+        </>
+      ) : <Alert className="section-row" type="warning" showIcon message="暂不能率定" description={calibrationResult.reason} />) : <Empty description="选择率定天数后点击“开始率定”" />}
     </Modal>
   </div>;
 }
