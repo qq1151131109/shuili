@@ -1,11 +1,14 @@
-import { AppstoreOutlined, BookOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Typography } from 'antd';
+import { AppstoreOutlined, BookOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SettingOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { useSite } from '../sites/SiteProvider';
+
+// @ant-design/x 体积较大（gzip ~400KB），首次打开抽屉时才加载，避免进入首屏。
+const AssistantDrawer = lazy(() => import('../assistant/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
 
 const { Content, Sider } = Layout;
 
@@ -23,10 +26,11 @@ const groups: NavGroup[] = [
     { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' }, { path: '/operations', name: '管护运维' }, { path: '/matrix', name: '运行管理矩阵' }, { path: '/forecast', name: '预报预演' },
   ]},
   { name: '资料协同', key: 'collaboration', icon: <BookOutlined />, children: [
-    { path: '/reports', name: '报表' }, { path: '/management', name: '管理台账' }, { path: '/knowledge', name: '知识库' }, { path: '/assistant', name: 'AI 助手' },
+    { path: '/reports', name: '报表' }, { path: '/management', name: '管理台账' }, { path: '/knowledge', name: '知识库' },
   ]},
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },
+    { path: '/ai-extensions', name: 'AI 扩展', roles: ['admin'] },
     { path: '/users', name: '用户管理', icon: <UserOutlined />, roles: ['admin'] },
     { path: '/audit', name: '操作日志', roles: ['admin'] },
     { path: '/system', name: '系统状态' },
@@ -39,7 +43,12 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
   const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<{ demo_data?: boolean }>('/api/meta'), staleTime: 300_000 });
   const [collapsed, setCollapsed] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantMounted, setAssistantMounted] = useState(false);
   const headerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (assistantOpen) setAssistantMounted(true);
+  }, [assistantOpen]);
   useEffect(() => {
     if (!headerRef.current) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -47,6 +56,16 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
     });
     observer.observe(headerRef.current);
     return () => { observer.disconnect(); document.documentElement.style.removeProperty('--console-header-height'); };
+  }, []);
+  useEffect(() => {
+    const onKeydown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setAssistantOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeydown);
+    return () => window.removeEventListener('keydown', onKeydown);
   }, []);
   const role = user?.role || 'viewer';
   const visibleGroups = groups
@@ -90,6 +109,9 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
       </Sider>
       <Layout>
         <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} /><div><Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title></div>{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
+          <Tooltip title="AI 问数（Ctrl/⌘ + K）">
+            <Button type="text" className="assistant-entry-btn" icon={<RobotOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开 AI 问数">AI 问数</Button>
+          </Tooltip>
           <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
           <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
         </Space></div>
@@ -97,5 +119,10 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
       </Layout>
     </Layout>
     <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+    {assistantMounted && (
+      <Suspense fallback={null}>
+        <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
+      </Suspense>
+    )}
   </>;
 }

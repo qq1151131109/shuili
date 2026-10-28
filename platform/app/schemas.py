@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
 
 
 class ORMModel(BaseModel):
@@ -494,6 +494,73 @@ class AssistantAnswer(BaseModel):
     local_answer: str = ""
     error: str = ""
     sources: list[dict[str, Any]] = Field(default_factory=list)
+
+
+# ---------- agent ----------
+class AgentChatRequest(BaseModel):
+    site_id: int
+    question: str
+    conversation_id: int | None = None
+
+
+class AgentConversationOut(ORMModel):
+    id: int
+    site_id: int
+    title: str
+    updated_at: datetime
+
+
+class AgentMessageOut(ORMModel):
+    id: int
+    role: str
+    content: list[dict[str, Any]]
+    model_name: str
+    error: str
+    created_at: datetime
+
+
+class AgentSkillOut(ORMModel):
+    id: int
+    name: str
+    title: str
+    description: str
+    directory: str
+    source: str
+    enabled: bool
+    site_id: int | None
+
+
+class AgentSkillUpdate(BaseModel):
+    enabled: bool
+
+
+class AgentMcpServerOut(ORMModel):
+    id: int
+    name: str
+    url: str
+    enabled: bool
+    site_id: int | None
+    remark: str
+    last_check_at: datetime | None
+    last_status: str
+    last_error: str
+    last_tools: list[str]
+
+
+class AgentMcpServerCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=64, pattern=r"^[a-z0-9][a-z0-9-]*$")
+    url: HttpUrl
+    remark: str = ""
+    site_id: int | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentMcpServerUpdate(BaseModel):
+    url: HttpUrl | None = None
+    remark: str | None = None
+    enabled: bool | None = None
+    site_id: int | None = None
+    headers: dict[str, str] | None = None
 
 
 # ---------- dike ----------

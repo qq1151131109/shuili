@@ -13,6 +13,8 @@ export default defineConfig({
           react: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
           charts: ['echarts', 'echarts-for-react'],
           maps: ['leaflet', 'react-leaflet'],
+          // @ant-design/x 不列名：只被 AssistantDrawer 动态 import，
+          // rollup 自动按需加载，避免把它的嵌套依赖划进首屏 chunk。
         },
       },
     },

@@ -721,3 +721,67 @@ class ServiceLease(Base):
     name: Mapped[str] = mapped_column(String(64), primary_key=True)
     owner: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+class AgentConversation(Base):
+    """AI 助手会话：按用户与水库隔离，消息留痕支持回放与免责审计。"""
+
+    __tablename__ = "agent_conversations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    history_json: Mapped[str] = mapped_column(Text, default="")  # pydantic-ai 消息序列化，多轮续接
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, onupdate=platform_now, index=True)
+
+
+class AgentMessage(Base):
+    """会话内的单条消息：user/assistant，content 为 parts 数组（文本、工具调用、工具结果与来源）。"""
+
+    __tablename__ = "agent_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("agent_conversations.id"), index=True)
+    role: Mapped[str] = mapped_column(String(16))  # user / assistant
+    content: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    model_name: Mapped[str] = mapped_column(String(64), default="")  # assistant 消息记录模型；local 表示本地规则
+    error: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class AgentSkill(Base):
+    """Agent 技能包登记：SKILL.md 按需加载，来源分内置（随代码交付）与上传。"""
+
+    __tablename__ = "agent_skills"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    description: Mapped[str] = mapped_column(String(500), default="")
+    directory: Mapped[str] = mapped_column(String(255))  # 技能根目录（含 SKILL.md）的绝对或仓库相对路径
+    source: Mapped[str] = mapped_column(String(16), default="builtin")  # builtin / uploaded
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sites.id"), index=True)  # 空=全站可用
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class AgentMcpServer(Base):
+    """Agent 可挂载的外部 MCP 服务：仅服务端调用，浏览器不直连。"""
+
+    __tablename__ = "agent_mcp_servers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    url: Mapped[str] = mapped_column(String(500))
+    headers: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # 仅存键名与值，日志脱敏由调用方负责
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)  # 默认关闭，连通性测试通过后再启用
+    site_id: Mapped[int | None] = mapped_column(ForeignKey("sites.id"), index=True)  # 空=全站可用
+    remark: Mapped[str] = mapped_column(String(255), default="")
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_status: Mapped[str] = mapped_column(String(16), default="")  # ok / error / ""
+    last_error: Mapped[str] = mapped_column(String(255), default="")
+    last_tools: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_by: Mapped[int] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

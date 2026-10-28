@@ -103,6 +103,12 @@ async def lifespan(app: FastAPI):
         init_db()
     with SessionLocal() as db:
         seed_if_empty(db)
+        from .services.agent.skills import sync_builtin_skills
+
+        try:
+            sync_builtin_skills(db)
+        except Exception:
+            logger.exception("内置技能包登记失败")
     report_task = None
     if settings.province_report_enabled and settings.province_report_url:
         report_task = asyncio.create_task(_province_report_loop())
@@ -348,6 +354,9 @@ def create_app() -> FastAPI:
                 "knowledge_rag",
                 "province_reporting",
                 "security_hardening",
+                "agent_ask_data",
+                "agent_skills",
+                "agent_mcp_extensions",
             ],
             "pending": [
                 "gb28181_video",

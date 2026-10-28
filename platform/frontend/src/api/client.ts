@@ -85,6 +85,67 @@ export function jsonBody(value: unknown): BodyInit {
   return JSON.stringify(value);
 }
 
+export type SseEvent = { event: string; data: Record<string, unknown> };
+
+function parseSseChunk(buffer: string): { events: SseEvent[]; rest: string } {
+  const events: SseEvent[] = [];
+  let rest = buffer;
+  for (;;) {
+    const boundary = rest.indexOf('\n\n');
+    if (boundary === -1) break;
+    const block = rest.slice(0, boundary);
+    rest = rest.slice(boundary + 2);
+    let name = 'message';
+    let dataLine = '';
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event: ')) name = line.slice(7).trim();
+      else if (line.startsWith('data: ')) dataLine += line.slice(6);
+    }
+    if (!dataLine) continue;
+    try {
+      events.push({ event: name, data: JSON.parse(dataLine) as Record<string, unknown> });
+    } catch {
+      // 忽略不完整数据块
+    }
+  }
+  return { events, rest };
+}
+
+/** POST SSE 流式请求：逐事件回调，支持 401 刷新重试与中止。 */
+export async function streamSse(
+  path: string,
+  body: unknown,
+  onEvent: (event: SseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let response = await send(path, { method: 'POST', body: jsonBody(body), signal }, accessToken);
+  if (response.status === 401) {
+    const fresh = await ensureSession();
+    if (fresh) response = await send(path, { method: 'POST', body: jsonBody(body), signal }, fresh);
+  }
+  if (!response.ok || !response.body) {
+    let message = `请求失败（${response.status}）`;
+    try {
+      const detail = await response.json();
+      if (detail && typeof detail === 'object' && 'detail' in detail) message = String((detail as { detail?: unknown }).detail);
+    } catch { /* 保持默认消息 */ }
+    throw new ApiError(response.status, message);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const { events, rest } = parseSseChunk(buffer);
+    buffer = rest;
+    for (const item of events) onEvent(item);
+  }
+  const tail = parseSseChunk(buffer + '\n\n');
+  for (const item of tail.events) onEvent(item);
+}
+
 export async function download(path: string, filename: string): Promise<void> {
   let response = await send(path, {}, accessToken);
   if (response.status === 401) {

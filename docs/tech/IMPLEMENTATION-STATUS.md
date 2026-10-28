@@ -22,6 +22,8 @@
 | 质量闭环 | 异常值人工标可疑/剔除/恢复、近 7 天批量标可疑 | `/api/measurements/{id}/quality`、`/api/quality/scan?apply=true` |
 | 巡检配置 | 点位、路线、任务创建；点位/资产二维码 | `pages/inspection/InspectionSetupPage.tsx`、`components/QrModal.tsx` |
 | 预警与通知 | 规则编辑/停用、批量确认/关闭、失败通知重试、声音提醒；通用语音网关（未配置/失败不伪造成功） | `pages/alarms/AlarmsPage.tsx`、`POST /api/notifications/{id}/retry`、`services/notifications.py` |
+| AI 问数 Agent | 全局抽屉（顶栏 + Ctrl/⌘+K）；pydantic-ai 多轮 agent、9 只读工具、SSE 流式、ThoughtChain 步骤留痕、会话按用户/水库隔离；未配置 LLM 降级本地规则 | `services/agent/*`、`POST /api/assistant/chat`、`pages` 由 `src/assistant/AssistantDrawer.tsx` 替代独立页；`tests/test_agent.py`；迁移 `d4e5f6a7b8c9`（4 表） |
+| 技能包与 MCP | 3 个内置演示技能（SKILL.md 渐进披露）；AI 扩展页上传/启停/删除技能包、登记/测试/启用 MCP 服务（仅服务端调用） | `/api/assistant/skills*`、`/api/assistant/mcp*`、`pages/aiextensions/ExtensionCenterPage.tsx` |
 | 管理与排障 | 用户、审计日志、系统状态、CSV 导出 | `/api/audit-logs`、`/api/health`、`/api/meta`、`/api/metrics` |
 | 多库与面雨量 | 多库横向概览、面雨量算术平均估算 | `/api/dashboard/multi-site`、`/api/dashboard/areal-rainfall` |
 | 孪生回放与定位 | 240 点快照时间轴、播放/倍速/回到实时、平台告警点击定位三维测点 | `demos/reservoir-twin/common/replay.js`、`ReplayPanel.vue`、`AlarmList.vue`；浏览器实测 + `checks/replay.mjs` |
@@ -156,7 +158,7 @@
 | 25 | 矩阵四专题 | ✅ | 四全/四制/四预/四管页面；台账/知识库驱动；预报预演有简化模型 | 正式预案/演练资料、专业模型 |
 | 26 | 洪水预报/联合调度 | 🟡 | 简化水量平衡 + 闸门预演，显著标注非调度依据 | 专业模型合作、多库联合调度、淹没推演 |
 | 27 | 移动端 | ✅ | PWA、离线壳、拍照、离线队列、扫码、轨迹 | 原生壳、真机弱网验收 |
-| 28 | 大模型助手 | 🟡 | 本地数据问答 + RAG + 可选 OpenAI 兼容 LLM | 行业语料、评测集、私有化模型 |
+| 28 | 大模型助手 | ✅ | AI 问数 Agent：多轮 + 9 工具 + SSE + 留痕 + 技能包 + MCP 扩展；未配置降级本地 | 行业语料、评测集、私有化模型、真实 MCP 服务联调 |
 | 29 | 堤防运管专题 | ✅ | 分段台账/风险/责任人/巡查/地图图层 | 真实堤防测绘与桩号坐标 |
 | 30 | 档案/安全鉴定 | ✅ | 注册登记/鉴定/认定/加固/档案 | 正式报告附件、扫描件归档 |
 | 31 | 物业化管护 | ✅ | 维修/保洁/割草/值守/白蚁工单、验收评分、费用 | 与物业单位结算/考核制度对接 |

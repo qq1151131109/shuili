@@ -13,3 +13,5 @@ Pillow==13.0.0
 python-multipart==0.0.32
 httpx==0.28.1
 psycopg==3.3.3
+pydantic-ai-slim==2.62.0
+PyYAML==6.0.3

@@ -12,7 +12,6 @@ const AlarmsPage = lazy(() => import('./pages/alarms/AlarmsPage').then((m) => ({
 const MonitoringPage = lazy(() => import('./pages/monitoring/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
 const KnowledgePage = lazy(() => import('./pages/knowledge/KnowledgePage').then((m) => ({ default: m.KnowledgePage })));
 const MatrixPage = lazy(() => import('./pages/matrix/MatrixPage').then((m) => ({ default: m.MatrixPage })));
-const AssistantPage = lazy(() => import('./pages/assistant/AssistantPage').then((m) => ({ default: m.AssistantPage })));
 const ManagementPage = lazy(() => import('./pages/management/ManagementPage').then((m) => ({ default: m.ManagementPage })));
 const ForecastPage = lazy(() => import('./pages/forecast/ForecastPage').then((m) => ({ default: m.ForecastPage })));
 const GisPage = lazy(() => import('./pages/gis/GisPage').then((m) => ({ default: m.GisPage })));
@@ -27,6 +26,7 @@ const DikePage = lazy(() => import('./pages/dike/DikePage').then((m) => ({ defau
 const InspectionPage = lazy(() => import('./pages/inspection/InspectionPage').then((m) => ({ default: m.InspectionPage })));
 const InspectionSetupPage = lazy(() => import('./pages/inspection/InspectionSetupPage').then((m) => ({ default: m.InspectionSetupPage })));
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const ExtensionCenterPage = lazy(() => import('./pages/aiextensions/ExtensionCenterPage').then((m) => ({ default: m.ExtensionCenterPage })));
 const UsersPage = lazy(() => import('./pages/admin/UsersPage').then((m) => ({ default: m.UsersPage })));
 const AuditPage = lazy(() => import('./pages/admin/AuditPage').then((m) => ({ default: m.AuditPage })));
 const SystemPage = lazy(() => import('./pages/system/SystemPage').then((m) => ({ default: m.SystemPage })));
@@ -57,7 +57,6 @@ function ProtectedRoutes() {
             <Route path="/profile" element={<EngineeringProfilePage />} />
             <Route path="/forecast" element={<ForecastPage />} />
             <Route path="/management" element={<ManagementPage />} />
-            <Route path="/assistant" element={<AssistantPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/gis" element={<GisPage />} />
             <Route path="/twin" element={<TwinPage />} />
@@ -65,6 +64,7 @@ function ProtectedRoutes() {
             <Route path="/inspection" element={<InspectionPage />} />
             <Route path="/inspection/setup" element={<InspectionSetupPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/ai-extensions" element={<ExtensionCenterPage />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="/audit" element={<AuditPage />} />
             <Route path="/system" element={<SystemPage />} />
