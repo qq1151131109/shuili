@@ -739,6 +739,48 @@ class RainfallForecast(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
+class CapacityCurve(Base):
+    """水位—库容曲线。
+
+    points 按水位升序：[{"level": 175.0, "storage_wan_m3": 0.0}, ...]。
+    平台只用它做水量平衡、入库反推和纳雨能力，不改写原始测量；
+    曲线未录入时回退到库面面积估算。
+    """
+
+    __tablename__ = "capacity_curves"
+    __table_args__ = (UniqueConstraint("site_id", name="uq_capacity_curve_site"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="水位—库容曲线")
+    points: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(64), default="")
+    note: Mapped[str] = mapped_column(String(255), default="")
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class ForecastRun(Base):
+    """一次预报留痕：用于和实况对比，统计不同预见期的误差。"""
+
+    __tablename__ = "forecast_runs"
+    __table_args__ = (Index("ix_forecast_run_site_issued", "site_id", "issued_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    hours: Mapped[int] = mapped_column(Integer, default=24)
+    current_level: Mapped[float] = mapped_column(Float)
+    rain_source: Mapped[str] = mapped_column(String(32), default="")
+    rain_is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    total_rain_mm: Mapped[float] = mapped_column(Float, default=0.0)
+    predicted: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    model: Mapped[str] = mapped_column(String(64), default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
 class ServiceLease(Base):
     """后台任务租约：多实例部署时保证升级叫应/省报只有一个实例执行。"""
 

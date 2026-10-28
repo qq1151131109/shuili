@@ -1216,3 +1216,34 @@ class RainfallForecastIn(BaseModel):
     station_id: int | None = None
     note: str = Field(default="", max_length=255)
     points: list[RainfallForecastPointIn] = Field(min_length=1, max_length=2000)
+
+
+# ---------- capacity & discharge curves ----------
+class CapacityPointIn(BaseModel):
+    level: float
+    storage_wan_m3: float = Field(ge=0)
+
+
+class CapacityCurveIn(BaseModel):
+    site_id: int
+    name: str = Field(default="水位—库容曲线", max_length=128)
+    points: list[CapacityPointIn] = Field(min_length=2, max_length=500)
+    calibrated: bool = False
+    source: str = Field(default="", max_length=64)
+    note: str = Field(default="", max_length=255)
+
+
+class DischargeCurveIn(BaseModel):
+    site_id: int
+    station_id: int | None = None
+    name: str = Field(default="坝前水位—出库流量关系", max_length=128)
+    h0: float
+    a: float = Field(gt=0)
+    b: float = Field(gt=0, le=5)
+    min_level: float | None = None
+    max_level: float | None = None
+    calibrated: bool = False
+    note: str = Field(default="", max_length=255)
+
+
+# ---------- 工情闸门 ----------

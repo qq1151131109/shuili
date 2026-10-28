@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Form, InputNumber, Row, Segmented, Select, Space, Spin, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Segmented, Select, Space, Spin, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
 import type { TableProps } from 'antd';
 import ReactECharts from 'echarts-for-react';
 import { useState } from 'react';
@@ -69,6 +69,94 @@ type ForecastWarningResult = {
   reason?: string;
   message?: string;
 };
+type CapacityPoint = { level: number; storage_wan_m3: number };
+type CapacityResult = {
+  available: boolean;
+  current_level?: number | null;
+  curve?: {
+    id: number;
+    name: string;
+    points: CapacityPoint[];
+    calibrated: boolean;
+    source: string;
+    note: string;
+    updated_at?: string | null;
+  } | null;
+  rain_capacity?: {
+    available: boolean;
+    current_storage_wan_m3?: number;
+    flood_storage_wan_m3?: number;
+    remaining_storage_wan_m3?: number;
+    capacity_mm?: number | null;
+    method?: string;
+    reason?: string;
+  } | null;
+};
+type InflowPoint = { ts: string; level: number; storage_wan_m3?: number | null; inflow_m3s: number; outflow_m3s: number; suspect?: boolean };
+type InflowResult = {
+  available: boolean;
+  hours: number;
+  storage_model?: string;
+  outflow_source?: string;
+  points: InflowPoint[];
+  summary?: {
+    latest_inflow_m3s: number;
+    max_inflow_m3s: number;
+    mean_inflow_m3s: number;
+    total_inflow_wan_m3: number;
+    samples: number;
+    suspect_intervals?: number;
+  };
+  note?: string;
+  reason?: string;
+};
+type AccuracyRun = {
+  id: number;
+  issued_at: string;
+  hours: number;
+  rain_source: string;
+  rain_is_demo: boolean;
+  total_rain_mm: number;
+  matched: number;
+  predicted: number;
+  mae_m: number | null;
+  rmse_m: number | null;
+  bias_m: number | null;
+};
+type AccuracyResult = {
+  available: boolean;
+  runs: AccuracyRun[];
+  by_hour: Array<{ hour: number; samples: number; mae_m: number; bias_m: number }>;
+  reason?: string;
+  note?: string;
+};
+type DischargeResult = {
+  available: boolean;
+  station?: string;
+  curve?: {
+    h0: number;
+    a: number;
+    b: number;
+    min_level?: number | null;
+    max_level?: number | null;
+    calibrated: boolean;
+    note?: string;
+  } | null;
+};
+type ReverseResult = {
+  available: boolean;
+  current_level?: number;
+  target_level?: number;
+  hours?: number;
+  rain_mm?: number;
+  inflow_volume_wan_m3?: number;
+  storage_change_wan_m3?: number;
+  required_outflow_wan_m3?: number;
+  average_outflow_m3s?: number;
+  feasible?: boolean;
+  reason?: string;
+  note?: string;
+};
 
 const initialParams: ForecastParams = { hours: 24, runoff_coeff: 0.55, gate_pct: 50, rehearsal_hours: 12 };
 const fieldLabels: Record<string, string> = {
@@ -126,6 +214,41 @@ function RainfallChart({ points }: { points: RainfallPoint[] }) {
     ],
   };
   return <ReactECharts option={option} style={{ height: 220, width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />;
+}
+
+function InflowChart({ points }: { points: InflowPoint[] }) {
+  const labels = points.map((point) => formatBusinessTime(point.ts).slice(5, 16));
+  const validValues = points
+    .filter((point) => !point.suspect)
+    .flatMap((point) => [point.inflow_m3s, point.outflow_m3s])
+    .filter((value) => Number.isFinite(value));
+  const maxValue = validValues.length ? Math.max(...validValues) : 1;
+  const option = {
+    animation: false,
+    tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => `${value} m³/s` },
+    legend: { data: ['入库流量', '出库流量'], top: 0 },
+    grid: { left: 8, right: 8, top: 34, bottom: 24, containLabel: true },
+    xAxis: { type: 'category', data: labels, axisLabel: { hideOverlap: true } },
+    // 跳变点不进入纵轴范围，避免一个坏点把正常入库压成一条直线。
+    yAxis: { type: 'value', name: 'm³/s', min: 0, max: Math.max(1, Math.ceil(maxValue * 1.2)) },
+    series: [
+      { name: '入库流量', type: 'line', showSymbol: false, connectNulls: false, data: points.map((point) => point.suspect ? null : point.inflow_m3s), lineStyle: { width: 2, color: '#1677a6' } },
+      { name: '出库流量', type: 'line', showSymbol: false, data: points.map((point) => point.outflow_m3s), lineStyle: { width: 1.5, color: '#d97706' } },
+    ],
+  };
+  return <ReactECharts option={option} style={{ height: 220, width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />;
+}
+
+function parseCapacityText(text: string): CapacityPoint[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => {
+      const [level, storage] = line.split(/[,，\s]+/).map(Number);
+      return { level, storage_wan_m3: storage };
+    })
+    .filter((point) => Number.isFinite(point.level) && Number.isFinite(point.storage_wan_m3));
 }
 
 function ForecastChart({ data, loading, warning, thresholds }: { data?: ForecastPoint[]; loading: boolean; warning?: string; thresholds?: Record<string, unknown> }) {
@@ -203,6 +326,15 @@ export function ForecastPage() {
   const [warningLoading, setWarningLoading] = useState(false);
   const [warningResult, setWarningResult] = useState<ForecastWarningResult | null>(null);
   const [warningError, setWarningError] = useState('');
+  const [capacityOpen, setCapacityOpen] = useState(false);
+  const [capacityText, setCapacityText] = useState('');
+  const [capacitySaving, setCapacitySaving] = useState(false);
+  const [dischargeOpen, setDischargeOpen] = useState(false);
+  const [dischargeForm] = Form.useForm();
+  const [runLoading, setRunLoading] = useState(false);
+  const [reverseForm] = Form.useForm();
+  const [reverseLoading, setReverseLoading] = useState(false);
+  const [reverseResult, setReverseResult] = useState<ReverseResult | null>(null);
 
   const rainfall = useQuery({
     queryKey: ['forecast-rainfall', siteId, 48],
@@ -230,8 +362,31 @@ export function ForecastPage() {
     enabled: Boolean(siteId),
     queryFn: () => api<RehearsalResult>(`/api/forecast/rehearsal?site_id=${siteId}&gate_pct=${params.gate_pct}&hours=${params.rehearsal_hours}`),
   });
+  const capacityQuery = useQuery({
+    queryKey: ['forecast-capacity', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<CapacityResult>(`/api/forecast/capacity-curve?site_id=${siteId}`),
+  });
+  const dischargeQuery = useQuery({
+    queryKey: ['forecast-discharge', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<DischargeResult>(`/api/forecast/discharge-curve?site_id=${siteId}`),
+  });
+  const inflowQuery = useQuery({
+    queryKey: ['forecast-inflow', siteId, 24],
+    enabled: Boolean(siteId),
+    queryFn: () => api<InflowResult>(`/api/forecast/inflow?site_id=${siteId}&hours=24`),
+  });
+  const accuracyQuery = useQuery({
+    queryKey: ['forecast-accuracy', siteId],
+    enabled: Boolean(siteId),
+    queryFn: () => api<AccuracyResult>(`/api/forecast/accuracy?site_id=${siteId}`),
+  });
   const forecastData = forecast.data;
   const rehearsalData = rehearsal.data;
+  const capacityData = capacityQuery.data;
+  const inflowData = inflowQuery.data;
+  const accuracyData = accuracyQuery.data;
 
   function submit(values: ForecastParams) {
     setParams({
@@ -264,6 +419,107 @@ export function ForecastPage() {
     }
   }
 
+  function openCapacity() {
+    const points = capacityData?.curve?.points || [];
+    setCapacityText(points.map((point) => `${point.level},${point.storage_wan_m3}`).join('\n'));
+    setCapacityOpen(true);
+  }
+
+  async function saveCapacity() {
+    if (!siteId) return;
+    const points = parseCapacityText(capacityText);
+    if (points.length < 2) {
+      message.error('至少需要两行“水位,库容(万m³)”');
+      return;
+    }
+    setCapacitySaving(true);
+    try {
+      await api('/api/forecast/capacity-curve', {
+        method: 'PUT',
+        body: JSON.stringify({
+          site_id: siteId,
+          name: '水位—库容曲线',
+          points,
+          calibrated: false,
+          source: 'manual',
+          note: '人工录入，未完成率定',
+        }),
+      });
+      message.success('库容曲线已保存');
+      setCapacityOpen(false);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['forecast-capacity', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-inflow', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存库容曲线失败');
+    } finally {
+      setCapacitySaving(false);
+    }
+  }
+
+  function openDischarge() {
+    const curve = dischargeQuery.data?.curve;
+    dischargeForm.setFieldsValue(curve
+      ? { h0: curve.h0, a: curve.a, b: curve.b, min_level: curve.min_level, max_level: curve.max_level, calibrated: curve.calibrated, note: curve.note }
+      : { h0: 184, a: 2.5, b: 1.5, calibrated: false, note: '' });
+    setDischargeOpen(true);
+  }
+
+  async function saveDischarge(values: { h0: number; a: number; b: number; min_level?: number | null; max_level?: number | null; calibrated?: boolean; note?: string }) {
+    if (!siteId) return;
+    try {
+      await api('/api/forecast/discharge-curve', {
+        method: 'PUT',
+        body: JSON.stringify({ site_id: siteId, ...values, note: values.note || '人工录入，未完成率定' }),
+      });
+      message.success('泄流曲线已保存');
+      setDischargeOpen(false);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['forecast-discharge', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-inflow', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存泄流曲线失败');
+    }
+  }
+
+  async function recordRun() {
+    if (!siteId) return;
+    setRunLoading(true);
+    try {
+      const query = new URLSearchParams({ site_id: String(siteId), hours: String(params.hours), runoff_coeff: String(params.runoff_coeff) });
+      if (params.outflow_m3s !== undefined) query.set('outflow_m3s', String(params.outflow_m3s));
+      await api(`/api/forecast/run?${query.toString()}`, { method: 'POST' });
+      message.success('已记录本次预报，后续可用实测统计误差');
+      await client.invalidateQueries({ queryKey: ['forecast-accuracy', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '记录预报失败');
+    } finally {
+      setRunLoading(false);
+    }
+  }
+
+  async function runReverse(values: { target_level: number; hours: number; rain_mm: number }) {
+    if (!siteId) return;
+    setReverseLoading(true);
+    try {
+      const query = new URLSearchParams({
+        site_id: String(siteId),
+        target_level: String(values.target_level),
+        hours: String(values.hours),
+        rain_mm: String(values.rain_mm),
+      });
+      setReverseResult(await api<ReverseResult>(`/api/forecast/reverse?${query.toString()}`, { method: 'POST' }));
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '反向推演失败');
+    } finally {
+      setReverseLoading(false);
+    }
+  }
+
   return <div className="page-wrap">
     <PageHeader title="水情预报" description="预报面雨量、水位涨势与闸门预演" />
     <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据；预报成果仅平台内部参考，不对外发布" />
@@ -271,7 +527,7 @@ export function ForecastPage() {
     <Card
       className="section-row"
       title="预报结论"
-      extra={<Space>{forecast.isFetching && <Spin size="small" />}{canOperate && useForecastRain && forecastData?.configured && <Button type="primary" loading={warningLoading} onClick={() => void createWarning()}>生成预报预警</Button>}</Space>}
+      extra={<Space wrap>{forecast.isFetching && <Spin size="small" />}{canOperate && useForecastRain && forecastData?.configured && <><Button loading={runLoading} onClick={() => void recordRun()}>记录本次预报</Button><Button type="primary" loading={warningLoading} onClick={() => void createWarning()}>生成预报预警</Button></>}</Space>}
     >
       {forecast.isError ? <Alert type="error" showIcon message="水位预报加载失败" description={forecast.error instanceof Error ? forecast.error.message : '请求失败，请稍后重试'} /> : forecast.isLoading ? <Spin tip="正在计算水位涨势…" /> : !forecastData?.configured ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={forecastData?.warning || '暂无可用的水位预报'} />
@@ -296,6 +552,35 @@ export function ForecastPage() {
             message={warningResult.created ? `已生成预报预警 #${warningResult.alarm_id}` : warningResult.updated ? `已更新预报预警 #${warningResult.alarm_id}` : warningResult.closed ? `已关闭原预报预警 #${warningResult.alarm_id}` : '未生成预报预警'}
             description={warningResult.message || warningResult.reason}
           />}
+        </>
+      )}
+    </Card>
+
+    <Card
+      className="section-row"
+      title="库容曲线与纳雨能力"
+      extra={<Space wrap>{canOperate && <Button onClick={openCapacity}>录入库容曲线</Button>}{canOperate && <Button onClick={openDischarge}>编辑泄流曲线</Button>}</Space>}
+    >
+      {capacityQuery.isError ? <Alert type="error" showIcon message="库容曲线加载失败" description={capacityQuery.error instanceof Error ? capacityQuery.error.message : '请求失败'} /> : capacityQuery.isLoading ? <Spin tip="正在读取库容曲线…" /> : !capacityData?.available ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="未录入库容曲线，蓄水量按库面面积概化；录入后纳雨能力和水位预估会更准" />
+      ) : (
+        <>
+          <Space wrap className="section-row">
+            <Tag color={capacityData.curve?.calibrated ? 'success' : 'warning'}>{capacityData.curve?.calibrated ? '库容曲线已率定' : '库容曲线未率定'}</Tag>
+            <Tag>{capacityData.curve?.name || '水位—库容曲线'}</Tag>
+            <Tag color={dischargeQuery.data?.curve?.calibrated ? 'success' : 'default'}>泄流曲线 {dischargeQuery.data?.curve ? (dischargeQuery.data.curve.calibrated ? '已率定' : '未率定') : '未配置'}</Tag>
+            {capacityData.curve?.updated_at && <Typography.Text type="secondary">更新 {formatBusinessTime(capacityData.curve.updated_at)}</Typography.Text>}
+          </Space>
+          <Row gutter={[16, 16]} className="section-row">
+            <Col xs={12} xl={6}><Statistic title="当前蓄水量" value={capacityData.rain_capacity?.current_storage_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+            <Col xs={12} xl={6}><Statistic title="汛限对应库容" value={capacityData.rain_capacity?.flood_storage_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+            <Col xs={12} xl={6}><Statistic title="剩余调蓄" value={capacityData.rain_capacity?.remaining_storage_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+            <Col xs={12} xl={6}><Statistic title="纳雨能力" value={capacityData.rain_capacity?.capacity_mm ?? '—'} precision={1} suffix="mm" /></Col>
+          </Row>
+          <Typography.Paragraph type="secondary" className="boundary-note">
+            {capacityData.curve?.note || '库容曲线来自人工录入或业主资料；未率定时只作参考。'}
+            {capacityData.rain_capacity?.reason ? ` ${capacityData.rain_capacity.reason}。` : ''}
+          </Typography.Paragraph>
         </>
       )}
     </Card>
@@ -365,6 +650,68 @@ export function ForecastPage() {
     <Card className="section-row" title={`水位过程线 · ${params.hours} 小时`} extra={forecast.isFetching && <Spin size="small" />}>
       {forecast.isError ? <Empty description="水位预报加载失败，请查看上方错误详情" /> : <ForecastChart data={forecastData?.configured ? forecastData.series : undefined} loading={forecast.isLoading} warning={forecastData?.warning} thresholds={forecastData?.thresholds} />}
     </Card>
+    <Card className="section-row" title="入库流量反推 · 近 24 小时" extra={<Space><Tag>{inflowData?.storage_model || '未计算'}</Tag>{!!inflowData?.summary?.suspect_intervals && <Tag color="warning">剔除 {inflowData.summary.suspect_intervals} 个跳变</Tag>}</Space>}>
+      {inflowQuery.isError ? <Alert type="error" showIcon message="入库流量反推失败" description={inflowQuery.error instanceof Error ? inflowQuery.error.message : '请求失败'} /> : inflowQuery.isLoading ? <Spin tip="正在反推入库流量…" /> : !inflowData?.available ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={inflowData?.reason || '暂无可反推的水位序列'} />
+      ) : (
+        <>
+          <Row gutter={[16, 16]} className="section-row">
+            <Col xs={12} xl={6}><Statistic title="最新入库" value={inflowData.summary?.latest_inflow_m3s ?? '—'} precision={2} suffix="m³/s" /></Col>
+            <Col xs={12} xl={6}><Statistic title="最大入库" value={inflowData.summary?.max_inflow_m3s ?? '—'} precision={2} suffix="m³/s" /></Col>
+            <Col xs={12} xl={6}><Statistic title="平均入库" value={inflowData.summary?.mean_inflow_m3s ?? '—'} precision={2} suffix="m³/s" /></Col>
+            <Col xs={12} xl={6}><Statistic title="24h 入库水量" value={inflowData.summary?.total_inflow_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+          </Row>
+          <InflowChart points={inflowData.points} />
+          <Typography.Paragraph type="secondary" className="boundary-note">{inflowData.note}</Typography.Paragraph>
+        </>
+      )}
+    </Card>
+
+    <Card
+      className="section-row"
+      title="预报误差"
+      extra={canOperate && useForecastRain && forecastData?.configured ? <Button loading={runLoading} onClick={() => void recordRun()}>记录本次预报</Button> : undefined}
+    >
+      {accuracyQuery.isError ? <Alert type="error" showIcon message="预报误差加载失败" description={accuracyQuery.error instanceof Error ? accuracyQuery.error.message : '请求失败'} /> : accuracyQuery.isLoading ? <Spin tip="正在统计预报误差…" /> : !accuracyData?.runs?.length ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={accuracyData?.reason || '还没有可用的预报误差统计'} />
+      ) : (
+        <>
+          {!accuracyData.available && <Alert type="info" showIcon message="暂无可对比的误差" description={accuracyData.reason} />}
+          {accuracyData.available && <Table
+            rowKey="hour"
+            size="small"
+            pagination={false}
+            dataSource={accuracyData.by_hour}
+            columns={[
+              { title: '预见期', dataIndex: 'hour', width: 90, render: (value: number) => `${value} h` },
+              { title: '对比样本', dataIndex: 'samples', width: 100 },
+              { title: '平均绝对误差', dataIndex: 'mae_m', width: 130, render: (value: number) => `${value} m` },
+              { title: '平均偏差', dataIndex: 'bias_m', width: 120, render: (value: number) => `${value} m` },
+            ]}
+          />}
+          <Typography.Paragraph type="secondary" className="boundary-note">{accuracyData.note}</Typography.Paragraph>
+          <Collapse items={[{
+            key: 'forecast-runs',
+            label: `查看预报留痕（${accuracyData.runs.length} 次）`,
+            children: <Table
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={accuracyData.runs}
+              columns={[
+                { title: '预报时间', dataIndex: 'issued_at', render: (value: string) => formatBusinessTime(value) },
+                { title: '雨量来源', dataIndex: 'rain_source' },
+                { title: '面雨量 (mm)', dataIndex: 'total_rain_mm', render: (value: number) => value.toFixed(1) },
+                { title: '对比点', render: (_value: unknown, row: AccuracyRun) => `${row.matched}/${row.predicted}` },
+                { title: 'MAE (m)', dataIndex: 'mae_m', render: (value: number | null) => value ?? '—' },
+                { title: 'RMSE (m)', dataIndex: 'rmse_m', render: (value: number | null) => value ?? '—' },
+              ]}
+            />,
+          }]} />
+        </>
+      )}
+    </Card>
+
     <Card className="section-row" title={`预报明细 · ${params.hours} 小时`}>
       <Collapse items={[{ key: 'forecast-details', label: '查看逐小时预报数据', children: forecastData?.configured && forecastData.series?.length ? <Table<ForecastPoint> rowKey="hour" size="small" scroll={{ x: 900 }} pagination={{ pageSize: 12 }} columns={forecastColumns} dataSource={forecastData.series} /> : <Empty description={forecastData?.warning || '暂无可展示的预报明细'} /> }]} />
     </Card>
@@ -381,5 +728,64 @@ export function ForecastPage() {
         {!!rehearsalData.warnings?.length && <Alert type="warning" showIcon message="预演提示" description={<ul style={{ margin: 0, paddingLeft: 20 }}>{rehearsalData.warnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>} />}
       </> : <Empty description={rehearsalData?.warning || (rehearsal.isLoading ? '正在运行闸门预演…' : '暂无可用预演数据')} />}
     </Card>
+
+    <Card className="section-row" title="反向推演 · 达到目标水位需要多少出库">
+      <Form form={reverseForm} name="reverse" layout="inline" initialValues={{ target_level: 185, hours: 12, rain_mm: 0 }} onFinish={runReverse}>
+        <Form.Item name="target_level" label="目标水位 (m)" rules={[{ required: true }]}><InputNumber min={0} max={1000} step={0.1} /></Form.Item>
+        <Form.Item name="hours" label="时长 (小时)" rules={[{ required: true }]}><InputNumber min={1} max={72} /></Form.Item>
+        <Form.Item name="rain_mm" label="期间雨量 (mm)"><InputNumber min={0} max={1000} /></Form.Item>
+        <Form.Item><Button type="primary" htmlType="submit" loading={reverseLoading}>计算</Button></Form.Item>
+      </Form>
+      {reverseResult && (reverseResult.available ? (
+        <Row gutter={[16, 16]} className="section-row">
+          <Col xs={12} xl={6}><Statistic title="平均出库" value={reverseResult.average_outflow_m3s ?? '—'} precision={2} suffix="m³/s" /></Col>
+          <Col xs={12} xl={6}><Statistic title="需下泄水量" value={reverseResult.required_outflow_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+          <Col xs={12} xl={6}><Statistic title="降雨入库" value={reverseResult.inflow_volume_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+          <Col xs={12} xl={6}><Statistic title="库容变化" value={reverseResult.storage_change_wan_m3 ?? '—'} precision={1} suffix="万m³" /></Col>
+          <Col span={24}><Typography.Paragraph type="secondary" className="boundary-note">{reverseResult.note}</Typography.Paragraph></Col>
+        </Row>
+      ) : <Alert className="section-row" type="warning" showIcon message="无法完成反向推演" description={reverseResult.reason} />)}
+    </Card>
+
+    <Modal
+      title="录入库容曲线"
+      open={capacityOpen}
+      onCancel={() => setCapacityOpen(false)}
+      onOk={() => void saveCapacity()}
+      confirmLoading={capacitySaving}
+      okText="保存"
+      cancelText="取消"
+      width={560}
+    >
+      <Alert type="info" showIcon message="每行“水位,库容(万m³)”，水位严格递增；保存后用于蓄水量、纳雨能力和水位预估。" />
+      <Input.TextArea
+        rows={12}
+        value={capacityText}
+        onChange={(event) => setCapacityText(event.target.value)}
+        style={{ marginTop: 12, fontFamily: 'monospace' }}
+        placeholder={'175,0\n180,300\n185,1200\n188,1500'}
+      />
+    </Modal>
+
+    <Modal
+      title="编辑泄流曲线"
+      open={dischargeOpen}
+      onCancel={() => setDischargeOpen(false)}
+      onOk={() => dischargeForm.submit()}
+      okText="保存"
+      cancelText="取消"
+    >
+      <Form form={dischargeForm} layout="vertical" onFinish={saveDischarge}>
+        <Row gutter={12}>
+          <Col span={12}><Form.Item name="h0" label="起算水位 h0 (m)" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="calibrated" label="已率定" valuePropName="checked"><Switch /></Form.Item></Col>
+          <Col span={12}><Form.Item name="a" label="系数 a" rules={[{ required: true }]}><InputNumber min={0.0001} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="b" label="指数 b" rules={[{ required: true }]}><InputNumber min={0.1} max={5} step={0.1} style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="min_level" label="适用下限 (m)"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+          <Col span={12}><Form.Item name="max_level" label="适用上限 (m)"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+        </Row>
+        <Form.Item name="note" label="说明"><Input.TextArea rows={2} /></Form.Item>
+      </Form>
+    </Modal>
   </div>;
 }

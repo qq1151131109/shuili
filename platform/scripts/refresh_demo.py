@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.config import platform_now  # noqa: E402
 from app.db import SessionLocal  # noqa: E402
 from app.models import Measurement, Site, Station  # noqa: E402
+from app.services.capacity import seed_demo_capacity_curve  # noqa: E402
 from app.services.rainfall_forecast import seed_demo_forecast  # noqa: E402
 
 OFFSETS = {
@@ -121,6 +122,7 @@ def main() -> None:
                     )
                 )
                 inserted += 1
+        seed_demo_capacity_curve(db, site)
         forecast_points = seed_demo_forecast(db, site)
         db.commit()
         print(

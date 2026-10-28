@@ -10,10 +10,10 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import Alarm, Measurement, RainfallForecast, Site, Station, User
-from ..schemas import RainfallForecastIn
+from ..models import Alarm, CapacityCurve, DischargeCurve, ForecastRun, Measurement, RainfallForecast, Site, Station, User
+from ..schemas import CapacityCurveIn, DischargeCurveIn, RainfallForecastIn
 from ..security import ensure_site_access, get_current_user, require_roles
-from ..services import forecast, rainfall_forecast
+from ..services import balance, capacity, forecast, forecast_runs, rainfall_forecast
 from ..services.notifications import notify_channels
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
@@ -34,32 +34,18 @@ def rain_capacity(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """按当前水面面积与集雨面积估算“还能承受多少毫米降雨”。
+    """估算“还能承受多少毫米降雨”。
 
+    优先使用库容曲线；没有曲线时回退到“水面面积 × 汛限水位差”。
     这是概化估算，不是专业洪水预报，不得作为调度依据。
     """
     site = _site(db, user, site_id)
-    latest = db.scalars(
-        select(Measurement)
-        .join(Station, Station.id == Measurement.station_id)
-        .where(
-            Measurement.site_id == site_id,
-            Measurement.metric == "water_level",
-            Measurement.quality == "ok",
-            Station.metric == "water_level",
-        )
-        .order_by(Measurement.ts.desc())
-        .limit(1)
-    ).first()
+    latest = forecast.latest_water(db, site.id)
     missing = []
     if latest is None:
         missing.append("当前水位")
     if site.flood_limit_level is None:
         missing.append("汛限水位")
-    if not site.surface_area_km2:
-        missing.append("水面面积")
-    if not site.catchment_area_km2:
-        missing.append("集雨面积")
     if missing:
         return {
             "available": False,
@@ -68,8 +54,42 @@ def rain_capacity(
             "note": "估算值，非专业洪水预报，不得作为调度依据。",
         }
 
-    current = float(latest.value)
+    current = float(latest[1])
     flood = float(site.flood_limit_level)
+    curve = capacity.curve_for_site(db, site.id)
+    if curve is not None:
+        result = capacity.rain_capacity(site, curve, current, flood, runoff_coeff)
+        if result.get("available"):
+            return {
+                **result,
+                "status": "over_limit" if current >= flood else "under_limit",
+                "current_level": round(current, 2),
+                "flood_limit_level": round(flood, 2),
+                "delta_level_m": round(max(0.0, flood - current), 2),
+                "runoff_coeff": runoff_coeff,
+                "method": "库容曲线",
+                "curve_source": curve.source,
+                "curve_calibrated": curve.calibrated,
+                "assumptions": [
+                    "剩余库容 = 汛限水位对应库容 − 当前水位对应库容。",
+                    "未考虑库容曲线未率定误差、前期影响雨量、泄流、蒸发与降雨时空分布。",
+                ],
+                "note": "估算值，非专业洪水预报，不得作为调度依据。",
+            }
+
+    missing = []
+    if not site.surface_area_km2:
+        missing.append("水面面积")
+    if not site.catchment_area_km2:
+        missing.append("集雨面积")
+    if missing:
+        return {
+            "available": False,
+            "reason": f"缺少{'、'.join(missing)}，且未录入库容曲线，暂不能估算",
+            "runoff_coeff": runoff_coeff,
+            "note": "估算值，非专业洪水预报，不得作为调度依据。",
+        }
+
     delta = flood - current
     if delta <= 0:
         return {
@@ -81,9 +101,10 @@ def rain_capacity(
             "remaining_storage_wan_m3": 0.0,
             "capacity_mm": 0.0,
             "runoff_coeff": runoff_coeff,
+            "method": "库面面积估算",
             "assumptions": [
                 "当前水位已达到或超过汛限，剩余调蓄按 0 计。",
-                "未考虑库容曲线、前期影响雨量、泄流与蒸发。",
+                "未录入库容曲线，按水面面积估算。",
             ],
             "note": "估算值，非专业洪水预报，不得作为调度依据。",
         }
@@ -98,10 +119,11 @@ def rain_capacity(
         "remaining_storage_wan_m3": round(remaining_storage / 10_000, 1),
         "capacity_mm": round(capacity_mm, 0),
         "runoff_coeff": runoff_coeff,
+        "method": "库面面积估算",
         "assumptions": [
-            "按当前水面面积 × 汛限水位差估算剩余库容。",
+            "未录入库容曲线，按当前水面面积 × 汛限水位差估算剩余库容。",
             f"按集雨面积 {site.catchment_area_km2} km²、径流系数 {runoff_coeff} 换算降雨量。",
-            "未考虑库容曲线、前期影响雨量、泄流、蒸发与降雨时空分布。",
+            "未考虑前期影响雨量、泄流、蒸发与降雨时空分布。",
         ],
         "note": "估算值，非专业洪水预报，不得作为调度依据。",
     }
@@ -375,3 +397,258 @@ def reservoir_rehearsal(
 ) -> dict:
     site = _site(db, user, site_id)
     return forecast.rehearse(db, site, gate_pct=gate_pct, hours=hours)
+
+
+def _capacity_payload(curve: CapacityCurve | None) -> dict | None:
+    if curve is None:
+        return None
+    return {
+        "id": curve.id,
+        "name": curve.name,
+        "points": [
+            {"level": level, "storage_wan_m3": storage}
+            for level, storage in capacity.normalized_points(curve.points)
+        ],
+        "calibrated": curve.calibrated,
+        "source": curve.source,
+        "note": curve.note,
+        "updated_by": curve.updated_by,
+        "updated_at": curve.updated_at.isoformat() if curve.updated_at else None,
+    }
+
+
+@router.get("/capacity-curve")
+def get_capacity_curve(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    curve = capacity.curve_for_site(db, site.id)
+    latest = forecast.latest_water(db, site.id)
+    current_level = float(latest[1]) if latest else None
+    rain = None
+    if curve is not None and current_level is not None and site.flood_limit_level is not None:
+        rain = capacity.rain_capacity(site, curve, current_level, site.flood_limit_level, 0.55)
+    return {
+        "available": curve is not None,
+        "current_level": current_level,
+        "curve": _capacity_payload(curve),
+        "rain_capacity": rain,
+    }
+
+
+@router.put("/capacity-curve")
+def put_capacity_curve(
+    payload: CapacityCurveIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, payload.site_id)
+    levels = [float(point.level) for point in payload.points]
+    if len(set(levels)) != len(levels):
+        raise HTTPException(status_code=422, detail="库容曲线不能有重复水位")
+    points = capacity.normalized_points([point.model_dump() for point in payload.points])
+    if len(points) < 2:
+        raise HTTPException(status_code=422, detail="库容曲线至少需要 2 个有效点")
+    if any(second[0] <= first[0] for first, second in zip(points, points[1:])):
+        raise HTTPException(status_code=422, detail="库容曲线水位必须严格递增")
+    if any(second[1] < first[1] for first, second in zip(points, points[1:])):
+        raise HTTPException(status_code=422, detail="库容曲线库容不能随水位下降")
+    curve = capacity.curve_for_site(db, site.id)
+    if curve is None:
+        curve = CapacityCurve(site_id=site.id)
+        db.add(curve)
+    curve.name = payload.name
+    curve.points = [{"level": level, "storage_wan_m3": storage} for level, storage in points]
+    curve.calibrated = payload.calibrated
+    curve.source = payload.source or "manual"
+    curve.note = payload.note
+    curve.updated_by = user.username
+    curve.updated_at = platform_now()
+    db.commit()
+    db.refresh(curve)
+    return {"saved": True, "curve": _capacity_payload(curve)}
+
+
+@router.get("/inflow")
+def get_inflow(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=72),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    return balance.reverse_inflow(db, site, hours)
+
+
+@router.post("/reverse")
+def reverse_operation(
+    site_id: int,
+    target_level: float = Query(ge=0, le=1000),
+    hours: int = Query(default=12, ge=1, le=72),
+    rain_mm: float = Query(default=0.0, ge=0, le=1000),
+    runoff_coeff: float = Query(default=0.55, ge=0, le=1),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    return balance.reverse_target(
+        db,
+        site,
+        target_level=target_level,
+        hours=hours,
+        rain_mm=rain_mm,
+        runoff_coeff=runoff_coeff,
+    )
+
+
+@router.post("/run", status_code=201)
+def run_forecast(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=72),
+    runoff_coeff: float = Query(default=0.55, ge=0, le=1),
+    outflow_m3s: float | None = Query(default=None, ge=0, le=10000),
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    profile, meta = rainfall_forecast.build_hourly_profile(db, site.id, hours)
+    if profile is None:
+        raise HTTPException(status_code=409, detail=meta.get("reason") or "暂无有效预报面雨量，不能记录预报")
+    result = forecast.build_forecast(
+        db,
+        site,
+        hours=hours,
+        runoff_coeff=runoff_coeff,
+        outflow_m3s=outflow_m3s,
+        rain_profile=profile,
+        rain_meta=meta,
+    )
+    if not result.get("configured"):
+        raise HTTPException(status_code=409, detail=result.get("warning") or "预报计算缺少水位观测")
+    run = forecast_runs.record_run(db, site, result, user)
+    db.commit()
+    db.refresh(run)
+    return {
+        "run_id": run.id,
+        "issued_at": run.issued_at.isoformat(),
+        "hours": run.hours,
+        "rain_source": run.rain_source,
+        "rain_is_demo": run.rain_is_demo,
+        "total_rain_mm": run.total_rain_mm,
+        "summary": result["summary"],
+        "assumptions": result["assumptions"],
+        "warnings": result["warnings"],
+    }
+
+
+@router.get("/runs")
+def list_runs(
+    site_id: int,
+    limit: int = Query(default=10, ge=1, le=50),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    runs = list(
+        db.scalars(
+            select(ForecastRun)
+            .where(ForecastRun.site_id == site.id)
+            .order_by(ForecastRun.issued_at.desc(), ForecastRun.id.desc())
+            .limit(limit)
+        ).all()
+    )
+    return {
+        "runs": [
+            {
+                "id": run.id,
+                "issued_at": run.issued_at.isoformat(),
+                "hours": run.hours,
+                "rain_source": run.rain_source,
+                "rain_is_demo": run.rain_is_demo,
+                "total_rain_mm": run.total_rain_mm,
+                "current_level": run.current_level,
+                "predicted_count": len(run.predicted or []),
+                "created_by": run.created_by,
+            }
+            for run in runs
+        ]
+    }
+
+
+@router.get("/accuracy")
+def forecast_accuracy(
+    site_id: int,
+    limit: int = Query(default=10, ge=1, le=50),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    return forecast_runs.accuracy(db, site.id, limit)
+
+
+def _discharge_payload(curve: DischargeCurve | None) -> dict | None:
+    if curve is None:
+        return None
+    return {
+        "id": curve.id,
+        "station_id": curve.station_id,
+        "name": curve.name,
+        "h0": curve.h0,
+        "a": curve.a,
+        "b": curve.b,
+        "min_level": curve.min_level,
+        "max_level": curve.max_level,
+        "calibrated": curve.calibrated,
+        "note": curve.note,
+    }
+
+
+@router.get("/discharge-curve")
+def get_discharge_curve(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    station = forecast.water_station(db, site.id)
+    curve = forecast.discharge_curve(db, site.id, station.id if station else None)
+    return {
+        "available": curve is not None,
+        "station": station.name if station else None,
+        "curve": _discharge_payload(curve),
+    }
+
+
+@router.put("/discharge-curve")
+def put_discharge_curve(
+    payload: DischargeCurveIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, payload.site_id)
+    station = db.get(Station, payload.station_id) if payload.station_id is not None else forecast.water_station(db, site.id)
+    if station is None or station.site_id != site.id:
+        raise HTTPException(status_code=422, detail="测站不存在或不属于该水库")
+    if payload.max_level is not None and payload.min_level is not None and payload.max_level <= payload.min_level:
+        raise HTTPException(status_code=422, detail="曲线适用上限必须大于下限")
+    curve = db.scalars(
+        select(DischargeCurve)
+        .where(DischargeCurve.site_id == site.id, DischargeCurve.station_id == station.id)
+        .order_by(DischargeCurve.id)
+    ).first()
+    if curve is None:
+        curve = DischargeCurve(site_id=site.id, station_id=station.id)
+        db.add(curve)
+    curve.name = payload.name
+    curve.h0 = payload.h0
+    curve.a = payload.a
+    curve.b = payload.b
+    curve.min_level = payload.min_level
+    curve.max_level = payload.max_level
+    curve.calibrated = payload.calibrated
+    curve.note = payload.note
+    db.commit()
+    db.refresh(curve)
+    return {"saved": True, "curve": _discharge_payload(curve)}

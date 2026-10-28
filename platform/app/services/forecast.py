@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now
 from ..models import DischargeCurve, Measurement, Site, Station
+from .capacity import curve_for_site, level_for_storage, storage_at
 
 WARNING = (
     "简化水量平衡外推：采用近期水位趋势、面雨量与水位-流量曲线，未考虑区间来水、"
@@ -122,6 +123,40 @@ def water_station(db: Session, site_id: int) -> Station | None:
     ).first()
 
 
+def discharge_curve(db: Session, site_id: int, station_id: int | None = None) -> DischargeCurve | None:
+    """坝前水位—出库流量曲线。"""
+    return _curve(db, site_id, station_id)
+
+
+def curve_outflow(curve: DischargeCurve | None, level: float) -> float:
+    """按曲线计算某一水位的出库流量；曲线缺失时返回 0。"""
+    return _curve_flow(curve, level)
+
+
+def surface_area(site: Site) -> float:
+    """库面面积（km²），缺少实测值时用总库容/坝高概化。"""
+    return _surface_area(site)
+
+
+def latest_water(db: Session, site_id: int) -> tuple:
+    """最近一条有效库水位观测 (ts, value)，没有则返回 None。"""
+    station = water_station(db, site_id)
+    if station is None:
+        return None
+    row = db.execute(
+        select(Measurement.ts, Measurement.value)
+        .where(
+            Measurement.site_id == site_id,
+            Measurement.station_id == station.id,
+            Measurement.metric == "water_level",
+            Measurement.quality == "ok",
+        )
+        .order_by(Measurement.ts.desc())
+        .limit(1)
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
 def build_forecast(
     db: Session,
     site: Site,
@@ -160,6 +195,8 @@ def build_forecast(
     recession = max(0.0, -slope * surface * 1e6 / 3600)
     dead_level = site.dead_level if site.dead_level is not None else current_level - 10
 
+    capacity_curve = curve_for_site(db, site.id)
+    storage = storage_at(capacity_curve, current_level)
     series = []
     level = current_level
     volume_change = 0.0
@@ -171,9 +208,16 @@ def build_forecast(
         outflow = base_outflow + recession
         delta_volume = (inflow - outflow) * 3600
         volume_change += delta_volume
-        level = level + delta_volume / (surface * 1e6)
+        if capacity_curve is not None and storage is not None:
+            storage = storage + delta_volume / 10_000
+            next_level = level_for_storage(capacity_curve, storage)
+            level = next_level if next_level is not None else level + delta_volume / (surface * 1e6)
+            storage = storage_at(capacity_curve, level) or storage
+        else:
+            level = level + delta_volume / (surface * 1e6)
         if level < dead_level:
             level = dead_level
+            storage = storage_at(capacity_curve, level)
             hit_dead = True
         uncertainty = 0.05 + 0.012 * hour
         series.append(
@@ -233,6 +277,8 @@ def build_forecast(
         warnings.append(
             f"预报只覆盖约 {rain_meta.get('cover_hours')} 小时，之后按无雨延续，实际可能仍有降雨。"
         )
+    if capacity_curve is not None and not capacity_curve.calibrated:
+        warnings.append("库容曲线未率定，蓄水量与水位换算存在系统偏差。")
 
     assumptions = {
         "hours": hours,
@@ -246,6 +292,9 @@ def build_forecast(
         "outflow_source": "水位-流量曲线" if curve else "默认估计",
         "curve_id": curve.id if curve else None,
         "curve_calibrated": curve.calibrated if curve else False,
+        "storage_model": "库容曲线" if capacity_curve is not None else "库面面积估算",
+        "capacity_curve_id": capacity_curve.id if capacity_curve else None,
+        "capacity_curve_source": capacity_curve.source if capacity_curve else None,
     }
     if rain_meta:
         assumptions.update(

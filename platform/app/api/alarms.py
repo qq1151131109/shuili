@@ -126,6 +126,7 @@ def list_alarms(
     station_id: int | None = None,
     status: str | None = Query(default=None, description="状态过滤，支持逗号分隔多值，如 open,acked 表示未闭环"),
     level: str | None = Query(default=None, description="级别过滤，支持逗号分隔，如 1,2"),
+    trigger_kind: str | None = Query(default=None, max_length=64, description="触发类型过滤，如 threshold,forecast-rainfall"),
     q: str | None = Query(default=None, max_length=200, description="消息、测站名称或编码关键字，按字面子串匹配"),
     keyword: str | None = Query(default=None, max_length=200, description="q 的兼容别名；同时提供时取 q"),
     start: datetime | None = Query(default=None, description="触发时间下界（含），无时区按 Asia/Shanghai"),
@@ -161,6 +162,11 @@ def list_alarms(
         if not parts or any(part not in {"1", "2", "3", "4"} for part in parts):
             raise HTTPException(status_code=422, detail="级别必须为 1-4，支持逗号分隔")
         stmt = stmt.where(Alarm.level.in_([int(part) for part in parts]))
+    if trigger_kind:
+        kinds = [part.strip() for part in trigger_kind.split(",") if part.strip()]
+        if not kinds:
+            raise HTTPException(status_code=422, detail="触发类型不能为空")
+        stmt = stmt.where(Alarm.trigger_kind.in_(kinds))
     search = (q if q is not None else keyword) or ""
     if search.strip():
         search = search.strip()

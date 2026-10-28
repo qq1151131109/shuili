@@ -6,7 +6,8 @@ from sqlalchemy import delete
 
 from app.config import platform_now
 from app.db import SessionLocal
-from app.models import Alarm, Measurement, NotificationLog, RainfallForecast, Site, Station
+from app.models import Alarm, CapacityCurve, DischargeCurve, ForecastRun, Measurement, NotificationLog, RainfallForecast, Site, Station
+from app.services.capacity import seed_demo_capacity_curve
 
 
 def _points(start, values, interval_minutes: int = 60):
@@ -73,6 +74,7 @@ def _make_flat_site(level: float = 184.0) -> int:
                     source="pytest",
                 )
             )
+        seed_demo_capacity_curve(db, site)
         db.commit()
         return site.id
 
@@ -81,7 +83,10 @@ def _drop_site(site_id: int) -> None:
     with SessionLocal() as db:
         db.execute(delete(NotificationLog).where(NotificationLog.site_id == site_id))
         db.execute(delete(Alarm).where(Alarm.site_id == site_id))
+        db.execute(delete(ForecastRun).where(ForecastRun.site_id == site_id))
         db.execute(delete(RainfallForecast).where(RainfallForecast.site_id == site_id))
+        db.execute(delete(CapacityCurve).where(CapacityCurve.site_id == site_id))
+        db.execute(delete(DischargeCurve).where(DischargeCurve.site_id == site_id))
         db.execute(delete(Measurement).where(Measurement.site_id == site_id))
         db.execute(delete(Station).where(Station.site_id == site_id))
         db.execute(delete(Site).where(Site.id == site_id))
@@ -105,78 +110,81 @@ def test_demo_forecast_is_available_and_labeled(client, admin_headers, site_id):
     assert body["total_mm"] > 0
 
 
-def test_import_forecast_drives_water_level_and_forecast_warning(client, admin_headers, site_id):
+def test_import_forecast_drives_water_level_and_forecast_warning(client, admin_headers):
     """导入预报 -> 用预报雨量算水位 -> 生成并更新预报预警。"""
-    now = platform_now()
-    # 从当前时刻开始发布，避免“本小时已过去的部分”让累计雨量出现小数误差。
-    issued = now.replace(microsecond=0)
-    res = _import(client, admin_headers, site_id, issued=issued, values=[10.0] * 12)
-    assert res.status_code == 201, res.text
-    assert res.json()["imported"] == 12
+    test_site = _make_flat_site()
+    try:
+        now = platform_now()
+        # 从当前时刻开始发布，避免“本小时已过去的部分”让累计雨量出现小数误差。
+        issued = now.replace(microsecond=0)
+        res = _import(client, admin_headers, test_site, issued=issued, values=[10.0] * 12)
+        assert res.status_code == 201, res.text
+        assert res.json()["imported"] == 12
 
-    res = client.get(
-        "/api/forecast/rainfall",
-        params={"site_id": site_id, "hours": 24},
-        headers=admin_headers,
-    )
-    body = res.json()
-    assert body["available"] is True, body
-    assert body["source"] == "import"
-    assert body["source_label"] == "外部导入预报"
-    assert body["is_demo"] is False
-    assert abs(body["totals"]["12h"] - 120.0) < 1.0
+        res = client.get(
+            "/api/forecast/rainfall",
+            params={"site_id": test_site, "hours": 24},
+            headers=admin_headers,
+        )
+        body = res.json()
+        assert body["available"] is True, body
+        assert body["source"] == "import"
+        assert body["source_label"] == "外部导入预报"
+        assert body["is_demo"] is False
+        assert abs(body["totals"]["12h"] - 120.0) < 1.0
 
-    res = client.get(
-        "/api/forecast/reservoir",
-        params={"site_id": site_id, "hours": 24, "use_forecast_rain": True},
-        headers=admin_headers,
-    )
-    result = res.json()
-    assert result["configured"] is True, result
-    assert result["assumptions"]["rain_source"] == "外部导入预报"
-    assert abs(result["assumptions"]["rain_total_mm"] - 120.0) < 1.0
-    assert result["summary"]["max_level"] > result["thresholds"]["flood_limit_level"]
+        res = client.get(
+            "/api/forecast/reservoir",
+            params={"site_id": test_site, "hours": 24, "use_forecast_rain": True},
+            headers=admin_headers,
+        )
+        result = res.json()
+        assert result["configured"] is True, result
+        assert result["assumptions"]["rain_source"] == "外部导入预报"
+        assert abs(result["assumptions"]["rain_total_mm"] - 120.0) < 1.0
+        assert result["summary"]["max_level"] > result["thresholds"]["flood_limit_level"]
 
-    res = client.post(
-        "/api/forecast/warning",
-        params={"site_id": site_id, "hours": 24},
-        headers=admin_headers,
-    )
-    assert res.status_code == 200, res.text
-    warning = res.json()
-    assert warning["created"] is True, warning
-    assert warning["level"] in (1, 2)
-    assert warning["projected_value"] is not None
-    assert "外部导入预报" in warning["message"]
-    alarm_id = warning["alarm_id"]
+        res = client.post(
+            "/api/forecast/warning",
+            params={"site_id": test_site, "hours": 24},
+            headers=admin_headers,
+        )
+        assert res.status_code == 200, res.text
+        warning = res.json()
+        assert warning["created"] is True, warning
+        assert warning["level"] in (1, 2)
+        assert warning["projected_value"] is not None
+        assert "外部导入预报" in warning["message"]
+        alarm_id = warning["alarm_id"]
 
-    alarms = client.get(
-        "/api/alarms",
-        params={"site_id": site_id, "status": "open", "limit": 1000},
-        headers=admin_headers,
-    ).json()
-    match = [alarm for alarm in alarms if alarm["id"] == alarm_id]
-    assert match, "预报预警应进入统一预警列表"
-    assert match[0]["trigger_kind"] == "forecast-rainfall"
-    assert match[0]["projected_value"] is not None
+        alarms = client.get(
+            "/api/alarms",
+            params={"site_id": test_site, "status": "open", "limit": 1000},
+            headers=admin_headers,
+        ).json()
+        match = [alarm for alarm in alarms if alarm["id"] == alarm_id]
+        assert match, "预报预警应进入统一预警列表"
+        assert match[0]["trigger_kind"] == "forecast-rainfall"
+        assert match[0]["projected_value"] is not None
 
-    # 同一份预报再次生成：更新而不是重复创建
-    res = client.post(
-        "/api/forecast/warning",
-        params={"site_id": site_id, "hours": 24},
-        headers=admin_headers,
-    )
-    assert res.status_code == 200, res.text
-    again = res.json()
-    assert again["created"] is False and again["updated"] is True
-    assert again["alarm_id"] == alarm_id
-    alarms = client.get(
-        "/api/alarms",
-        params={"site_id": site_id, "status": "open", "limit": 1000},
-        headers=admin_headers,
-    ).json()
-    assert len([alarm for alarm in alarms if alarm["id"] == alarm_id]) == 1
-
+        # 同一份预报再次生成：更新而不是重复创建
+        res = client.post(
+            "/api/forecast/warning",
+            params={"site_id": test_site, "hours": 24},
+            headers=admin_headers,
+        )
+        assert res.status_code == 200, res.text
+        again = res.json()
+        assert again["created"] is False and again["updated"] is True
+        assert again["alarm_id"] == alarm_id
+        alarms = client.get(
+            "/api/alarms",
+            params={"site_id": test_site, "status": "open", "limit": 1000},
+            headers=admin_headers,
+        ).json()
+        assert len([alarm for alarm in alarms if alarm["id"] == alarm_id]) == 1
+    finally:
+        _drop_site(test_site)
 
 def test_dry_forecast_closes_previous_warning(client, admin_headers):
     """当前水位低于汛限时，改报无雨并加大出库，原预报预警应自动关闭。"""
@@ -250,3 +258,116 @@ def test_viewer_cannot_import_forecast(client, viewer_headers, site_id):
     now = platform_now()
     res = _import(client, viewer_headers, site_id, issued=now, values=[1.0])
     assert res.status_code == 403
+
+
+def test_capacity_curve_and_rain_capacity(client, admin_headers):
+    test_site = _make_flat_site()
+    try:
+        res = client.get("/api/forecast/capacity-curve", params={"site_id": test_site}, headers=admin_headers)
+        assert res.status_code == 200, res.text
+        body = res.json()
+        assert body["available"] is True
+        assert len(body["curve"]["points"]) >= 2
+        assert body["rain_capacity"]["capacity_mm"] > 0
+
+        res = client.put(
+            "/api/forecast/capacity-curve",
+            json={
+                "site_id": test_site,
+                "name": "pytest 曲线",
+                "calibrated": True,
+                "source": "test",
+                "points": [
+                    {"level": 175.0, "storage_wan_m3": 0.0},
+                    {"level": 188.0, "storage_wan_m3": 2000.0},
+                ],
+            },
+            headers=admin_headers,
+        )
+        assert res.status_code == 200, res.text
+        body = client.get("/api/forecast/capacity-curve", params={"site_id": test_site}, headers=admin_headers).json()
+        assert body["curve"]["calibrated"] is True
+        assert len(body["curve"]["points"]) == 2
+
+        res = client.get("/api/forecast/rain-capacity", params={"site_id": test_site, "runoff_coeff": 0.55}, headers=admin_headers)
+        assert res.status_code == 200, res.text
+        assert res.json()["method"] == "库容曲线"
+    finally:
+        _drop_site(test_site)
+
+
+def test_inflow_reverse_and_reverse_target(client, admin_headers, site_id):
+    res = client.get("/api/forecast/inflow", params={"site_id": site_id, "hours": 24}, headers=admin_headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["available"] is True, body
+    assert body["summary"]["samples"] > 0
+    assert len(body["points"]) > 10
+    assert "库容曲线" in body["storage_model"]
+
+    res = client.post(
+        "/api/forecast/reverse",
+        params={"site_id": site_id, "target_level": 184.5, "hours": 12, "rain_mm": 30},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["available"] is True, body
+    assert body["average_outflow_m3s"] >= 0
+
+
+def test_forecast_run_and_accuracy(client, admin_headers):
+    test_site = _make_flat_site()
+    try:
+        now = platform_now().replace(microsecond=0)
+        res = _import(client, admin_headers, test_site, issued=now, values=[5.0] * 12)
+        assert res.status_code == 201, res.text
+        res = client.post("/api/forecast/run", params={"site_id": test_site, "hours": 24}, headers=admin_headers)
+        assert res.status_code == 201, res.text
+        run_id = res.json()["run_id"]
+
+        runs = client.get("/api/forecast/runs", params={"site_id": test_site}, headers=admin_headers).json()["runs"]
+        assert any(run["id"] == run_id for run in runs)
+
+        accuracy = client.get("/api/forecast/accuracy", params={"site_id": test_site}, headers=admin_headers).json()
+        assert any(run["id"] == run_id for run in accuracy["runs"])
+        assert "note" in accuracy
+    finally:
+        _drop_site(test_site)
+
+
+def test_discharge_curve_put(client, admin_headers):
+    test_site = _make_flat_site()
+    try:
+        res = client.get("/api/forecast/discharge-curve", params={"site_id": test_site}, headers=admin_headers)
+        assert res.status_code == 200, res.text
+        assert res.json()["available"] is False
+
+        res = client.put(
+            "/api/forecast/discharge-curve",
+            json={
+                "site_id": test_site,
+                "h0": 183.5,
+                "a": 2.0,
+                "b": 1.5,
+                "calibrated": True,
+                "note": "pytest 曲线",
+            },
+            headers=admin_headers,
+        )
+        assert res.status_code == 200, res.text
+        body = client.get("/api/forecast/discharge-curve", params={"site_id": test_site}, headers=admin_headers).json()
+        assert body["available"] is True
+        assert body["curve"]["calibrated"] is True
+    finally:
+        _drop_site(test_site)
+
+
+def test_alarm_trigger_kind_filter(client, admin_headers, site_id):
+    res = client.get(
+        "/api/alarms",
+        params={"site_id": site_id, "trigger_kind": "forecast-rainfall", "limit": 100},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert all(alarm["trigger_kind"] == "forecast-rainfall" for alarm in res.json())

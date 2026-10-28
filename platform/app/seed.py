@@ -43,6 +43,7 @@ from .models import (
     VideoChannel,
 )
 from .security import hash_password
+from .services.capacity import seed_demo_capacity_curve
 from .services.ingest import ingest_one
 from .services.rainfall_forecast import seed_demo_forecast
 
@@ -93,6 +94,7 @@ def seed_if_empty(db: Session) -> bool:
             _repair_demo_geometry(db, site)
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
+            seed_demo_capacity_curve(db, site)
             seed_demo_forecast(db, site)
             db.commit()
         return False
@@ -102,6 +104,7 @@ def seed_if_empty(db: Session) -> bool:
     _seed(db)
     site = db.scalars(select(Site).order_by(Site.id)).first()
     if site is not None:
+        seed_demo_capacity_curve(db, site)
         seed_demo_forecast(db, site)
         db.commit()
     return True
