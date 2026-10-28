@@ -32,7 +32,7 @@ const groups: NavGroup[] = [
     { path: '/dispatch', name: '调度工作台' },
   ]},
   { name: '安全应急', key: 'safety', icon: <SafetyCertificateOutlined />, children: [
-    { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' },
+    { path: '/emergency', name: '应急响应' }, { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' },
     { path: '/decommission', name: '降等报废' }, { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' },
   ]},
   { name: '监督考核', key: 'supervision', icon: <AuditOutlined />, children: [

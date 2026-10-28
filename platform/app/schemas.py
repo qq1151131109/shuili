@@ -479,6 +479,7 @@ class OverviewOut(BaseModel):
     inspection_open_tasks: int
     inspection_overdue_tasks: int
     hazards_open: int
+    emergency_active: int = 0
     latest_water_level: dict[str, Any] | None
     latest_rainfall: dict[str, Any] | None
     rainfall_24h: float
@@ -1458,3 +1459,45 @@ class CalloutOut(ORMModel):
     note: str
     recorded_by: str
     created_at: datetime
+
+
+# ---------- 应急响应 ----------
+class EmergencyEventCreate(BaseModel):
+    site_id: int
+    title: str = Field(min_length=1, max_length=200)
+    event_type: str = Field(default="flood", pattern="^(flood|landslide|seepage|damage|power|other)$")
+    level: str = Field(default="IV", pattern="^(I|II|III|IV)$")
+    source: str = Field(default="manual", pattern="^(manual|alarm|inspection)$")
+    alarm_id: int | None = None
+    command_lead: str = Field(default="", max_length=64)
+    measures: str = Field(default="", max_length=2000)
+    started_at: datetime | None = None
+
+
+class EmergencyEventUpdate(BaseModel):
+    command_lead: str | None = Field(default=None, max_length=64)
+    measures: str | None = Field(default=None, max_length=2000)
+
+
+class EmergencyEventClose(BaseModel):
+    review: str = Field(min_length=1, max_length=2000)
+
+
+class EmergencyEventOut(ORMModel):
+    id: int
+    site_id: int
+    title: str
+    event_type: str
+    level: str
+    status: str
+    source: str
+    alarm_id: int | None
+    command_lead: str
+    measures: str
+    started_at: datetime
+    started_by: str
+    closed_at: datetime | None
+    closed_by: str
+    review: str
+    created_at: datetime
+    updated_at: datetime

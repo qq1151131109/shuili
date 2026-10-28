@@ -1107,3 +1107,32 @@ class CalloutRecord(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     recorded_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class EmergencyEvent(Base):
+    """应急响应事件：启动、处置、结束与复盘全程留痕。
+
+    平台只记录响应过程，不替代属地政府或防汛指挥机构的决策；
+    响应级别、指挥人员和处置措施由有权限人员填写。
+    """
+
+    __tablename__ = "emergency_events"
+    __table_args__ = (Index("ix_emergency_event_site_started", "site_id", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    event_type: Mapped[str] = mapped_column(String(16), default="flood", index=True)  # flood/landslide/seepage/damage/power/other
+    level: Mapped[str] = mapped_column(String(8), default="IV", index=True)  # I/II/III/IV
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)  # active/closed
+    source: Mapped[str] = mapped_column(String(16), default="manual")  # manual/alarm/inspection
+    alarm_id: Mapped[int | None] = mapped_column(ForeignKey("alarms.id"), index=True)
+    command_lead: Mapped[str] = mapped_column(String(64), default="")
+    measures: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    started_by: Mapped[str] = mapped_column(String(64), default="")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    closed_by: Mapped[str] = mapped_column(String(64), default="")
+    review: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

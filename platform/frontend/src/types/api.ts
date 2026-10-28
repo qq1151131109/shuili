@@ -86,6 +86,7 @@ export interface Overview {
   inspection_open_tasks: number;
   inspection_overdue_tasks: number;
   hazards_open: number;
+  emergency_active?: number;
   latest_water_level: MeasurementValue | null;
   latest_rainfall: MeasurementValue | null;
   rainfall_24h?: number;

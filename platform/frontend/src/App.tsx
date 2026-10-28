@@ -55,6 +55,7 @@ const InversionPage = lazy(() => import('./pages/forecast/ForecastExtensions').t
 const DamBreakPage = lazy(() => import('./pages/forecast/ForecastExtensions').then((m) => ({ default: m.DamBreakPage })));
 const DispatchPage = lazy(() => import('./pages/dispatch/DispatchPage').then((m) => ({ default: m.DispatchPage })));
 const DutyPage = lazy(() => import('./pages/duty/DutyPage').then((m) => ({ default: m.DutyPage })));
+const EmergencyPage = lazy(() => import('./pages/emergency/EmergencyPage').then((m) => ({ default: m.EmergencyPage })));
 const IngestPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.IngestPage })));
 
 function ProtectedRoutes() {
@@ -74,6 +75,7 @@ function ProtectedRoutes() {
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/alarms" element={<AlarmsPage />} />
             <Route path="/duty" element={<DutyPage />} />
+            <Route path="/emergency" element={<EmergencyPage />} />
             <Route path="/monitoring/rain" element={<MonitoringPage kind="rain" />} />
             <Route path="/monitoring/safety" element={<MonitoringPage kind="safety" />} />
             <Route path="/monitoring/gate" element={<GatePage />} />

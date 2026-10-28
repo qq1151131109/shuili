@@ -43,6 +43,7 @@ VIEWS = {
     "duty": "叫应台账",
     "dispatch": "调度计划",
     "monitoring/weather": "接入清单",
+    "emergency": "预案与演练资料",
 }
 
 

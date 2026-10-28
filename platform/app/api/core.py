@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import Alarm, Hazard, InspectionTask, Measurement, Site, Station, User
+from ..models import Alarm, EmergencyEvent, Hazard, InspectionTask, Measurement, Site, Station, User
 from ..schemas import (
     MeasurementOut,
     OverviewOut,
@@ -378,6 +378,13 @@ def overview(
         hazard_stmt = hazard_stmt.where(Hazard.site_id.in_(visible))
     hazards_open = db.scalar(hazard_stmt) or 0
 
+    emergency_stmt = select(func.count(EmergencyEvent.id)).where(EmergencyEvent.status == "active")
+    if site_id is not None:
+        emergency_stmt = emergency_stmt.where(EmergencyEvent.site_id == site_id)
+    elif visible is not None:
+        emergency_stmt = emergency_stmt.where(EmergencyEvent.site_id.in_(visible))
+    emergency_active = db.scalar(emergency_stmt) or 0
+
     latest_water = _latest_measurement(db, site_id, ["water_level", "water_level_up"], visible)
     latest_rain = _latest_measurement(db, site_id, ["rainfall", "rainfall_1h"], visible)
     rainfall_24h = _rainfall_24h(db, site_id, visible)
@@ -393,6 +400,7 @@ def overview(
         inspection_open_tasks=open_tasks,
         inspection_overdue_tasks=overdue_tasks,
         hazards_open=hazards_open,
+        emergency_active=emergency_active,
         latest_water_level=latest_water,
         latest_rainfall=latest_rain,
         rainfall_24h=rainfall_24h,

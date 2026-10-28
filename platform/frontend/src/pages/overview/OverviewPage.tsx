@@ -258,7 +258,7 @@ export function OverviewPage() {
       <Row gutter={[16, 16]} className="section-row">
         <Col xs={24} xl={15}>
           <Card
-            title={<Space><span>值班结论</span><Tag color={data?.open_alarms ? 'red' : 'green'}>{data?.open_alarms || 0} 条未闭环</Tag></Space>}
+            title={<Space><span>值班结论</span><Tag color={data?.open_alarms ? 'red' : 'green'}>{data?.open_alarms || 0} 条未闭环</Tag>{data?.emergency_active ? <Tag color="red">应急响应 {data.emergency_active}</Tag> : null}</Space>}
             extra={<Typography.Link onClick={() => navigate('/alarms')}>进入预警</Typography.Link>}
           >
             <div className="conclusion-list">
@@ -274,6 +274,12 @@ export function OverviewPage() {
                 <strong>{stationConclusion}</strong>
                 <span>{offline.length ? `离线：${offline.map((station) => station.name).join('、')}` : '全部测站最近一次上报正常。'}</span>
               </div>
+              {data?.emergency_active ? (
+                <div className="conclusion-item danger">
+                  <strong><Typography.Link onClick={() => navigate('/emergency')}>应急响应进行中 {data.emergency_active} 起</Typography.Link></strong>
+                  <span>应急响应记录启动、处置与结束复盘；是否启动由属地政府和防汛指挥机构决定。</span>
+                </div>
+              ) : null}
             </div>
             <div className="today-todo">
               <div className="todo-clickable" role="link" title="查看未处置预警" onClick={() => navigate('/alarms?status=open')}><span>待确认预警</span><strong>{unacked}</strong></div>

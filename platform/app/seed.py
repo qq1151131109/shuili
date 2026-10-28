@@ -22,6 +22,7 @@ from .models import (
     DispatchOrder,
     DispatchPlan,
     DutyShift,
+    EmergencyEvent,
     GateOperation,
     GaugeCalibration,
     GaugeReading,
@@ -112,6 +113,7 @@ def seed_if_empty(db: Session) -> bool:
             _seed_gate_operations(db, site)
             _seed_dispatch(db, site)
             _seed_duty(db, site)
+            _seed_emergency(db, site)
             seed_demo_capacity_curve(db, site)
             seed_demo_forecast(db, site)
             db.commit()
@@ -1040,6 +1042,7 @@ def _seed_operations(
     _seed_gate_operations(db, site)
     _seed_dispatch(db, site)
     _seed_duty(db, site)
+    _seed_emergency(db, site)
 
 
 def _seed_video_gauge(db: Session, site: Site) -> None:
@@ -1436,6 +1439,67 @@ def _seed_duty(db: Session, site: Site) -> None:
                 answered=False,
                 note="未接通，已安排重拨。",
                 recorded_by="王强",
+            ),
+        ]
+    )
+    db.flush()
+
+
+def _seed_emergency(db: Session, site: Site) -> None:
+    """演示应急响应：一次已结束的Ⅲ级响应、一次进行中的Ⅳ级响应。"""
+    if site.code != "QS001":
+        return
+    now = platform_now()
+    if db.scalars(
+        select(ManagementRecord.id).where(
+            ManagementRecord.site_id == site.id, ManagementRecord.category == "drill"
+        )
+    ).first() is None:
+        db.add(
+            ManagementRecord(
+                site_id=site.id,
+                category="drill",
+                title="2026 年防汛应急演练（演示）",
+                status="registered",
+                occurred_on=(now - timedelta(days=120)).date(),
+                note="演练科目：暴雨洪水预警叫应、闸门操作票执行、下游人员转移通知；参加 18 人。发现问题：离线巡检队列未演练，已列入整改。",
+            )
+        )
+        db.flush()
+    if db.scalars(select(EmergencyEvent.id).where(EmergencyEvent.site_id == site.id)).first() is not None:
+        return
+    alarm = db.scalars(
+        select(Alarm).where(Alarm.site_id == site.id).order_by(Alarm.triggered_at.desc())
+    ).first()
+    db.add_all(
+        [
+            EmergencyEvent(
+                site_id=site.id,
+                title="强降雨过程Ⅲ级应急响应（演示）",
+                event_type="flood",
+                level="III",
+                status="closed",
+                source="manual",
+                command_lead="李文",
+                measures="启动Ⅲ级响应，24 小时值班；加密坝顶、坝坡和溢洪道巡查；按调度指令预泄，控制库水位不超汛限。",
+                started_at=now - timedelta(days=45),
+                started_by="李文",
+                closed_at=now - timedelta(days=43),
+                closed_by="李文",
+                review="过程降雨 86 mm，最高库水位 184.92 m，未超汛限；响应期间未发现险情。复盘问题：巡查照片上传不及时，下一次响应前完成离线队列演练。",
+            ),
+            EmergencyEvent(
+                site_id=site.id,
+                title="持续降雨防范Ⅳ级响应（演示）",
+                event_type="flood",
+                level="IV",
+                status="active",
+                source="alarm" if alarm is not None else "manual",
+                alarm_id=alarm.id if alarm is not None else None,
+                command_lead="王强",
+                measures="加强值班和坝坡巡查，关注上游水位与渗压变化；暂不调整闸门开度，发现异常立即报告。",
+                started_at=now - timedelta(hours=6),
+                started_by="王强",
             ),
         ]
     )

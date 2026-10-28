@@ -69,6 +69,7 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "dispatch_orders",
         "duty_shifts",
         "callout_records",
+        "emergency_events",
     } <= tables
     columns = {
         row[1]
