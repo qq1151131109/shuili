@@ -232,3 +232,56 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
   .ant-table { font-size: 12px; }
   a { color: inherit; text-decoration: none; }
 }
+
+/* 巡检工作台：当前任务优先，手机保持紧凑步骤与底部操作。 */
+.inspection-main-grid,.inspection-secondary-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start}
+.inspection-main-grid>*,.inspection-secondary-grid>*{min-width:0}
+.inspection-workbench .inspection-query-notice{margin-bottom:12px}
+.inspection-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.inspection-filters .ant-select{width:100%;min-width:0}
+.inspection-task-button{display:flex;flex-direction:column;gap:6px;width:100%;border:1px solid #e2eaf0;border-radius:8px;background:#fff;text-align:left;font:inherit;color:inherit;padding:12px;cursor:pointer;overflow-wrap:anywhere}
+.inspection-task-button>span:first-child{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.inspection-task-button>span:not(:first-child){font-size:12px;color:#667b88}
+.inspection-workbench .inspection-task-active{background:#f0f8fa;border-color:#1684a5}
+.inspection-point-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.inspection-point{display:flex;flex-direction:column;gap:5px;padding:12px;border:1px solid #dbe5ec;border-radius:8px;background:#f8fbfc;font:inherit;color:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere;min-width:0}
+.inspection-point:disabled{cursor:default;color:inherit;opacity:1}
+.inspection-point>span:not(:first-child){font-size:12px;color:#667b88}
+.inspection-point-title{display:flex;justify-content:space-between;gap:4px;align-items:flex-start;flex-wrap:wrap;font-weight:600}
+.inspection-point-title .ant-tag{margin:0;font-weight:400}
+.inspection-workbench button:focus-visible{outline:2px solid #1684a5;outline-offset:2px}
+.inspection-current-actions{display:flex;gap:8px;flex-wrap:wrap;padding:14px 0 4px}
+.inspection-queue-item{gap:12px;align-items:flex-start}
+.inspection-queue-item>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.inspection-workbench .ant-list-item p{margin:6px 0;overflow-wrap:anywhere}
+.inspection-hazard-content{min-width:0;width:100%;overflow-wrap:anywhere}
+.inspection-hazard-content>.ant-btn-link{height:auto;padding:0;white-space:normal;text-align:left;font-weight:600}
+.inspection-records-mobile{display:none}
+.inspection-steps{display:flex;gap:4px;margin:4px 0 16px;font-size:12px;color:#6d7f8d}
+.inspection-steps>span{flex:1;padding:8px 4px;border-bottom:2px solid #e4ecf0;text-align:center}
+.inspection-steps>.is-current{color:#0f6b87;border-color:#1684a5;font-weight:600}
+.inspection-editor-footer{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap}
+.inspection-config{display:flex;flex-direction:column;gap:8px;padding:10px;background:#f4f8fa;border-radius:8px}
+.inspection-photo-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.inspection-record-modal .ant-modal-body{overflow-wrap:anywhere}
+@media(max-width:1000px){.inspection-main-grid,.inspection-secondary-grid{grid-template-columns:1fr}}
+@media(max-width:600px){
+  .console-content:has(.inspection-workbench){padding-top:20px}
+  .inspection-workbench{padding-bottom:76px}
+  .inspection-workbench .page-header{gap:10px;margin-bottom:12px}
+  .inspection-point-grid{grid-template-columns:1fr}
+  .inspection-current-actions{position:fixed;bottom:0;left:0;right:0;z-index:25;justify-content:flex-end;background:#fff;border-top:1px solid #dbe5ec;padding:10px 12px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -4px 18px rgba(15,42,61,.07)}
+  .inspection-current-actions .ant-btn-primary{flex:1;max-width:210px}
+  .inspection-records-desktop{display:none}
+  .inspection-records-mobile{display:block}
+  .inspection-records-mobile .ant-list-item{border:1px solid #e2eaf0;border-radius:8px;padding:12px;margin-bottom:10px}
+  .inspection-records-mobile article{width:100%;min-width:0}
+  .inspection-record-modal{top:16px;max-width:calc(100vw - 20px);margin:0 auto;padding-bottom:16px}
+  .inspection-record-modal .ant-modal-body{max-height:calc(100dvh - 190px);overflow:auto}
+  .inspection-record-modal .ant-modal-footer{position:sticky;bottom:0;background:#fff;padding-top:12px}
+  .inspection-editor-footer{gap:10px}
+  .inspection-editor-footer>.ant-space{flex:1;justify-content:flex-end}
+  .inspection-editor-footer>.ant-btn{padding-inline:9px}
+  .inspection-steps{font-size:11px;margin-bottom:12px}
+  .inspection-queue .ant-collapse-content-box{padding:12px}
+}

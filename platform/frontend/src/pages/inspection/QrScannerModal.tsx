@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Modal, Space, Typography } from 'antd';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
+import { resolveCachedPoint } from './qr';
 import type { InspectionPoint } from '../../types/api';
 
 type BarcodeDetectorLike = {
@@ -59,14 +60,19 @@ export function QrScannerModal({ open, siteCode, routePoints, onClose, onResolve
     setError('');
     try {
       let point: InspectionPoint;
-      try {
-        point = await api<InspectionPoint>(`/api/inspection/points/qr/${encodeURIComponent(value)}`);
-      } catch (firstError) {
-        const prefix = siteCodeRef.current;
-        if (prefix && !value.startsWith(`${prefix}-`)) {
-          point = await api<InspectionPoint>(`/api/inspection/points/qr/${encodeURIComponent(`${prefix}-${value}`)}`);
-        } else {
-          throw firstError;
+      const cached = resolveCachedPoint(value, routePoints, siteCodeRef.current);
+      if (cached) {
+        point = cached;
+      } else {
+        try {
+          point = await api<InspectionPoint>(`/api/inspection/points/qr/${encodeURIComponent(value)}`);
+        } catch (firstError) {
+          const prefix = siteCodeRef.current;
+          if (firstError instanceof ApiError && firstError.status === 404 && prefix && !value.startsWith(`${prefix}-`)) {
+            point = await api<InspectionPoint>(`/api/inspection/points/qr/${encodeURIComponent(`${prefix}-${value}`)}`);
+          } else {
+            throw firstError;
+          }
         }
       }
       if (!routeIdsRef.current.has(point.id)) throw new Error('该巡检点不在当前任务路线内');
@@ -78,7 +84,7 @@ export function QrScannerModal({ open, siteCode, routePoints, onClose, onResolve
     } finally {
       setResolving(false);
     }
-  }, [stopCamera]);
+  }, [routePoints, stopCamera]);
 
   useEffect(() => {
     if (!open) {

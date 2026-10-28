@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import io
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import and_, case, select, update
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings, to_platform_naive
@@ -30,8 +31,12 @@ from ..security import ensure_site_access, get_current_user, require_roles, visi
 router = APIRouter(prefix="/api/inspection", tags=["inspection"])
 
 
-def _task_out(task: InspectionTask) -> InspectionTaskOut:
-    return InspectionTaskOut.model_validate(task)
+def _task_out(task: InspectionTask, now: datetime | None = None) -> InspectionTaskOut:
+    result = InspectionTaskOut.model_validate(task)
+    due_at = to_platform_naive(task.due_at)
+    if task.status in {"pending", "in_progress"} and due_at and due_at < (now or platform_now()):
+        result.status = "overdue"
+    return result
 
 
 @router.get("/points", response_model=list[InspectionPointOut])
@@ -126,12 +131,26 @@ def create_route(
 @router.get("/tasks", response_model=list[InspectionTaskOut])
 def list_tasks(
     site_id: int | None = None,
-    status: str | None = None,
+    status: list[str] | None = Query(default=None, description="状态可重复或逗号分隔；active 包含全部未完成任务"),
+    mine: bool = False,
+    before_id: int | None = Query(default=None, ge=1, description="游标：只返回 id 小于该值的任务"),
     limit: int = Query(default=100, ge=1, le=500),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[InspectionTaskOut]:
-    stmt = select(InspectionTask).order_by(InspectionTask.created_at.desc()).limit(limit)
+    now = platform_now()
+    # 先在 SQL 中计算当前状态再筛选/分页，避免未持久化为 overdue 的旧任务漏出结果。
+    current_status = case(
+        (
+            and_(
+                InspectionTask.status.in_(["pending", "in_progress"]),
+                InspectionTask.due_at < now,
+            ),
+            "overdue",
+        ),
+        else_=InspectionTask.status,
+    )
+    stmt = select(InspectionTask)
     if site_id is not None:
         ensure_site_access(user, site_id)
         stmt = stmt.where(InspectionTask.site_id == site_id)
@@ -140,17 +159,33 @@ def list_tasks(
         if visible is not None:
             stmt = stmt.where(InspectionTask.site_id.in_(visible))
     if status:
-        stmt = stmt.where(InspectionTask.status == status)
-    tasks = db.scalars(stmt).all()
-    now = platform_now()
-    changed = False
-    for task in tasks:
-        if task.status in {"pending", "in_progress"} and task.due_at and task.due_at < now:
-            task.status = "overdue"
-            changed = True
-    if changed:
-        db.commit()
-    return [_task_out(t) for t in tasks]
+        statuses = {item.strip() for value in status for item in value.split(",") if item.strip()}
+        if statuses - {"pending", "in_progress", "overdue", "done", "active"}:
+            raise HTTPException(status_code=422, detail="任务状态不合法")
+        if "active" in statuses:
+            statuses.remove("active")
+            statuses.update({"pending", "in_progress", "overdue"})
+        if statuses:
+            stmt = stmt.where(current_status.in_(statuses))
+    if mine:
+        stmt = stmt.where(InspectionTask.assignee == user.username)
+    if before_id is not None:
+        stmt = stmt.where(InspectionTask.id < before_id)
+    tasks = db.scalars(stmt.order_by(InspectionTask.id.desc()).limit(limit)).all()
+    return [_task_out(task, now) for task in tasks]
+
+
+@router.get("/tasks/{task_id}", response_model=InspectionTaskOut)
+def get_task(
+    task_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InspectionTaskOut:
+    task = db.get(InspectionTask, task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    ensure_site_access(user, task.site_id)
+    return _task_out(task)
 
 
 @router.post("/tasks", response_model=InspectionTaskOut, status_code=201)
@@ -382,9 +417,15 @@ def close_hazard(
     if hazard is None:
         raise HTTPException(status_code=404, detail="隐患不存在")
     ensure_site_access(user, hazard.site_id)
-    hazard.status = "closed"
-    hazard.closed_at = platform_now()
-    hazard.close_note = payload.note
+    result = db.execute(
+        update(Hazard)
+        .where(Hazard.id == hazard_id, Hazard.status != "closed")
+        .values(status="closed", closed_at=platform_now(), close_note=payload.note)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount == 0:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="隐患已关闭，不能重复关闭")
     db.commit()
     db.refresh(hazard)
     return HazardOut.model_validate(hazard)
