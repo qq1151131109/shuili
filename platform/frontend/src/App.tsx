@@ -36,15 +36,13 @@ const TermitePage = lazy(() => import('./pages/monitoring/ExtensionsPage').then(
 const IntrusionPage = lazy(() => import('./pages/monitoring/ExtensionsPage').then((m) => ({ default: m.IntrusionPage })));
 const QualityPage = lazy(() => import('./pages/monitoring/ExtensionsPage').then((m) => ({ default: m.QualityPage })));
 const RegistryPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.RegistryPage })));
-const CapacityPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.CapacityPage })));
-const AppraisalPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.AppraisalPage })));
+const SafetyArchivePage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.SafetyArchivePage })));
 const DangerousPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.DangerousPage })));
-const ReinforcementPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.ReinforcementPage })));
 const DecommissionPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.DecommissionPage })));
 const SupervisionPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.SupervisionPage })));
 const AssessmentPage = lazy(() => import('./pages/registry/RegistryPages').then((m) => ({ default: m.AssessmentPage })));
 const DevicesPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.DevicesPage })));
-const StationsPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.StationsPage })));
+const StationsIngestPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.StationsIngestPage })));
 const ReportingPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.ReportingPage })));
 const RejectedPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.RejectedPage })));
 const VideoChannelsPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.VideoChannelsPage })));
@@ -58,8 +56,6 @@ const DutyPage = lazy(() => import('./pages/duty/DutyPage').then((m) => ({ defau
 const EmergencyPage = lazy(() => import('./pages/emergency/EmergencyPage').then((m) => ({ default: m.EmergencyPage })));
 const SupplyPage = lazy(() => import('./pages/supply/SupplyPage').then((m) => ({ default: m.SupplyPage })));
 const PortfolioPage = lazy(() => import('./pages/portfolio/PortfolioPage').then((m) => ({ default: m.PortfolioPage })));
-const IngestPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.IngestPage })));
-
 function ProtectedRoutes() {
   const { user, loading } = useAuth();
   const { loading: sitesLoading } = useSite();
@@ -86,19 +82,20 @@ function ProtectedRoutes() {
             <Route path="/monitoring/weather" element={<WeatherPage />} />
             <Route path="/monitoring/quality" element={<QualityPage />} />
             <Route path="/registry" element={<RegistryPage />} />
-            <Route path="/capacity" element={<CapacityPage />} />
-            <Route path="/appraisal" element={<AppraisalPage />} />
+            <Route path="/capacity" element={<EngineeringProfilePage initialTab="capacity" />} />
+            <Route path="/appraisal" element={<SafetyArchivePage tab="appraisal" />} />
             <Route path="/dangerous" element={<DangerousPage />} />
-            <Route path="/reinforcement" element={<ReinforcementPage />} />
+            <Route path="/reinforcement" element={<SafetyArchivePage tab="reinforcement" />} />
+            <Route path="/safety-archive" element={<SafetyArchivePage />} />
             <Route path="/decommission" element={<DecommissionPage />} />
             <Route path="/supervision" element={<SupervisionPage />} />
             <Route path="/assessment" element={<AssessmentPage />} />
             <Route path="/devices" element={<DevicesPage />} />
-            <Route path="/devices/stations" element={<StationsPage />} />
+            <Route path="/devices/stations" element={<StationsIngestPage tab="stations" />} />
             <Route path="/devices/reporting" element={<ReportingPage />} />
             <Route path="/devices/rejected" element={<RejectedPage />} />
             <Route path="/devices/video" element={<VideoChannelsPage />} />
-            <Route path="/devices/ingest" element={<IngestPage initialTab="batches" />} />
+            <Route path="/devices/ingest" element={<StationsIngestPage tab="ingest" />} />
             <Route path="/forecast/briefing" element={<BriefingPage />} />
             <Route path="/duty/briefing" element={<BriefingPage />} />
             <Route path="/forecast/capacity" element={<RainCapacityPage />} />

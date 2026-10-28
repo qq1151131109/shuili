@@ -4,6 +4,7 @@ import dayjs from 'dayjs';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
+import { DecisionPipeline } from '../../components/DecisionPipeline';
 import { PageHeader } from '../../components/PageChrome';
 import { WaterRainChart } from '../../components/WaterRainChart';
 import { useSite } from '../../sites/SiteProvider';
@@ -206,6 +207,7 @@ export function OverviewPage() {
         description={`${site?.name || ''} · 值班结论`}
         extra={<Space wrap><Typography.Text type="secondary">最后更新 {lastUpdate ? formatBusinessTime(lastUpdate) : '暂无数据'}</Typography.Text><Button onClick={() => navigate('/meeting')}>会商模式</Button></Space>}
       />
+      <DecisionPipeline data={data} floodLimit={flood} />
       <div className="overview-kpis">
         <div
           className="overview-kpi kpi-clickable"

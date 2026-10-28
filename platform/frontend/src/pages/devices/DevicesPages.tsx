@@ -114,7 +114,7 @@ export function DevicesPage() {
   );
 }
 
-export function StationsPage() {
+export function StationsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { siteId } = useSite();
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -176,12 +176,19 @@ export function StationsPage() {
   }
 
   return (
-    <div className="page-wrap">
-      <PageHeader
-        title="测站管理"
-        description="测站编码、监测指标、量程与最近上报时间；支持 CSV 批量导入"
-        extra={canImport && <Space wrap><Button icon={<DownloadOutlined />} onClick={() => void downloadTemplate()}>下载模板</Button><Upload showUploadList={false} accept=".csv" beforeUpload={(file) => { void previewImport(file); return false; }}><Button icon={<UploadOutlined />}>批量导入</Button></Upload></Space>}
-      />
+    <div className={embedded ? undefined : 'page-wrap'}>
+      {embedded ? (
+        <Space wrap style={{ marginBottom: 12 }}>
+          {canImport && <><Button icon={<DownloadOutlined />} onClick={() => void downloadTemplate()}>下载模板</Button><Upload showUploadList={false} accept=".csv" beforeUpload={(file) => { void previewImport(file); return false; }}><Button icon={<UploadOutlined />}>批量导入</Button></Upload></>}
+          <Typography.Text type="secondary">测站编码、监测指标、量程与最近上报时间；支持 CSV 批量导入。</Typography.Text>
+        </Space>
+      ) : (
+        <PageHeader
+          title="测站管理"
+          description="测站编码、监测指标、量程与最近上报时间；支持 CSV 批量导入"
+          extra={canImport && <Space wrap><Button icon={<DownloadOutlined />} onClick={() => void downloadTemplate()}>下载模板</Button><Upload showUploadList={false} accept=".csv" beforeUpload={(file) => { void previewImport(file); return false; }}><Button icon={<UploadOutlined />}>批量导入</Button></Upload></Space>}
+        />
+      )}
       {stations.isError ? <Alert type="error" showIcon message="测站加载失败" /> : (
         <Card size="small" title={`测站 ${stations.data?.length || 0} 个`}>
           <Table
@@ -230,7 +237,7 @@ function batchSummary(rows: IngestBatch[]) {
   }), { accepted: 0, duplicates: 0, rejected: 0 });
 }
 
-export function IngestPage({ initialTab = 'batches' }: { initialTab?: 'batches' | 'rejected' }) {
+export function IngestPage({ initialTab = 'batches', embedded = false }: { initialTab?: 'batches' | 'rejected'; embedded?: boolean } = {}) {
   const { siteId } = useSite();
   const [tab, setTab] = useState<string>(initialTab);
   const batches = useQuery({
@@ -249,8 +256,8 @@ export function IngestPage({ initialTab = 'batches' }: { initialTab?: 'batches' 
   const rejectedTotal = rejectedRows.reduce((sum, row) => sum + row.rejected, 0);
   const sum = batchSummary(rows);
   return (
-    <div className="page-wrap">
-      <PageHeader title="数据接入" description="SL651、接口与批量接入的批次、重复和拦截统计；原始报文在“水情监测”查看。" extra={<Tag>共 {rows.length} 个批次</Tag>} />
+    <div className={embedded ? undefined : 'page-wrap'}>
+      {!embedded && <PageHeader title="数据接入" description="SL651、接口与批量接入的批次、重复和拦截统计；原始报文在“水情监测”查看。" extra={<Tag>共 {rows.length} 个批次</Tag>} />}
       {batches.isError ? <Alert type="error" showIcon message="接入批次加载失败" /> : (
         <>
           <Row gutter={[12, 12]}>
@@ -318,6 +325,24 @@ export function IngestPage({ initialTab = 'batches' }: { initialTab?: 'batches' 
           </Card>
         </>
       )}
+    </div>
+  );
+}
+
+/** 测站与接入：测站台账与数据接入合并页，旧路由 /devices/stations、/devices/ingest 分别预选对应 tab。 */
+export function StationsIngestPage({ tab = 'stations' }: { tab?: 'stations' | 'ingest' }) {
+  const navigate = useNavigate();
+  return (
+    <div className="page-wrap">
+      <PageHeader title="测站与接入" description="测站台账、CSV 批量导入与 SL651/接口/批量接入的批次统计。" />
+      <Tabs
+        defaultActiveKey={tab}
+        onChange={(key) => navigate(key === 'ingest' ? '/devices/ingest' : '/devices/stations', { replace: true })}
+        items={[
+          { key: 'stations', label: '测站管理', children: <StationsPage embedded /> },
+          { key: 'ingest', label: '数据接入', children: <IngestPage embedded /> },
+        ]}
+      />
     </div>
   );
 }

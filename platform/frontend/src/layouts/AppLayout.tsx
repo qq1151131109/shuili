@@ -1,4 +1,4 @@
-import { ApartmentOutlined, AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { ApartmentOutlined, AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, EnvironmentOutlined, ExperimentOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RiseOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -12,42 +12,48 @@ const AssistantDrawer = lazy(() => import('../assistant/AssistantDrawer').then((
 
 const { Content, Sider } = Layout;
 
-type NavItem = { path: string; name: string; icon?: ReactNode; roles?: string[] };
-type NavGroup = { name: string; key: string; icon: ReactNode; children: NavItem[] };
+type NavItem = { path: string; name: string; icon?: ReactNode; roles?: string[]; wip?: boolean };
+type NavGroup = { name: string; key: string; icon: ReactNode; subtitle?: string; children: NavItem[] };
 
+// 分组按防汛决策主线排布（值班→感知→预报→调度→处置），骨架页统一收进「建设中」，路由一律不动。
 const groups: NavGroup[] = [
-  { name: '值班台', key: 'duty', icon: <DashboardOutlined />, children: [
-    { path: '/overview', name: '总览' }, { path: '/alarms', name: '预警' }, { path: '/duty', name: '值班交接' }, { path: '/duty/briefing', name: '值班一页纸' }, { path: '/inspection', name: '巡检' }, { path: '/inspection/setup', name: '巡检配置', roles: ['admin', 'manager'] },
+  { name: '值班台', key: 'duty', icon: <DashboardOutlined />, subtitle: '今天做什么', children: [
+    { path: '/overview', name: '总览' }, { path: '/alarms', name: '实时预警' }, { path: '/duty', name: '值班交接' }, { path: '/duty/briefing', name: '值班一页纸' }, { path: '/inspection', name: '巡检' },
   ]},
-  { name: '监测感知', key: 'monitoring', icon: <CloudOutlined />, children: [
-    { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/gate', name: '工情监测' }, { path: '/monitoring/safety', name: '安全监测' },
-    { path: '/video-gauge', name: '视频识别复核', icon: <VideoCameraOutlined /> }, { path: '/monitoring/weather', name: '气象监测' },
-    { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' },
+  { name: '水情感知', key: 'monitoring', icon: <CloudOutlined />, subtitle: '现在的状态', children: [
+    { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/safety', name: '大坝安全' }, { path: '/monitoring/gate', name: '闸门工情' },
+    { path: '/video-gauge', name: '视频水位复核', icon: <VideoCameraOutlined /> }, { path: '/monitoring/weather', name: '气象信息' },
   ]},
-  { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, children: [
+  { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, subtitle: '未来会怎样', children: [
     { path: '/forecast', name: '水情预报' }, { path: '/forecast/capacity', name: '纳雨能力' },
-    { path: '/forecast/watch', name: '监测预报预警' }, { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/dambreak', name: '溃坝影响' },
+    { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/watch', name: '监测预报预警' },
   ]},
-  { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, children: [
-    { path: '/dispatch', name: '调度工作台' }, { path: '/supply', name: '兴利调度', icon: <RiseOutlined /> },
+  { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, subtitle: '怎么办', children: [
+    { path: '/dispatch', name: '防汛调度' }, { path: '/supply', name: '兴利调度', icon: <RiseOutlined /> },
   ]},
-  { name: '安全应急', key: 'safety', icon: <SafetyCertificateOutlined />, children: [
-    { path: '/emergency', name: '应急响应' }, { path: '/appraisal', name: '安全鉴定' }, { path: '/dangerous', name: '病险水库' }, { path: '/reinforcement', name: '除险加固' },
-    { path: '/decommission', name: '降等报废' }, { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' },
+  { name: '安全与应急', key: 'safety', icon: <SafetyCertificateOutlined />, subtitle: '坝况与突发', children: [
+    { path: '/emergency', name: '应急响应' }, { path: '/safety-archive', name: '大坝安全档案' },
+    { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' },
   ]},
-  { name: '监督考核', key: 'supervision', icon: <AuditOutlined />, children: [
-    { path: '/supervision', name: '运行管理督查' }, { path: '/assessment', name: '考核评价' }, { path: '/matrix', name: '运行管理矩阵' },
+  { name: '管护运维', key: 'devices', icon: <ClusterOutlined />, subtitle: '设备与养护', children: [
+    { path: '/operations', name: '运维工单' }, { path: '/devices', name: '设备监控' }, { path: '/devices/stations', name: '测站与接入' }, { path: '/devices/video', name: '视频通道' },
+    { path: '/monitoring/quality', name: '数据质量' },
   ]},
-  { name: '档案与资料', key: 'archive', icon: <BookOutlined />, children: [
-    { path: '/profile', name: '一库一档' }, { path: '/registry', name: '水库名录' }, { path: '/capacity', name: '库容曲线' },
-    { path: '/management', name: '管理台账' }, { path: '/reports', name: '报表' }, { path: '/knowledge', name: '知识库' },
+  { name: '档案报表', key: 'archive', icon: <BookOutlined />, subtitle: '台账沉淀', children: [
+    { path: '/profile', name: '一库一档' },
+    { path: '/management', name: '管理台账' }, { path: '/reports', name: '报表中心' }, { path: '/knowledge', name: '知识库' },
   ]},
-  { name: '设备与管护', key: 'devices', icon: <ClusterOutlined />, children: [
-    { path: '/devices', name: '设备运行监控' }, { path: '/devices/stations', name: '测站管理' }, { path: '/devices/video', name: '视频通道' },
-    { path: '/devices/ingest', name: '数据接入' }, { path: '/monitoring/quality', name: '数据质量' }, { path: '/operations', name: '管护运维' },
+  { name: '督查考核', key: 'supervision', icon: <AuditOutlined />, subtitle: '对上口径', children: [
+    { path: '/matrix', name: '运行管理矩阵' }, { path: '/registry', name: '水库名录' },
   ]},
-  { name: '综合展现', key: 'visual', icon: <AppstoreOutlined />, children: [
-    { path: '/multi-site', name: '多库总览', icon: <ApartmentOutlined /> }, { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> },
+  { name: '态势展现', key: 'visual', icon: <AppstoreOutlined />, subtitle: '一屏总揽', children: [
+    { path: '/gis', name: '一张图', icon: <EnvironmentOutlined /> }, { path: '/twin', name: '数字孪生', icon: <ExperimentOutlined /> }, { path: '/multi-site', name: '多库总览', icon: <ApartmentOutlined /> },
+  ]},
+  { name: '建设中', key: 'wip', icon: <ToolOutlined />, subtitle: '规划接入', children: [
+    { path: '/monitoring/termite', name: '白蚁危害监测', wip: true }, { path: '/monitoring/intrusion', name: '入侵检测告警', wip: true },
+    { path: '/forecast/dambreak', name: '溃坝影响', wip: true }, { path: '/dangerous', name: '病险水库', wip: true },
+    { path: '/decommission', name: '降等报废', wip: true }, { path: '/supervision', name: '运行管理督查', wip: true },
+    { path: '/assessment', name: '考核评价', wip: true },
   ]},
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },
@@ -146,8 +152,12 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
           items={visibleGroups.map((group) => ({
             key: group.key,
             icon: group.icon,
-            label: group.name,
-            children: group.children.map((item) => ({ key: item.path, label: item.name, icon: item.icon })),
+            label: group.subtitle ? <span className="nav-group-label">{group.name}<em>{group.subtitle}</em></span> : group.name,
+            children: group.children.map((item) => ({
+              key: item.path,
+              label: item.wip ? <span className="nav-item-wip">{item.name}<em>规划</em></span> : item.name,
+              icon: item.icon,
+            })),
           }))}
           onClick={({ key }) => onNavigate(key)}
           style={{ borderInlineEnd: 0, paddingTop: 8 }}

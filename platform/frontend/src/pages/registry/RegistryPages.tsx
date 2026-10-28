@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Space, Statistic, Switch, Table, Tag, Typography, Upload, message } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, InputNumber, Modal, Row, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { EditOutlined, UploadOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import ReactECharts from 'echarts-for-react';
@@ -136,7 +136,7 @@ function parseCurveCsv(text: string): CapacityPoint[] {
     .sort((a, b) => a.level - b.level);
 }
 
-export function CapacityPage() {
+export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { siteId, site } = useSite();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -278,15 +278,23 @@ export function CapacityPage() {
   } : null;
 
   return (
-    <div className="page-wrap">
-      <PageHeader
-        title="库容曲线"
-        description="水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。"
-        extra={<Space wrap>
+    <div className={embedded ? undefined : 'page-wrap'}>
+      {embedded ? (
+        <Space wrap style={{ marginBottom: 12 }}>
           <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
           {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
-        </Space>}
-      />
+          <Typography.Text type="secondary">水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。</Typography.Text>
+        </Space>
+      ) : (
+        <PageHeader
+          title="库容曲线"
+          description="水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。"
+          extra={<Space wrap>
+            <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
+            {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
+          </Space>}
+        />
+      )}
       {capacity.isError ? <Alert type="error" showIcon message="库容曲线加载失败" /> : capacity.isLoading ? <Card loading /> : !curve ? (
         <Card size="small">
           <Empty description="尚未录入库容曲线" image={Empty.PRESENTED_IMAGE_SIMPLE}>
@@ -480,20 +488,20 @@ function AppraisalTable({ category }: { category: 'appraisal' | 'reinforcement' 
   );
 }
 
-export function AppraisalPage() {
+/** 大坝安全档案：安全鉴定与除险加固共用一张台账表，旧路由 /appraisal、/reinforcement 分别预选对应 tab。 */
+export function SafetyArchivePage({ tab = 'appraisal' }: { tab?: 'appraisal' | 'reinforcement' }) {
+  const navigate = useNavigate();
   return (
     <div className="page-wrap">
-      <PageHeader title="安全鉴定" description="大坝安全鉴定结论与有效期；到期前应重新鉴定。" />
-      <AppraisalTable category="appraisal" />
-    </div>
-  );
-}
-
-export function ReinforcementPage() {
-  return (
-    <div className="page-wrap">
-      <PageHeader title="除险加固" description="除险加固项目与竣工验收记录。" />
-      <AppraisalTable category="reinforcement" />
+      <PageHeader title="大坝安全档案" description="大坝安全鉴定结论与除险加固项目记录；鉴定到期前应重新鉴定。" />
+      <Tabs
+        defaultActiveKey={tab}
+        onChange={(key) => navigate(key === 'reinforcement' ? '/reinforcement' : '/appraisal', { replace: true })}
+        items={[
+          { key: 'appraisal', label: '安全鉴定', children: <AppraisalTable category="appraisal" /> },
+          { key: 'reinforcement', label: '除险加固', children: <AppraisalTable category="reinforcement" /> },
+        ]}
+      />
     </div>
   );
 }

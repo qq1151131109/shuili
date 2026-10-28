@@ -2,7 +2,7 @@ import { CheckOutlined, PlayCircleOutlined, QrcodeOutlined, SyncOutlined, ToolOu
 import { Alert, Button, Card, Checkbox, Collapse, DatePicker, Descriptions, Empty, Form, Image, Input, List, Modal, Progress, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import dayjs, { type Dayjs } from 'dayjs';
 import { api, jsonBody } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
@@ -58,6 +58,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   const { user } = useAuth();
   const { site } = useSite();
   const client = useQueryClient();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const canManage = user?.role === 'admin' || user?.role === 'manager';
   const canOperate = canManage || user?.role === 'inspector';
@@ -365,7 +366,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   const savedDraft = savedDraftRead.value;
   return (
     <div className="page-wrap inspection-workbench inspection-density">
-      <PageHeader title="巡检工作台" description="按任务巡查点位，记录照片与定位，跟进异常和隐患闭环" extra={<Space wrap><Tag color={online ? 'success' : 'warning'}>{online ? '在线' : '离线'}</Tag><Button icon={<SyncOutlined />} loading={syncing} disabled={!canOperate || !queue.length || !online || Boolean(storageReadError)} onClick={() => void sync()}>同步我的记录（{queue.length}）</Button></Space>} />
+      <PageHeader title="巡检工作台" description="按任务巡查点位，记录照片与定位，跟进异常和隐患闭环" extra={<Space wrap><Tag color={online ? 'success' : 'warning'}>{online ? '在线' : '离线'}</Tag>{canManage && <Button onClick={() => navigate('/inspection/setup')}>巡检配置</Button>}<Button icon={<SyncOutlined />} loading={syncing} disabled={!canOperate || !queue.length || !online || Boolean(storageReadError)} onClick={() => void sync()}>同步我的记录（{queue.length}）</Button></Space>} />
       {!online && <Alert className="section-row" type="warning" showIcon message="当前离线；仅展示当前账号、当前水库可确认归属的本机缓存。待同步不计入完成进度。" />}
       {(storageReadError || savedDraftRead.error) && <Alert className="section-row" type="error" showIcon message={`本机数据读取失败：${storageReadError || savedDraftRead.error}。原始数据已保留，未重置或覆盖。`} action={<Button size="small" onClick={bumpQueue}>重试读取</Button>} />}
       {draftWarning && <Alert type="warning" showIcon message={draftWarning} />}

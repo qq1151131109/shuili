@@ -1,10 +1,11 @@
 import { EditOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Row, Select, Space, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Row, Select, Space, Tabs, Tag, Typography, message } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { CapacityPage } from '../registry/RegistryPages';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal } from '../../types/api';
@@ -68,11 +69,13 @@ function QueryError({ error, retry, message: text }: { error: unknown; retry: ()
   return <Alert type="error" showIcon message={text} action={<Button size="small" onClick={() => void retry()}>重试</Button>} />;
 }
 
-export function EngineeringProfilePage() {
+export function EngineeringProfilePage({ initialTab = 'archive' }: { initialTab?: 'archive' | 'capacity' } = {}) {
   const { siteId, site } = useSite();
   const { user } = useAuth();
   const navigate = useNavigate();
   const client = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const activeTab = initialTab === 'capacity' || params.get('tab') === 'capacity' ? 'capacity' : 'archive';
   const canEdit = user?.role === 'admin' || user?.role === 'manager';
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<SafetyAppraisal | null>(null);
@@ -222,23 +225,8 @@ export function EngineeringProfilePage() {
   const hasLedgerGap = gapKeys.has('ledger') || gapKeys.has('ledger-status');
   const hasAppraisalGap = canEdit && (gapKeys.has('appraisal') || gapKeys.has('validity'));
 
-  return (
-    <div className="page-wrap engineering-profile">
-      <PageHeader
-        title={`${site.name} · 一库一档`}
-        description="登记信息、责任体系、安全鉴定与档案缺口；检查、交接时可直接打印"
-        extra={<Space wrap>
-          <Tag color="blue">{reservoirTypeLabels[site.reservoir_type || ''] || site.reservoir_type || '水库'}</Tag>
-          {site.safety_category ? <Tag color="success">{site.safety_category}</Tag> : <Tag color="warning">安全类别未登记</Tag>}
-          {appraisalsKnown
-            ? (ledgerKnown
-                ? (gaps.length ? <Tag color="warning">资料缺口 {gaps.length} 项</Tag> : <Tag color="success">资料齐全</Tag>)
-                : <Tag color="warning">资料缺口 {gaps.length}+ 项</Tag>)
-            : <Tag>资料状态未知</Tag>}
-          <Button className="no-print" icon={<PrinterOutlined />} onClick={() => window.print()}>打印完整档案</Button>
-        </Space>}
-      />
-
+  const archiveTab = (
+    <>
       <div className="profile-kpis">
         {kpis.map((item) => (
           <div className={`profile-kpi${item.danger ? ' is-danger' : ''}`} key={item.label}>
@@ -442,6 +430,34 @@ export function EngineeringProfilePage() {
         未闭环预警 {overview.data?.open_alarms ?? '—'} 条，巡检待办 {overview.data?.inspection_open_tasks ?? '—'} 项（逾期 {overview.data?.inspection_overdue_tasks ?? '—'} 项），
         未闭环隐患 {overview.data?.hazards_open ?? '—'} 项，资产故障 {faultAssets ?? '—'} 项。由水库管理平台生成。
       </Typography.Paragraph>
+    </>
+  );
+
+  return (
+    <div className="page-wrap engineering-profile">
+      <PageHeader
+        title={`${site.name} · 一库一档`}
+        description="登记信息、责任体系、安全鉴定与档案缺口；检查、交接时可直接打印"
+        extra={<Space wrap>
+          <Tag color="blue">{reservoirTypeLabels[site.reservoir_type || ''] || site.reservoir_type || '水库'}</Tag>
+          {site.safety_category ? <Tag color="success">{site.safety_category}</Tag> : <Tag color="warning">安全类别未登记</Tag>}
+          {appraisalsKnown
+            ? (ledgerKnown
+                ? (gaps.length ? <Tag color="warning">资料缺口 {gaps.length} 项</Tag> : <Tag color="success">资料齐全</Tag>)
+                : <Tag color="warning">资料缺口 {gaps.length}+ 项</Tag>)
+            : <Tag>资料状态未知</Tag>}
+          <Button className="no-print" icon={<PrinterOutlined />} onClick={() => window.print()}>打印完整档案</Button>
+        </Space>}
+      />
+
+      <Tabs
+        activeKey={activeTab}
+        onChange={(key) => setParams(key === 'capacity' ? { tab: 'capacity' } : {}, { replace: true })}
+        items={[
+          { key: 'archive', label: '档案', children: archiveTab },
+          { key: 'capacity', label: '库容曲线', children: <CapacityPage embedded /> },
+        ]}
+      />
 
       <Modal
         title={editing ? '编辑档案记录' : '登记档案记录'}
