@@ -193,15 +193,6 @@ export function WeatherPage() {
       />
       {rainfall.isError ? <Alert type="error" showIcon message="气象与预报状态加载失败" description="请检查站点权限或稍后重试。" /> : (
         <>
-          <Alert
-            className="section-row"
-            type={configured ? 'warning' : 'info'}
-            showIcon
-            message={configured ? (data?.is_demo ? '当前展示演示预报面雨量；Open-Meteo 联调源已配置，可点击“立即拉取预报”' : '实况气象站网未接入；当前接入免费预报面雨量（联调用）') : '实况气象站网和预报源均未接入'}
-            description={configured
-              ? `${forecastSourceLabel} 不是气象部门正式预报产品，不得据此对外发布预报或直接调度；实况气温、风速、雷达回波仍需气象站或气象部门接口。`
-              : '页面不展示任何补造的气温、风速或降雨数值；接入气象站或气象部门接口后，这里会显示实况与预报状态。'}
-          />
           <Row gutter={[12, 12]}>
             <Col xs={12} xl={6}><Card size="small"><Statistic title="未来 24 小时面雨量" value={data?.available && total24 != null ? `${formatValue(total24, 1)} mm` : '暂无'} valueStyle={{ fontSize: 22 }} /></Card></Col>
             <Col xs={12} xl={6}><Card size="small"><Statistic title="当前生效预报" value={forecastSourceLabel} valueStyle={{ fontSize: 16 }} /></Card></Col>
