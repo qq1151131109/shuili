@@ -57,6 +57,7 @@ type RainfallForecastResult = {
   note?: string;
   reason?: string;
   source_status?: string;
+  provider?: { provider: string; label: string; configured: boolean; cache_minutes: number; note: string };
 };
 type ForecastWarningResult = {
   created: boolean;
@@ -326,6 +327,7 @@ export function ForecastPage() {
   const [warningLoading, setWarningLoading] = useState(false);
   const [warningResult, setWarningResult] = useState<ForecastWarningResult | null>(null);
   const [warningError, setWarningError] = useState('');
+  const [weatherLoading, setWeatherLoading] = useState(false);
   const [capacityOpen, setCapacityOpen] = useState(false);
   const [capacityText, setCapacityText] = useState('');
   const [capacitySaving, setCapacitySaving] = useState(false);
@@ -502,6 +504,25 @@ export function ForecastPage() {
     }
   }
 
+  async function fetchWeather() {
+    if (!siteId) return;
+    setWeatherLoading(true);
+    try {
+      const result = await api<{ fetched: boolean; cached: boolean; total_mm?: number }>(`/api/forecast/rainfall/fetch?site_id=${siteId}`, { method: 'POST' });
+      message.success(result.cached
+        ? '已使用最近拉取的预报缓存'
+        : `已拉取气象预报${result.total_mm !== undefined ? `，未来 72 小时 ${result.total_mm} mm` : ''}`);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['forecast-rainfall', siteId] }),
+        client.invalidateQueries({ queryKey: ['forecast-reservoir', siteId] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '拉取气象预报失败');
+    } finally {
+      setWeatherLoading(false);
+    }
+  }
+
   async function runReverse(values: { target_level: number; hours: number; rain_mm: number }) {
     if (!siteId) return;
     setReverseLoading(true);
@@ -537,11 +558,11 @@ export function ForecastPage() {
             <Col xs={12} xl={6}><Statistic title="预计最高水位" value={asNumber(forecastData.summary?.max_level) ?? 0} precision={2} suffix="m" /></Col>
             <Col xs={12} xl={6}><Statistic title="预计超汛限" value={thresholdText(forecastData.summary?.time_to_flood_limit_h)} /></Col>
             <Col xs={12} xl={6}><Statistic title="预计超坝顶" value={thresholdText(forecastData.summary?.time_to_crest_h)} /></Col>
-            <Col xs={12} xl={6}><Statistic title="较当前最大涨幅" value={(asNumber(forecastData.summary?.max_level) ?? 0) - (asNumber(forecastData.current?.level) ?? 0)} precision={2} suffix="m" /></Col>
+            <Col xs={12} xl={6}><Statistic title="较当前最大变幅" value={(asNumber(forecastData.summary?.max_level) ?? 0) - (asNumber(forecastData.current?.level) ?? 0)} precision={2} suffix="m" /></Col>
           </Row>
           <Typography.Paragraph type="secondary" className="boundary-note">
             当前水位 {formatValue(forecastData.current?.level)} m。{useForecastRain
-              ? '按最新预报面雨量计算。预报预警只进入平台预警列表并留痕，不对外发布；对外发布须由水文机构或防汛指挥机构按权限发布。'
+              ? `按最新预报面雨量${rainfallData?.source_short ? `（${rainfallData.source_short}）` : ''}计算。预报预警只进入平台预警列表并留痕，不对外发布；对外发布须由水文机构或防汛指挥机构按权限发布。`
               : '当前按情景雨量或近期实测延续计算；接入预报后可切换为预报雨量。'}
           </Typography.Paragraph>
           {warningError && <Alert className="section-row" type="error" showIcon message="生成预报预警失败" description={warningError} />}
@@ -588,12 +609,12 @@ export function ForecastPage() {
     <Card
       className="section-row"
       title="预报面雨量 · 未来 48 小时"
-      extra={<Segmented
+      extra={<Space wrap><Segmented
         size="small"
         value={useForecastRain ? 'forecast' : 'scenario'}
         onChange={(value) => { setRainMode(value as 'forecast' | 'scenario'); setWarningResult(null); setWarningError(''); }}
         options={[{ label: '预报雨量', value: 'forecast', disabled: !forecastAvailable }, { label: '情景雨量', value: 'scenario' }]}
-      />}
+      />{canOperate && rainfallData?.provider?.configured && <Button size="small" loading={weatherLoading} onClick={() => void fetchWeather()}>拉取气象预报</Button>}</Space>}
     >
       {rainfall.isError ? <Alert type="error" showIcon message="预报面雨量加载失败" description={rainfall.error instanceof Error ? rainfall.error.message : '请求失败，请稍后重试'} /> : rainfall.isLoading ? <Spin tip="正在读取预报面雨量…" /> : !rainfallData?.available ? (
         <>
@@ -608,6 +629,13 @@ export function ForecastPage() {
             <Typography.Text type="secondary">发布 {formatBusinessTime(rainfallData.issued_at)}</Typography.Text>
             {rainfallData.stale && <Tag color="warning">预报已发布 {rainfallData.stale_hours} 小时，注意时效</Tag>}
           </Space>
+          {rainfallData.source === 'open-meteo' && <Alert
+            className="section-row"
+            type="warning"
+            showIcon
+            message="Open-Meteo 境外免费源，仅用于联调/演示"
+            description="商用需替换为气象部门或授权预报服务；预报成果只作平台内部参考，不对外发布，也不作为调度依据。"
+          />}
           {rainfallData.is_demo && <Alert
             className="section-row"
             type="warning"

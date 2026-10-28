@@ -7,6 +7,7 @@ from sqlalchemy import delete
 from app.config import platform_now
 from app.db import SessionLocal
 from app.models import Alarm, CapacityCurve, DischargeCurve, ForecastRun, Measurement, NotificationLog, RainfallForecast, Site, Station
+from app.services import weather
 from app.services.capacity import seed_demo_capacity_curve
 
 
@@ -371,3 +372,55 @@ def test_alarm_trigger_kind_filter(client, admin_headers, site_id):
     )
     assert res.status_code == 200, res.text
     assert all(alarm["trigger_kind"] == "forecast-rainfall" for alarm in res.json())
+
+
+def test_weather_fetch_stores_open_meteo_forecast(client, admin_headers, site_id, monkeypatch):
+    now = platform_now().replace(minute=0, second=0, microsecond=0)
+    points = [{"valid_at": now + timedelta(hours=index), "mm": 1.0} for index in range(1, 25)]
+    monkeypatch.setattr(weather, "fetch_open_meteo", lambda site: points)
+
+    res = client.post(
+        "/api/forecast/rainfall/fetch",
+        params={"site_id": site_id, "force": True},
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["fetched"] is True
+    assert body["provider"] == "open-meteo"
+    assert body["total_mm"] == 24.0
+
+    data = client.get("/api/forecast/rainfall", params={"site_id": site_id}, headers=admin_headers).json()
+    assert data["available"] is True
+    assert data["source"] == "open-meteo"
+    assert data["is_demo"] is False
+    assert "Open-Meteo" in data["source_label"]
+    assert data["provider"]["configured"] is True
+    assert len(data["points"]) >= 24
+
+    cached = client.post(
+        "/api/forecast/rainfall/fetch",
+        params={"site_id": site_id},
+        headers=admin_headers,
+    )
+    assert cached.status_code == 200, cached.text
+    assert cached.json()["cached"] is True
+
+
+def test_weather_fetch_failure_is_explicit(client, admin_headers, site_id, monkeypatch):
+    def fail(site):
+        raise weather.WeatherError("上游超时")
+
+    monkeypatch.setattr(weather, "fetch_open_meteo", fail)
+    res = client.post(
+        "/api/forecast/rainfall/fetch",
+        params={"site_id": site_id, "force": True},
+        headers=admin_headers,
+    )
+    assert res.status_code == 502
+    assert "上游超时" in res.json()["detail"]
+
+
+def test_viewer_cannot_fetch_weather(client, viewer_headers, site_id):
+    res = client.post("/api/forecast/rainfall/fetch", params={"site_id": site_id}, headers=viewer_headers)
+    assert res.status_code == 403

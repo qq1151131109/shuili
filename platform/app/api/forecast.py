@@ -13,7 +13,7 @@ from ..db import get_db
 from ..models import Alarm, CapacityCurve, DischargeCurve, ForecastRun, Measurement, RainfallForecast, Site, Station, User
 from ..schemas import CapacityCurveIn, DischargeCurveIn, RainfallForecastIn
 from ..security import ensure_site_access, get_current_user, require_roles
-from ..services import balance, capacity, forecast, forecast_runs, rainfall_forecast
+from ..services import balance, capacity, forecast, forecast_runs, rainfall_forecast, weather
 from ..services.notifications import notify_channels
 
 router = APIRouter(prefix="/api/forecast", tags=["forecast"])
@@ -138,7 +138,26 @@ def rainfall(
 ) -> dict:
     """最新预报面雨量；没有接入或已过期时明确返回不可用，不补造数值。"""
     site = _site(db, user, site_id)
-    return rainfall_forecast.latest_forecast(db, site.id, hours=hours)
+    data = rainfall_forecast.latest_forecast(db, site.id, hours=hours)
+    data["provider"] = weather.provider_info()
+    return data
+
+
+@router.post("/rainfall/fetch")
+def fetch_rainfall(
+    site_id: int,
+    force: bool = False,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """从配置的免费气象源拉取点位预报并落库；失败明确报错，不回退演示数据。"""
+    site = _site(db, user, site_id)
+    if not weather.provider_info()["configured"]:
+        raise HTTPException(status_code=409, detail="未配置气象预报源")
+    try:
+        return weather.fetch_and_store(db, site, force=force)
+    except weather.WeatherError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/rainfall", status_code=201)

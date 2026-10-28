@@ -77,6 +77,12 @@ class Settings:
     gauge_service_timeout_seconds: float = float(os.getenv("GAUGE_SERVICE_TIMEOUT_SECONDS", "60"))
     alarm_webhook_url: str = os.getenv("ALARM_WEBHOOK_URL", "")
     alarm_webhook_type: str = os.getenv("ALARM_WEBHOOK_TYPE", "wecom")
+    # 免费气象预报联调源：演示库默认启用 Open-Meteo，生产默认关闭。
+    # Open-Meteo 免费层面向非商业用途，商用必须替换为气象部门或授权服务。
+    weather_provider: str = os.getenv("WEATHER_PROVIDER", "open-meteo" if _bool("SEED_DEMO", True) else "none")
+    weather_api_base: str = os.getenv("WEATHER_API_BASE", "https://api.open-meteo.com/v1/forecast")
+    weather_timeout_seconds: float = float(os.getenv("WEATHER_TIMEOUT_SECONDS", "15"))
+    weather_cache_minutes: int = _int("WEATHER_CACHE_MINUTES", 30)
     # 通用语音网关：未配置时只记录“未配置”，不伪造拨打成功
     voice_provider: str = os.getenv("VOICE_PROVIDER", "")
     voice_webhook_url: str = os.getenv("VOICE_WEBHOOK_URL", "")

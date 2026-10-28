@@ -20,12 +20,14 @@ SOURCE_LABELS = {
     "import": "外部导入预报",
     "manual": "人工录入预报",
     "weather-api": "气象接口预报",
+    "open-meteo": "Open-Meteo 免费预报（联调用）",
 }
 SOURCE_SHORT = {
     "demo": "演示预报",
     "import": "外部导入预报",
     "manual": "人工录入预报",
     "weather-api": "气象接口预报",
+    "open-meteo": "Open-Meteo 预报",
 }
 DEMO_NOTE = "演示预报数据，不是气象部门预报产品，不得作为调度依据。"
 
@@ -146,7 +148,7 @@ def latest_forecast(db: Session, site_id: int, *, hours: int = 24, now: datetime
         "source_short": source_short(source, bool(is_demo)),
         "is_demo": bool(is_demo),
         "method": method,
-        "method_label": "面雨量" if method == "areal" else "单站预报",
+        "method_label": "面雨量" if method == "areal" else "点位预报" if method == "point" else "单站预报",
         "issued_at": issued_at.isoformat(),
         "stale": stale_hours > 6,
         "stale_hours": stale_hours,
