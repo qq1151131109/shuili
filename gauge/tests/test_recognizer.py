@@ -94,6 +94,14 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(result["status"], "unreadable", result)
         self.assertIsNone(result["level_m"])
 
+    def test_camera_photo_reads_water_below_lowest_label(self):
+        """真实照片回归：水线必须落在最低刻度之下，不能被尺顶的“1.1”标签行骗到。"""
+        result = analyze(np.array(Image.open(ROOT / "摄像头图1.jpg").convert("RGB")))
+        self.assertEqual(result["status"], "estimated", result)
+        self.assertAlmostEqual(result["level_m"], 0.36, delta=0.03)
+        lowest_label_y = max(anchor["y"] for anchor in result["anchors"])
+        self.assertGreater(result["waterline"]["y"], lowest_label_y, result)
+
 
 if __name__ == "__main__":
     unittest.main()

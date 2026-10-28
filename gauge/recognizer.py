@@ -524,7 +524,7 @@ def water_contact(rgb, surface, region, edges, median_gap_px, plate_colour=None,
         return None
     max_strength = max(strength for strength, _ in candidates)
     strong = [c for c in candidates if c[0] >= 0.6 * max_strength]
-    strength, row = min(strong, key=lambda c: c[1])
+    strength, row = max(strong, key=lambda c: c[1])
     depth = max(10, int(median_gap_px * 0.3))
     l, r = [float(np.polyval(edge, row)) for edge in edges]
     fraction = _open_water_fraction(rgb, prior, row, run, depth,
