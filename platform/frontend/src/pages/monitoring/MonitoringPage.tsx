@@ -37,7 +37,8 @@ type ArealRain = {
   reason?: string | null;
   note: string;
   fallback_reason?: string | null;
-  window_totals?: Record<string, number>;
+  window_empty?: boolean;
+  window_totals?: Record<string, number | null>;
   bbox?: RainfallBbox | null;
   grid?: RainfallGridPoint[];
   stations: RainfallGridStation[];
@@ -77,6 +78,8 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const canReview = user?.role === 'admin' || user?.role === 'manager';
+  // 扫描是 POST 且只对管理角色开放；查看员进来不能每次都被 403，待复核数改用只读接口。
+  const canScanQuality = canReview || user?.role === 'inspector';
   const candidates = monitoringStations(stations, siteId, kind);
   const [searchParams, setSearchParams] = useSearchParams();
   const stationId = Number(searchParams.get('station_id'));
@@ -132,7 +135,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   const quality = useQuery({ queryKey: ['monitoring-quality', siteId], enabled: Boolean(siteId), queryFn: ({ signal }) => api<QualityIssue[]>(`/api/quality/issues?site_id=${siteId}&limit=1000`, { signal }) });
   const qualityScan = useQuery({
     queryKey: ['monitoring-quality-scan', siteId],
-    enabled: Boolean(siteId),
+    enabled: Boolean(siteId) && canScanQuality,
     queryFn: () => api<QualityScanResult>(`/api/quality/scan?site_id=${siteId}&hours=24`, { method: 'POST' }),
   });
   const raw = useQuery({
@@ -257,7 +260,10 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
       : { text: <>近 24 小时面雨量 <b>暂无有效观测</b></> });
   }
   conclusionItems.push({ text: <>本页测站 <b>{candidates.length}</b> 个，离线 <b>{candidates.filter((station) => station.status !== 'online').length}</b> 个</>, tone: candidates.some((station) => station.status !== 'online') ? 'warn' : undefined });
-  conclusionItems.push({ text: <>近 24 小时待复核 <b>{qualityScan.isError ? '读取失败' : `${qualityIssues.length} 条`}</b></>, tone: qualityIssues.length ? 'warn' : undefined });
+  // 管理角色用扫描结果（含规则命中但尚未标记的），查看员退回只读的已标记异常数。
+  const pendingCount = qualityScan.data?.issues.length ?? (quality.data ? quality.data.length : null);
+  const pendingLabel = pendingCount !== null ? `${pendingCount} 条` : quality.isError ? '读取失败' : '读取中';
+  conclusionItems.push({ text: <>近 24 小时待复核 <b>{pendingLabel}</b></>, tone: pendingCount ? 'warn' : undefined });
   async function exportWindow() {
     if (!siteId) return;
     setExporting(true);
@@ -367,7 +373,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
                 <Typography.Text type="secondary">{storage.data?.outflow_source_label || '无实测流量站，也未配置水位—流量曲线'}</Typography.Text>
               </Col>
               <Col xs={12} xl={6}>
-                <Statistic title="当前库容（汛限对应）" value={storage.data?.flood_storage_wan_m3 ?? '—'} precision={1} suffix={storage.data?.flood_storage_wan_m3 != null ? '万m³' : undefined} />
+                <Statistic title="汛限对应库容" value={storage.data?.flood_storage_wan_m3 ?? '—'} precision={1} suffix={storage.data?.flood_storage_wan_m3 != null ? '万m³' : undefined} />
                 <Typography.Text type="secondary">{storage.data?.total_capacity_wan_m3 != null ? `总库容 ${formatValue(storage.data.total_capacity_wan_m3, 0, '万m³')}` : '总库容未登记'}</Typography.Text>
               </Col>
             </Row>
@@ -392,9 +398,10 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
           ) : (
             <>
               {areal.data.fallback_reason && <Alert className="section-row" type="warning" showIcon message={areal.data.fallback_reason} />}
+              {areal.data.window_empty && <Alert className="section-row" type="info" showIcon message="所选时段内没有有效雨量观测" description="面雨量为空不代表没有下雨，可能是设备未到报或时段选得太短；下方仍保留 1/3/24 小时窗口累计用于对照。" />}
               <Row gutter={[16, 16]} align="middle">
                 <Col xs={24} md={7}>
-                  <Statistic title={`面雨量（${areal.data.method_label || areal.data.method}）`} value={areal.data.mean_mm ?? '—'} suffix="mm" />
+                  <Statistic title={`面雨量（${areal.data.method_label || areal.data.method}）`} value={areal.data.mean_mm ?? '—'} suffix={areal.data.mean_mm != null ? 'mm' : undefined} />
                   <Space wrap size={12} className="section-row">
                     {[['1h', '近 1 小时'], ['3h', '近 3 小时'], ['24h', '近 24 小时']].map(([key, label]) => (
                       <Typography.Text key={key} type="secondary">{label} {areal.data?.window_totals?.[key] ?? '—'} mm</Typography.Text>
@@ -418,7 +425,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
                 </Col>
               </Row>
               <div className="section-row">
-                <RainfallGrid grid={areal.data.grid || []} stations={areal.data.stations} bbox={areal.data.bbox || null} />
+                <RainfallGrid grid={areal.data.grid || []} stations={areal.data.stations} bbox={areal.data.bbox || null} emptyText={areal.data.window_empty ? '所选时段没有有效观测站点，暂不能绘制降雨分布' : undefined} />
               </div>
             </>
           )}
@@ -474,9 +481,10 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
           <Tag color={qualityCounts.flat ? 'warning' : 'default'}>连续不变 {qualityCounts.flat}</Tag>
           <Tag color={qualityCounts.offline ? 'error' : 'default'}>设备离线（全库） {qualityCounts.offline}</Tag>
           <Tag>已扫描 {qualityScan.data?.scanned ?? 0} 条</Tag>
+          {!canScanQuality && <Tag color="default">扫描需管理员/水库管理员/巡检员</Tag>}
         </Space>
         <Typography.Paragraph type="secondary" className="boundary-note">
-          扫描最近 24 小时；生成任务时会计入数据缺报与设备离线。自动扫描只把异常值标为“可疑”，剔除必须人工确认；统计、过程线和报表只使用质量正常的观测。
+          {canScanQuality ? '扫描最近 24 小时；' : '当前账号只能查看已标记异常，规则扫描需管理员、水库管理员或巡检员；'}生成任务时会计入数据缺报与设备离线。自动扫描只把异常值标为“可疑”，剔除必须人工确认；统计、过程线和报表只使用质量正常的观测。
         </Typography.Paragraph>
       </Card>
       <Card className="section-row" title={`质量复核 · ${selected?.name || ''}（最近 ${abnormal.length} 条异常）`}>

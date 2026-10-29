@@ -41,14 +41,16 @@ export function RainfallGrid({
   stations,
   bbox,
   note,
+  emptyText,
 }: {
   grid: RainfallGridPoint[];
   stations: RainfallGridStation[];
   bbox: RainfallBbox | null;
   note?: string;
+  emptyText?: string;
 }) {
   if (!grid.length || !bbox) {
-    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="站点不足或缺少经纬度，暂不能绘制降雨分布" />;
+    return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText || '站点不足或缺少经纬度，暂不能绘制降雨分布'} />;
   }
   const plotWidth = WIDTH - PADDING.left - PADDING.right;
   const plotHeight = HEIGHT - PADDING.top - PADDING.bottom;
@@ -82,16 +84,17 @@ export function RainfallGrid({
         {located.map((station) => {
           const x = projectX(station.lon as number);
           const y = projectY(station.lat as number);
-          const label = `${station.station_name} ${station.total_mm.toFixed(1)}mm`;
+          // 无观测的站点不能标 0.0mm：那会把“没到报”读成“实测无雨”。
+          const label = station.no_data ? `${station.station_name} 无观测` : `${station.station_name} ${station.total_mm.toFixed(1)}mm`;
           const labelX = Math.min(WIDTH - PADDING.right - 92, Math.max(PADDING.left + 4, x - 44));
           return (
             <g key={station.station_id}>
-              <circle cx={x} cy={y} r={4.5} fill="#ffffff" stroke="#0f4c6e" strokeWidth={1.6} />
+              <circle cx={x} cy={y} r={4.5} fill="#ffffff" stroke={station.no_data ? '#9aaab6' : '#0f4c6e'} strokeWidth={1.6} strokeDasharray={station.no_data ? '2 2' : undefined} />
               <text
                 x={labelX}
                 y={Math.max(PADDING.top + 10, y - 8)}
                 fontSize={11}
-                fill="#0f3f5c"
+                fill={station.no_data ? '#7a8a96' : '#0f3f5c'}
                 stroke="#ffffff"
                 strokeWidth={3}
                 paintOrder="stroke"

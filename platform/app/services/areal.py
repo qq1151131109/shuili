@@ -170,22 +170,28 @@ def estimate(
         }
 
     rows = []
+    # 站点累计与样本数按“所选时段”统计；数据装载窗口可能更长（要覆盖 1/3/24 小时窗口行），
+    # 不能把装载到的更长时段总量当成所选时段面雨量。
+    window_cutoff = now - timedelta(hours=hours)
     for station in stations:
         values = series.get(station.id, [])
+        window_samples = sum(1 for ts, _ in values if ts >= window_cutoff)
         rows.append(
             {
                 "station_id": station.id,
                 "station_name": station.name,
                 "lon": station.lon,
                 "lat": station.lat,
-                "samples": len(values),
-                "total_mm": round(max(0.0, sum(value for _, value in values)), 1),
-                "no_data": not values,
+                "samples": window_samples,
+                "total_mm": round(max(0.0, _total(values, window_cutoff)), 1),
+                "no_data": window_samples == 0,
+                "last_observed_at": values[-1][0].isoformat() if values else None,
                 "weight": 0.0,
             }
         )
+    loaded_active = [row for row in rows if row["last_observed_at"] is not None]
     active = [row for row in rows if row["samples"] > 0]
-    if not active:
+    if not loaded_active:
         return {
             **base,
             "available": False,
@@ -197,10 +203,11 @@ def estimate(
             "window_totals": {},
             "bbox": None,
             "grid": [],
+            "window_empty": True,
             "reason": "所选时段没有有效雨量观测",
         }
 
-    located = [row for row in active if row["lon"] is not None and row["lat"] is not None]
+    located = [row for row in loaded_active if row["lon"] is not None and row["lat"] is not None]
     site_obj = site or Site(name="", code="")
     bbox = _bbox(site_obj, located)
     fallback_reason = None
@@ -208,7 +215,7 @@ def estimate(
         weight_map = thiessen_weights(located, bbox) or {}
         method_label = METHOD_LABELS["thiessen"]
     else:
-        weight_map = {row["station_id"]: 1.0 / len(active) for row in active}
+        weight_map = {row["station_id"]: 1.0 / len(loaded_active) for row in loaded_active}
         method_label = METHOD_LABELS["arithmetic"]
         if method == "thiessen":
             fallback_reason = "泰森多边形至少需要 2 个带经纬度的有效雨量站，已回退算术平均"
@@ -216,21 +223,32 @@ def estimate(
     for row in rows:
         row["weight"] = round(weight_map.get(row["station_id"], 0.0), 4)
 
-    mean = round(
-        sum(row["total_mm"] * weight_map.get(row["station_id"], 0.0) for row in active),
-        1,
-    )
-    window_totals = {}
+    mean = None
+    if active:
+        # 只用所选时段内有观测的站点，并在这些站点之间重新归一化权重；
+        # 没有观测的站不能当成 0 mm 参与平均，否则面雨量会被稀释。
+        active_weight = sum(weight_map.get(row["station_id"], 0.0) for row in active)
+        if active_weight > 0:
+            mean = round(
+                sum(row["total_mm"] * weight_map.get(row["station_id"], 0.0) for row in active) / active_weight,
+                1,
+            )
+    window_totals: dict[str, float | None] = {}
     for window in windows:
         cutoff = now - timedelta(hours=window)
-        window_totals[f"{window}h"] = round(
-            sum(
-                max(0.0, _total(series.get(row["station_id"], []), cutoff))
-                * weight_map.get(row["station_id"], 0.0)
-                for row in active
-            ),
-            1,
+        contributed = []
+        for row in loaded_active:
+            values = series.get(row["station_id"], [])
+            if not any(ts >= cutoff for ts, _ in values):
+                continue
+            contributed.append((max(0.0, _total(values, cutoff)), weight_map.get(row["station_id"], 0.0)))
+        weight_sum = sum(weight for _, weight in contributed)
+        # 该窗口内没有任何站点有观测时给 None，而不是 0.0：0.0 表示“实测无雨”。
+        window_totals[f"{window}h"] = (
+            round(sum(total * weight for total, weight in contributed) / weight_sum, 1) if weight_sum > 0 else None
         )
+    # 插值只用所选时段内有观测的站点：把“没到报”的站当 0 mm 插值会画出一片假的无雨区。
+    grid_sources = [row for row in active if row["lon"] is not None and row["lat"] is not None]
     return {
         **base,
         "available": True,
@@ -242,7 +260,8 @@ def estimate(
         "fallback_reason": fallback_reason,
         "window_totals": window_totals,
         "bbox": bbox,
-        "grid": idw_grid(located, bbox) if with_grid else [],
+        "grid": idw_grid(grid_sources, bbox) if with_grid and grid_sources else [],
         "active_stations": len(active),
-        "reason": None,
+        "window_empty": mean is None,
+        "reason": None if mean is not None else "所选时段内没有有效雨量观测，可扩大时间范围或检查设备到报",
     }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.config import platform_now, settings
 from app.db import SessionLocal
@@ -168,6 +168,63 @@ def test_areal_rainfall_thiessen_weights_and_grid(client, admin_headers):
         assert len(data["grid"]) == 24 * 24
         assert data["bbox"]["max_lon"] > data["bbox"]["min_lon"]
         assert data["window_totals"]["24h"] == data["mean_mm"]
+    finally:
+        _drop_site(site_id)
+
+
+def test_areal_rainfall_uses_selected_window_not_longer_load(client, admin_headers):
+    """6 小时窗口不能把装载到的 24 小时雨量当成面雨量。
+
+    历史缺陷：站点累计用的是“装载窗口”（max(hours, 24)）的总量，
+    hours=6 时面雨量显示 24 小时值，与“近 1/3 小时 0 mm”自相矛盾。
+    """
+    site_id = _make_hydrology_site()
+    try:
+        with SessionLocal() as db:
+            now = platform_now().replace(microsecond=0)
+            rain_ids = [
+                station.id
+                for station in db.scalars(
+                    select(Station).where(Station.site_id == site_id, Station.metric == "rainfall")
+                ).all()
+            ]
+            db.execute(delete(Measurement).where(Measurement.station_id.in_(rain_ids)))
+            for station_id in rain_ids:
+                db.add(
+                    Measurement(
+                        site_id=site_id,
+                        station_id=station_id,
+                        metric="rainfall",
+                        ts=now - timedelta(hours=8),
+                        value=6.0,
+                        quality="ok",
+                        source="pytest",
+                    )
+                )
+            db.commit()
+
+        short = client.get(
+            "/api/dashboard/areal-rainfall",
+            params={"site_id": site_id, "hours": 6},
+            headers=admin_headers,
+        ).json()
+        assert short["available"] is True
+        assert short["mean_mm"] is None
+        assert short["window_empty"] is True
+        assert "所选时段" in short["reason"]
+        # 6 小时窗口内确实没有观测，但 24 小时窗口行仍要保留真实值
+        assert short["window_totals"]["6h"] is None
+        assert short["window_totals"]["24h"] == 6.0
+        assert all(row["samples"] == 0 and row["no_data"] is True for row in short["stations"])
+
+        long = client.get(
+            "/api/dashboard/areal-rainfall",
+            params={"site_id": site_id, "hours": 24},
+            headers=admin_headers,
+        ).json()
+        assert long["mean_mm"] == 6.0
+        assert long["window_empty"] is False
+        assert all(row["samples"] == 1 and row["total_mm"] == 6.0 for row in long["stations"])
     finally:
         _drop_site(site_id)
 
