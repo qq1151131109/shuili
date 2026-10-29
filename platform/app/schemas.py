@@ -1661,6 +1661,35 @@ class DispatchNoticeOut(ORMModel):
     created_at: datetime
 
 
+class ReassignWorkIn(BaseModel):
+    """离职/岗位变动时把在办工作批量移交给接手人。"""
+
+    to_username: str = Field(min_length=1, max_length=64)
+    note: str = Field(default="", max_length=500)
+
+
+class ReassignWorkOut(BaseModel):
+    from_username: str
+    to_name: str
+    inspection_tasks: int = 0
+    hazards: int = 0
+    maintenance_orders: int = 0
+    supervision_issues: int = 0
+    total: int = 0
+
+
+class PendingWorkOut(BaseModel):
+    user_id: int
+    username: str
+    full_name: str
+    items: list[dict] = []
+    inspection_tasks: int = 0
+    hazards: int = 0
+    maintenance_orders: int = 0
+    supervision_issues: int = 0
+    total: int = 0
+
+
 # ---------- 值班交接与叫应 ----------
 class DutyShiftCreate(BaseModel):
     site_id: int

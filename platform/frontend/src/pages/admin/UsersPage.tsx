@@ -7,9 +7,31 @@ import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { User } from '../../types/api';
+import { formatBusinessTime } from '../../utils/display';
 
 const roleLabels: Record<string, string> = { admin: '系统管理员', manager: '水库管理员', inspector: '巡查员', viewer: '查看' };
 const roleOptions = Object.entries(roleLabels).map(([value, label]) => ({ value, label }));
+
+type PendingWork = {
+  user_id: number;
+  username: string;
+  full_name: string;
+  inspection_tasks: number;
+  hazards: number;
+  maintenance_orders: number;
+  supervision_issues: number;
+  total: number;
+  items: Array<{ kind: string; id: number; title: string; status: string; due: string | null }>;
+};
+
+type ReassignResult = {
+  to_name: string;
+  inspection_tasks: number;
+  hazards: number;
+  maintenance_orders: number;
+  supervision_issues: number;
+  total: number;
+};
 
 export function UsersPage() {
   const { user: current } = useAuth();
@@ -18,6 +40,9 @@ export function UsersPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
   const [resetting, setResetting] = useState<User | null>(null);
+  const [handover, setHandover] = useState<User | null>(null);
+  const [handoverTarget, setHandoverTarget] = useState<string | undefined>();
+  const [reassigning, setReassigning] = useState(false);
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
   const [resetForm] = Form.useForm();
@@ -29,6 +54,70 @@ export function UsersPage() {
   });
 
   const siteName = (id: number) => sites.find((site) => site.id === id)?.name || `#${id}`;
+
+  const pendingWork = useQuery({
+    queryKey: ['user-pending-work', handover?.id],
+    queryFn: () => api<PendingWork>(`/api/auth/users/${handover!.id}/pending-work`),
+    enabled: Boolean(handover),
+  });
+
+  async function deactivate(row: User) {
+    try {
+      await api(`/api/auth/users/${row.id}`, { method: 'PATCH', body: jsonBody({ active: false }) });
+      message.success(`已停用 ${row.username}`);
+      await client.invalidateQueries({ queryKey: ['users'] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '更新失败');
+    }
+  }
+
+  /** 停用前先看在办工作：有遗留就引导去移交，而不是静默停用留下悬空任务。 */
+  async function toggleActive(row: User, checked: boolean) {
+    if (checked) {
+      await api(`/api/auth/users/${row.id}`, { method: 'PATCH', body: jsonBody({ active: true }) })
+        .then(() => client.invalidateQueries({ queryKey: ['users'] }))
+        .catch((error) => message.error(error instanceof Error ? error.message : '更新失败'));
+      return;
+    }
+    try {
+      const work = await api<PendingWork>(`/api/auth/users/${row.id}/pending-work`);
+      if (work.total === 0) {
+        await deactivate(row);
+        return;
+      }
+      Modal.confirm({
+        title: '停用账号前请注意',
+        content: `${row.username} 名下还有 ${work.total} 项在办工作（巡检 ${work.inspection_tasks}、隐患 ${work.hazards}、工单 ${work.maintenance_orders}、督查 ${work.supervision_issues}）。停用后会无人认领，建议先移交。`,
+        okText: '仍然停用',
+        okButtonProps: { danger: true },
+        cancelText: '先去移交',
+        onOk: () => void deactivate(row),
+        onCancel: () => { setHandoverTarget(undefined); setHandover(row); },
+      });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '读取在办工作失败');
+    }
+  }
+
+  async function reassignWork() {
+    if (!handover || !handoverTarget) return;
+    setReassigning(true);
+    try {
+      const result = await api<ReassignResult>(`/api/auth/users/${handover.id}/reassign-work`, {
+        method: 'POST',
+        body: jsonBody({ to_username: handoverTarget, note: '账号停用/岗位变动移交' }),
+      });
+      message.success(`已移交 ${result.total} 项工作给 ${result.to_name}`);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['user-pending-work', handover.id] }),
+        client.invalidateQueries({ queryKey: ['users'] }),
+      ]);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '移交失败');
+    } finally {
+      setReassigning(false);
+    }
+  }
 
   async function create(values: Record<string, unknown>) {
     try {
@@ -89,8 +178,8 @@ export function UsersPage() {
             { title: '姓名', dataIndex: 'full_name', width: 120, render: (value: string) => value || '—' },
             { title: '角色', dataIndex: 'role', width: 130, render: (value: string) => <Tag color={value === 'admin' ? 'red' : value === 'manager' ? 'blue' : 'default'}>{roleLabels[value] || value}</Tag> },
             { title: '水库范围', dataIndex: 'site_ids', render: (value: number[] | null) => value && value.length ? value.map(siteName).join('、') : '全部水库' },
-            { title: '状态', dataIndex: 'active', width: 90, render: (value: boolean, row) => <Switch size="small" checked={value !== false} disabled={row.id === current.id} onChange={(checked) => void api(`/api/auth/users/${row.id}`, { method: 'PATCH', body: jsonBody({ active: checked }) }).then(() => client.invalidateQueries({ queryKey: ['users'] })).catch((error) => message.error(error instanceof Error ? error.message : '更新失败'))} /> },
-            { title: '操作', width: 210, render: (_value, row) => <Space><Button type="link" onClick={() => { setEditing(row); editForm.setFieldsValue({ full_name: row.full_name, role: row.role, site_ids: row.site_ids || [], active: row.active !== false }); }}>编辑</Button><Button type="link" icon={<SafetyCertificateOutlined />} onClick={() => setResetting(row)}>重置密码</Button></Space> },
+            { title: '状态', dataIndex: 'active', width: 90, render: (value: boolean, row) => <Switch size="small" checked={value !== false} disabled={row.id === current.id} onChange={(checked) => void toggleActive(row, checked)} /> },
+            { title: '操作', width: 280, render: (_value, row) => <Space><Button type="link" onClick={() => { setEditing(row); editForm.setFieldsValue({ full_name: row.full_name, role: row.role, site_ids: row.site_ids || [], active: row.active !== false }); }}>编辑</Button><Button type="link" onClick={() => { setHandoverTarget(undefined); setHandover(row); }}>在办工作</Button><Button type="link" icon={<SafetyCertificateOutlined />} onClick={() => setResetting(row)}>重置密码</Button></Space> },
           ]}
           locale={{ emptyText: '暂无账号' }}
         />
@@ -120,6 +209,53 @@ export function UsersPage() {
           <Form.Item name="new_password" label="新密码" rules={[{ required: true, message: '请输入新密码' }, { min: 10, message: '至少 10 位' }]}><Input.Password autoComplete="new-password" placeholder="至少 10 位，需含字母和数字" /></Form.Item>
           <Alert type="warning" showIcon message="重置后该账号的旧会话立即失效，需要重新登录。" />
         </Form>
+      </Modal>
+      <Modal
+        title={`在办工作 · ${handover?.username || ''}`}
+        open={Boolean(handover)}
+        onCancel={() => setHandover(null)}
+        width={720}
+        footer={<Space><Button onClick={() => setHandover(null)}>关闭</Button><Button type="primary" disabled={!handoverTarget || (pendingWork.data?.total || 0) === 0} loading={reassigning} onClick={() => void reassignWork()}>移交工作</Button></Space>}
+      >
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Tag>巡检任务 {pendingWork.data?.inspection_tasks ?? 0}</Tag>
+          <Tag>隐患 {pendingWork.data?.hazards ?? 0}</Tag>
+          <Tag>养护工单 {pendingWork.data?.maintenance_orders ?? 0}</Tag>
+          <Tag>督查问题 {pendingWork.data?.supervision_issues ?? 0}</Tag>
+        </Space>
+        <Alert
+          type={(pendingWork.data?.total || 0) > 0 ? 'warning' : 'success'}
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={(pendingWork.data?.total || 0) > 0 ? '该账号名下仍有在办工作' : '该账号没有在办工作'}
+          description="移交会把巡检任务、隐患、养护工单、督查问题的责任人批量改为接手人；已闭环的记录不动。移交按账号和姓名两种写法一起匹配。"
+        />
+        <Space style={{ marginBottom: 12, width: '100%' }} wrap>
+          <Typography.Text>接手人</Typography.Text>
+          <Select
+            style={{ minWidth: 220 }}
+            placeholder="选择接手账号"
+            value={handoverTarget}
+            onChange={setHandoverTarget}
+            options={(users.data || [])
+              .filter((item) => item.id !== handover?.id && item.active !== false)
+              .map((item) => ({ value: item.username, label: `${item.full_name || item.username}（${item.username}）` }))}
+          />
+        </Space>
+        <Table
+          size="small"
+          rowKey={(row) => `${row.kind}-${row.id}`}
+          loading={pendingWork.isLoading}
+          dataSource={pendingWork.data?.items || []}
+          pagination={false}
+          locale={{ emptyText: '没有在办事项' }}
+          columns={[
+            { title: '类型', dataIndex: 'kind', width: 100 },
+            { title: '事项', dataIndex: 'title', ellipsis: true },
+            { title: '状态', dataIndex: 'status', width: 100 },
+            { title: '期限', dataIndex: 'due', width: 150, render: (value: string | null) => (value ? formatBusinessTime(value) : '—') },
+          ]}
+        />
       </Modal>
     </div>
   );

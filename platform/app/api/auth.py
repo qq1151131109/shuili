@@ -3,13 +3,28 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
 from ..db import get_db
-from ..models import AuditLog, User
-from ..schemas import LoginRequest, PasswordChange, TokenResponse, UserOut
+from ..models import (
+    AuditLog,
+    Hazard,
+    InspectionTask,
+    MaintenanceOrder,
+    SupervisionIssue,
+    User,
+)
+from ..schemas import (
+    LoginRequest,
+    PasswordChange,
+    PendingWorkOut,
+    ReassignWorkIn,
+    ReassignWorkOut,
+    TokenResponse,
+    UserOut,
+)
 from ..security import (
     create_access_token,
     create_refresh_token,
@@ -279,3 +294,122 @@ def update_user(
     db.commit()
     db.refresh(user)
     return UserOut.model_validate(user)
+
+
+# ---------- 在办工作与移交 ----------
+# 任务/隐患/工单/督查问题里的责任人目前是姓名字符串（便于外部单位人员参与），
+# 因此移交按「用户名 + 姓名」两种写法一起匹配，避免漏掉手工填写的姓名。
+ACTIVE_TASK_STATUS = ("done",)
+ACTIVE_ORDER_STATUS = ("done", "cancelled")
+
+
+def _work_names(user: User) -> set[str]:
+    return {name for name in (user.username, user.full_name) if name}
+
+
+def _pending_work(db: Session, user: User) -> dict:
+    names = _work_names(user)
+    if not names:
+        return {"inspection_tasks": 0, "hazards": 0, "maintenance_orders": 0, "supervision_issues": 0, "total": 0, "items": []}
+    tasks = db.scalars(
+        select(InspectionTask).where(
+            InspectionTask.assignee.in_(names), InspectionTask.status.notin_(ACTIVE_TASK_STATUS)
+        )
+    ).all()
+    hazards = db.scalars(
+        select(Hazard).where(Hazard.responsible.in_(names), Hazard.status != "closed")
+    ).all()
+    orders = db.scalars(
+        select(MaintenanceOrder).where(
+            MaintenanceOrder.assignee.in_(names), MaintenanceOrder.status.notin_(ACTIVE_ORDER_STATUS)
+        )
+    ).all()
+    issues = db.scalars(
+        select(SupervisionIssue).where(
+            SupervisionIssue.responsible.in_(names), SupervisionIssue.status != "closed"
+        )
+    ).all()
+    items = (
+        [{"kind": "巡检任务", "id": row.id, "title": row.type, "status": row.status, "due": row.due_at} for row in tasks]
+        + [{"kind": "隐患", "id": row.id, "title": row.title, "status": row.status, "due": row.due_at} for row in hazards]
+        + [{"kind": "养护工单", "id": row.id, "title": row.title, "status": row.status, "due": row.planned_at} for row in orders]
+        + [{"kind": "督查问题", "id": row.id, "title": row.description, "status": row.status, "due": row.due_on} for row in issues]
+    )
+    return {
+        "inspection_tasks": len(tasks),
+        "hazards": len(hazards),
+        "maintenance_orders": len(orders),
+        "supervision_issues": len(issues),
+        "total": len(items),
+        "items": items[:50],
+    }
+
+
+@router.get("/users/{user_id}/pending-work", response_model=PendingWorkOut)
+def pending_work(
+    user_id: int,
+    current: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """离职或岗位变动前先看名下还有多少在办工作，避免任务悬空。"""
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    body = _pending_work(db, user)
+    return {
+        "user_id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        **body,
+    }
+
+
+@router.post("/users/{user_id}/reassign-work", response_model=ReassignWorkOut)
+def reassign_work(
+    user_id: int,
+    payload: ReassignWorkIn,
+    current: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """把该用户名下在办工作批量移交给接手人，交接时不必逐条改派。"""
+    source = db.get(User, user_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    target = db.scalars(select(User).where(User.username == payload.to_username)).first()
+    if target is None:
+        raise HTTPException(status_code=404, detail="接手账号不存在")
+    if target.id == source.id:
+        raise HTTPException(status_code=422, detail="不能移交给本人")
+    if not target.active:
+        raise HTTPException(status_code=422, detail="接手账号已停用，请先启用")
+
+    names = _work_names(source)
+    if not names:
+        raise HTTPException(status_code=422, detail="该账号没有可识别的责任人姓名，无需移交")
+    new_name = target.full_name or target.username
+
+    counts = {}
+    for key, model, field in (
+        ("inspection_tasks", InspectionTask, "assignee"),
+        ("hazards", Hazard, "responsible"),
+        ("maintenance_orders", MaintenanceOrder, "assignee"),
+        ("supervision_issues", SupervisionIssue, "responsible"),
+    ):
+        filters = [getattr(model, field).in_(names)]
+        if model is InspectionTask:
+            filters.append(InspectionTask.status.notin_(ACTIVE_TASK_STATUS))
+        elif model is MaintenanceOrder:
+            filters.append(MaintenanceOrder.status.notin_(ACTIVE_ORDER_STATUS))
+        else:
+            filters.append(model.status != "closed")
+        result = db.execute(update(model).where(*filters).values({field: new_name}))
+        counts[key] = result.rowcount or 0
+
+    db.commit()
+    total = sum(counts.values())
+    return {
+        "from_username": source.username,
+        "to_name": new_name,
+        **counts,
+        "total": total,
+    }
