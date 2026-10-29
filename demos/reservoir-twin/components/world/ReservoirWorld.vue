@@ -90,6 +90,8 @@ let viewport = { width: 1, height: 1, obstacles: [] }
 let viewportAt = -Infinity
 const damBounds = new THREE.Box3()
 let fittedPose = null
+// 首次 fit 时记下的 OrbitControls 距离上限；之后只按它重算，不随异常 fit 上涨。
+let baselineMaxDistance = null
 
 function finishFlight() {
     fly.active = false
@@ -106,7 +108,13 @@ function fittedView(view, bounds = damBounds) {
     const ctrl = currentControl()
     if (!cam) return view
     const fitted = fitPerspectiveView(cam, view, bounds)
-    if (ctrl) ctrl.maxDistance = Math.max(ctrl.maxDistance, new THREE.Vector3(...fitted.pos).distanceTo(new THREE.Vector3(...fitted.target)) * 1.08)
+    // 上限从配置基线重算，不能用当前值累加：一次异常 fit（窄到 0 的面板）会把上限
+    // 永久抬到上万，之后每次 fit 都合法放行，镜头再也回不到正常距离。
+    if (ctrl) {
+        if (baselineMaxDistance === null) baselineMaxDistance = Math.max(ctrl.maxDistance, 1200)
+        const distance = new THREE.Vector3(...fitted.pos).distanceTo(new THREE.Vector3(...fitted.target))
+        ctrl.maxDistance = Math.max(baselineMaxDistance, distance * 1.08)
+    }
     return fitted
 }
 
@@ -120,9 +128,14 @@ function overview(duration = 1.6) {
 function handleResize() {
     const cam = activeCamera()
     if (!cam || !canvasEl) return
-    viewport = labelViewport(canvasEl)
+    const next = labelViewport(canvasEl)
+    // 侧栏展开、面板折叠、窗口最小化时 canvas 会是 0 宽（或 0 高）。这时算出的 aspect
+    // 为 0，fitPerspectiveView 需要上万单位才能把场景塞进水平视野，镜头会被推到天外。
+    // 保留上一帧的视口与机位，等尺寸恢复后下一次 resize 再算。
+    if (next.width < 8 || next.height < 8) return
+    viewport = next
     viewportAt = performance.now()
-    cam.aspect = viewport.width / Math.max(1, viewport.height)
+    cam.aspect = viewport.width / viewport.height
     cam.updateProjectionMatrix()
     // 仅自动总览受 resize 调整；用户拖动/缩放后保留其视角。
     if (cameraMode === 'overview' && !props.selectedId && !props.cruise) {
@@ -710,8 +723,12 @@ function updateStationPoses(t) {
     const cam = activeCamera()
     if (!cam || !canvasEl) return
     if (performance.now() - viewportAt > 250) {
-        viewport = labelViewport(canvasEl)
-        viewportAt = performance.now()
+        const next = labelViewport(canvasEl)
+        // 0 尺寸视口会把标签全挤进无效区域；保留上一次有效视口。
+        if (next.width >= 8 && next.height >= 8) {
+            viewport = next
+            viewportAt = performance.now()
+        }
     }
     cam.updateMatrixWorld()
     root.updateMatrixWorld(true)
@@ -767,7 +784,8 @@ onMounted(async () => {
     applyQuality()
 
     ready.value = true
-    if (typeof window !== 'undefined') window.__rtWorld = { root, scene: scene.value, damRefs, lakeMesh, riverMesh, landscape, getCamera: () => activeCamera(), getControls: () => currentControl(), getRenderer: () => renderer.instance, stats, terrain, THREE }
+    // getState 只读快照：镜头/巡航是纯客户端状态，排障时不用猜 animate 是否在推进。
+    if (typeof window !== 'undefined') window.__rtWorld = { root, scene: scene.value, damRefs, lakeMesh, riverMesh, landscape, getCamera: () => activeCamera(), getControls: () => currentControl(), getRenderer: () => renderer.instance, stats, terrain, THREE, getState: () => ({ cruise: props.cruise, cameraMode, flyActive: fly.active, flyT: fly.t, cruiseTimer, cruiseIndex, selectedId: props.selectedId }) }
     await nextTick()
 
     const cam = activeCamera()
@@ -776,7 +794,9 @@ onMounted(async () => {
         canvasEl = document.querySelector('.rt-canvas canvas')
         if (canvasEl) {
             const rect = canvasEl.getBoundingClientRect()
-            cam.aspect = rect.width / Math.max(1, rect.height)
+            const fallback = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight)
+            // 挂载时面板可能还没量到尺寸（宽 0）；如果用 0 算 aspect，首次 fit 就会把机位推到天外。
+            cam.aspect = rect.width >= 8 && rect.height >= 8 ? rect.width / rect.height : (fallback >= 0.2 ? fallback : 1.6)
             cam.updateProjectionMatrix()
         }
         const view = fittedView(overviewView())
@@ -787,15 +807,21 @@ onMounted(async () => {
     }
     attachPointer()
 
-    const animate = ({ delta }) => {
-        lastAnimationAt = performance.now()
-        const dt = Math.min(delta || 0.016, 2)
+    // 帧时间以真实时间为准：Tres 传的 delta 在 rAF 与下面的补帧定时器之间不稳定，
+    // 实测同一段 1.5s 的镜头飞行有时 2.5s 完成、有时十几秒才走一半；兼容旧口径还会
+    // 让动画时间快进（曾测到 1.76 倍）。统一用 wall clock，两种驱动共用一套推进。
+    let lastFrameAt = performance.now()
+    const animate = () => {
+        const now = performance.now()
+        lastAnimationAt = now
+        const dt = Math.min(Math.max((now - lastFrameAt) / 1000, 0), 2)
+        lastFrameAt = now
         stats.frames += 1
-        const sampleTime = performance.now() - stats.startedAt
+        const sampleTime = now - stats.startedAt
         if (sampleTime >= 1000) {
             stats.fps = Math.round(stats.frames * 1000 / sampleTime)
             stats.frames = 0
-            stats.startedAt = performance.now()
+            stats.startedAt = now
         }
         clock.elapsed += dt
         const t = clock.elapsed
@@ -866,8 +892,7 @@ onMounted(async () => {
     stopLoop = onBeforeRender(animate)
     // Desktop webviews can suspend rAF while still showing a captured page.
     animationHeartbeat = setInterval(() => {
-        const elapsed = performance.now() - lastAnimationAt
-        if (elapsed > 100) animate({ delta: elapsed / 1000 })
+        if (performance.now() - lastAnimationAt > 100) animate()
     }, 100)
 })
 
@@ -886,9 +911,13 @@ watch(() => props.cruise, (on) => {
     if (!on && !props.selectedId) finishFlight()
     if (on) {
         cameraMode = 'cruise'
-        cruiseIndex = 0
         cruiseTimer = 0
-        const view = fittedView(CRUISE_VIEWS[0])
+        // 第一机位就是用户此刻站的总览视角时，飞过去等于原地不动，要空等一个 hold（7s）
+        // 才切下一机位，看着像没响应；这种情况直接从第二机位起巡航。
+        const cam = activeCamera()
+        const first = fittedView(CRUISE_VIEWS[0])
+        cruiseIndex = cam && cam.position.distanceTo(new THREE.Vector3(...first.pos)) < 40 ? 1 : 0
+        const view = fittedView(CRUISE_VIEWS[cruiseIndex])
         flyTo(view.pos, view.target, 2.4)
     }
 })

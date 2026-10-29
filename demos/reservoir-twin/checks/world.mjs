@@ -94,6 +94,20 @@ console.log('通过：实际水幕与泡沫几何/UV/着色器相位联合验证
 const bounds = new THREE.Box3().setFromObject(dam.group)
 assert(bounds.min.x <= -170 && bounds.max.x >= 170)
 let projections = 0
+// 0 宽/非法 aspect 是真实会遇到的输入（面板折叠、窗口最小化把 canvas 挤成 0 宽）。
+// 修复前 halfX 趋零，required distance 被放大到上万单位，镜头直接飞出场景；
+// 现在退回 1，距离应与正常画面同量级。
+for (const aspect of [0, Number.NaN, -1]) {
+  const broken = new THREE.PerspectiveCamera(46, aspect, 0.5, 4000)
+  const healthy = new THREE.PerspectiveCamera(46, 1, 0.5, 4000)
+  for (const view of [OVERVIEW_VIEW, ...CRUISE_VIEWS]) {
+    const a = fitPerspectiveView(broken, view, bounds)
+    const b = fitPerspectiveView(healthy, view, bounds)
+    const distance = camera => new THREE.Vector3(...camera.pos).distanceTo(new THREE.Vector3(...camera.target))
+    assert(Math.abs(distance(a) - distance(b)) < 1e-6, `非法 aspect ${aspect} 不应放大机位距离：${distance(a)}`)
+    assert(distance(a) < 4000, `非法 aspect ${aspect} 机位距离失控：${distance(a)}`)
+  }
+}
 for (const [width, height] of [[320, 540], [390, 510], [700, 420], [1280, 800], [1920, 1080]]) {
   const camera = new THREE.PerspectiveCamera(46, width / height, 0.5, 4000)
   const views = [OVERVIEW_VIEW, ...CRUISE_VIEWS].map(view => [view, bounds])
@@ -320,4 +334,4 @@ assert.match(source, /#include <tonemapping_fragment>/)
 assert.match(source, /#include <colorspace_fragment>/)
 assert.match(source, /fog: false/)
 assert.match(source, /readingGauge/)
-console.log(`通过：${projections} 个真实坝体/巡航/测站角点投影、320–1920px窄宽屏适配、HUD标签/展开抽屉避让、1%/2%云量契约、4200组连续昼夜天气、地下直射归零、seep埋设锚点、飞行damping恢复、反射环境/相机/质量即时失效、Tres先清场后Water资源幂等释放、World SFC编译。未执行浏览器或构建。`)
+console.log(`通过：${projections} 个真实坝体/巡航/测站角点投影、0 宽/非法 aspect 不放大机位、320–1920px窄宽屏适配、HUD标签/展开抽屉避让、1%/2%云量契约、4200组连续昼夜天气、地下直射归零、seep埋设锚点、飞行damping恢复、反射环境/相机/质量即时失效、Tres先清场后Water资源幂等释放、World SFC编译。未执行浏览器或构建。`)

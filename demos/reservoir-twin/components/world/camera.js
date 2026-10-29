@@ -8,7 +8,10 @@ export function fitPerspectiveView(camera, view, bounds, padding = 0.86) {
   const right = new THREE.Vector3().crossVectors(camera.up, backward).normalize()
   const up = new THREE.Vector3().crossVectors(backward, right).normalize()
   const halfY = Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2) * padding
-  const halfX = halfY * Math.max(camera.aspect, 0.1)
+  // aspect 为 0 或非法（面板折叠、窗口最小化时 canvas 可能是 0 宽）会让 halfX 趋零，
+  // 需要的距离被放大到上万单位，镜头直接飞出场景。这里退回 1，正常比例仍由调用方保证。
+  const aspect = Number.isFinite(camera.aspect) && camera.aspect > 0.05 ? camera.aspect : 1
+  const halfX = halfY * aspect
   let distance = position.distanceTo(target)
   for (const point of boxCorners(bounds)) {
     const local = point.sub(target)

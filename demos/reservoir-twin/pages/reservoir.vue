@@ -10,7 +10,7 @@
         </div>
         <div ref="sceneElement" class="rt-canvas" data-testid="reservoir-scene" :data-quality="quality" :data-dpr="canvasState.dpr" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点" tabindex="-1">
             <TresCanvas v-bind="canvasState">
-                <TresPerspectiveCamera :position="[350, 245, 445]" :fov="46" :near="0.5" :far="4000" />
+                <TresPerspectiveCamera :position="initialCameraPosition" :fov="46" :near="0.5" :far="4000" />
                 <OrbitControls
                     :make-default="true"
                     :enable-damping="true"
@@ -166,6 +166,10 @@ import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, 
 import { projectObjects } from '../common/geo.js'
 
 const initialTarget = [-48, 22, -145]
+// 相机落点必须绑定稳定引用：模板里写数组字面量时，每次重渲染（时钟 250ms 一次、
+// 平台取数 10s 一次）都会产生一个新数组，三维渲染器把它当成新位置重新写进相机，
+// 与镜头飞行动画抢控制权，表现为点水尺/巡航后镜头被拉回远景。initialTarget 同理。
+const initialCameraPosition = [350, 245, 445]
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
     refresh: refreshWeather, setManual, setMode: setWeatherMode } = useWeather(SITE_CONFIG)
 const { daylight, timeMode, playing: timePlaying, minute: timeMinute, dateLabel, timeLabel, locationLabel,

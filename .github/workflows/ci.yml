@@ -60,8 +60,14 @@ jobs:
       - name: Frontend unit tests
         working-directory: platform/frontend
         run: npm run test
-      - name: Twin replay logic
-        run: node demos/reservoir-twin/checks/replay.mjs
+      # 时间轴重构时 replay.mjs 被拆成 timeline.mjs，这一步却一直指向已删除的文件；
+      # 改成遍历 checks 目录，新增检查不用再改 CI。
+      - name: Twin checks
+        run: |
+          for check in demos/reservoir-twin/checks/*.mjs; do
+            echo "-> $check"
+            node "$check"
+          done
       - name: Typecheck and build
         working-directory: platform/frontend
         run: npm run build
