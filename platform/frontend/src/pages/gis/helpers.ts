@@ -28,6 +28,8 @@ export type SnapshotStation = {
   latest_sample_quality?: string | null;
   quality_note?: string | null;
   series?: StationSeriesPoint[];
+  /** 时间轴回放：值来自历史时刻，不代表当前在线状态。 */
+  replay?: boolean;
 };
 
 export type SnapshotAlarm = {
@@ -112,6 +114,8 @@ export function dataAgeMinutes(station: Pick<SnapshotStation, 'ts' | 'data_age_m
 }
 
 export function stationState(station: SnapshotStation, now = Date.now()): StationState {
+  // 回放看的是历史读数，既不判断当前在线状态，也不套用“数据超时”。
+  if (station.replay) return station.value === null || station.value === undefined ? 'no_data' : 'normal';
   if (station.tone === 'danger') return 'danger';
   if (station.tone === 'warn') return 'warn';
   if (station.status && station.status !== 'online') return 'offline';

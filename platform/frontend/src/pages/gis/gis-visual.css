@@ -11,8 +11,13 @@
 .gis-map-shell .gis-legend-body small { font-size: 11px; line-height: 1.5; }
 .gis-map-shell .gis-legend i { width: 11px; height: 11px; flex: none; }
 .gis-map-shell .gis-legend i.gis-legend-selected { background: #fff; border: 2px solid #123f57; outline: 1px solid #123f57; outline-offset: 2px; }
-.gis-map-shell .gis-station-label { font-size: 13px; line-height: 1.45; padding: 4px 7px; max-width: 215px; white-space: normal; overflow-wrap: anywhere; }
+.gis-map-shell .gis-station-label { font-size: 13px; line-height: 1.45; padding: 4px 7px; width: max-content; max-width: 215px; white-space: normal; overflow-wrap: break-word; }
 .gis-map-shell .gis-station-label.is-priority { border-color: #8fa5af; background: #fff; box-shadow: 0 2px 7px #102f4126; }
+.gis-map-shell .gis-replay-banner { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 620; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 6px; background: #123f57e6; color: #fff; font-size: 13px; pointer-events: none; }
+.gis-replay-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border: 1px solid #dbe5ec; border-radius: 8px; background: #f7fbfc; }
+.gis-replay-bar .ant-slider { flex: 1 1 240px; min-width: 180px; margin: 0 6px; }
+.gis-replay-bar.is-active { border-color: #8fbfd0; background: #eef7fa; }
+.gis-fullscreen-shell { padding: 12px; background: #fff; }
 .gis-map-shell .gis-point-halo { pointer-events: none; }
 .gis-map-shell .gis-point-halo.is-selected { filter: drop-shadow(0 0 3px #fff); }
 .gis-map-shell .gis-monitor-point { cursor: pointer; }

@@ -3,6 +3,8 @@ import {
   BorderOutlined,
   ColumnWidthOutlined,
   DragOutlined,
+  PauseCircleOutlined,
+  PlayCircleOutlined,
   ReloadOutlined,
   SearchOutlined,
   SettingOutlined,
@@ -19,6 +21,7 @@ import {
   Popover,
   Row,
   Segmented,
+  Slider,
   Space,
   Spin,
   Tabs,
@@ -79,6 +82,32 @@ type TwinSnapshot = {
 };
 
 type MeasurementRow = { id: number; ts: string; value: number; quality: string };
+
+type ReplayStation = {
+  station_id: number;
+  name: string;
+  metric: string;
+  unit: string;
+  value: number | null;
+  ts: string | null;
+  quality: string | null;
+  found: boolean;
+  lag_minutes: number | null;
+};
+
+type ReplayState = {
+  site_id: number;
+  at: string;
+  window_hours: number;
+  available: boolean;
+  stations: ReplayStation[];
+  reason: string | null;
+  note: string;
+};
+
+/** 时间轴回放窗口：最近 24 小时，10 分钟一档。 */
+const REPLAY_HOURS = 24;
+const REPLAY_STEP_MINUTES = 10;
 
 const REGIONAL_BBOX: [number, number, number, number] = [117.78, 29.48, 120.75, 30.84];
 
@@ -260,6 +289,9 @@ export function GisPage() {
   const [focus, setFocus] = useState<FocusTarget>({ kind: 'site', nonce: 0 });
   const [tool, setTool] = useState<MapTool>('none');
   const [stateFilter, setStateFilter] = useState<StationFilter>('all');
+  // null 表示实时；有值表示回放到该时刻（毫秒时间戳）。
+  const [replayAt, setReplayAt] = useState<number | null>(null);
+  const [replayPlaying, setReplayPlaying] = useState(false);
   const [metricFilter, setMetricFilter] = useState<string[] | null>(null);
   const appliedLinkRef = useRef('');
   const lastSiteRef = useRef<number | null>(siteId);
@@ -297,6 +329,27 @@ export function GisPage() {
     enabled: Boolean(siteId),
     staleTime: 60_000,
   });
+  const replay = useQuery({
+    queryKey: ['gis-replay', siteId, replayAt],
+    queryFn: ({ signal }) => api<ReplayState>(`/api/gis/state?site_id=${siteId}&at=${new Date(replayAt as number).toISOString()}`, { signal }),
+    enabled: Boolean(siteId && replayAt !== null),
+    staleTime: 5 * 60_000,
+  });
+  // 播放：每 1.2 秒前进一档，走到当前时间自动停。
+  useEffect(() => {
+    if (!replayPlaying) return;
+    const timer = window.setInterval(() => {
+      setReplayAt((current) => {
+        const next = (current ?? Date.now()) + REPLAY_STEP_MINUTES * 60_000;
+        if (next >= Date.now() - 60_000) {
+          setReplayPlaying(false);
+          return null;
+        }
+        return next;
+      });
+    }, 1200);
+    return () => window.clearInterval(timer);
+  }, [replayPlaying]);
   const manifest = useQuery({
     queryKey: ['gis-basemaps'],
     queryFn: async ({ signal }) => {
@@ -321,9 +374,11 @@ export function GisPage() {
   });
 
   const stationById = useMemo(() => new Map(stations.map((station) => [station.id, station])), [stations]);
+  const replayById = useMemo(() => new Map((replay.data?.stations || []).map((row) => [row.station_id, row])), [replay.data]);
+  const replayActive = replayAt !== null;
   const gisStations = useMemo<SnapshotStation[]>(() => {
     const source = snapshot.data?.stations ?? (snapshot.isError ? stations.map(toSnapshotStation) : []);
-    return source.map((station) => {
+    const merged = source.map((station) => {
       const archived = stationById.get(station.id);
       return {
         ...archived,
@@ -336,7 +391,21 @@ export function GisPage() {
         expected_interval_minutes: station.expected_interval_minutes ?? archived?.expected_interval_minutes,
       };
     });
-  }, [snapshot.data?.stations, snapshot.isError, stationById, stations]);
+    if (!replayActive) return merged;
+    // 回放模式只替换读数与时间戳；在线状态、告警等仍来自实时接口，页面单独标注这是历史回放。
+    return merged.map((station) => {
+      const hit = replayById.get(station.id);
+      return {
+        ...station,
+        replay: true,
+        value: hit?.value ?? null,
+        ts: hit?.ts ?? null,
+        data_age_minutes: null,
+        latest_sample_quality: hit?.quality ?? null,
+        series: [],
+      };
+    });
+  }, [snapshot.data?.stations, snapshot.isError, stationById, stations, replayActive, replayById]);
   const alarms = snapshot.data?.alarms ?? [];
   const riskRows = useMemo(() => risks.data ?? [], [risks.data]);
   const dikeRows = useMemo(() => dikes.data ?? [], [dikes.data]);
@@ -668,11 +737,11 @@ export function GisPage() {
 
       <div className="gis-summary">
         <Kpi
-          label="当前水位"
+          label={replayActive ? '回放水位' : '当前水位'}
           value={primary ? formatReading(primary) : '—'}
           note={primary ? `${primary.name} · ${limit.text} · ${readingClock}` : '未接入水位站'}
-          error={snapshot.isError}
-          loading={snapshotLoading}
+          error={snapshot.isError || (replayActive && replay.isError)}
+          loading={snapshotLoading || (replayActive && replay.isLoading)}
           tone={limit.danger ? 'danger' : undefined}
         />
         <Kpi
@@ -790,6 +859,41 @@ export function GisPage() {
                 <Button size="small" icon={<AimOutlined />} onClick={() => { setTool('none'); focusOn('site'); }}>复位</Button>
               </Space>
             </div>
+            <div className={`gis-replay-bar${replayActive ? ' is-active' : ''}`}>
+              <Typography.Text strong>时间回放</Typography.Text>
+              <Button
+                size="small"
+                icon={replayPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                onClick={() => {
+                  if (replayPlaying) { setReplayPlaying(false); return; }
+                  setReplayAt((current) => current ?? Date.now() - REPLAY_HOURS * 3_600_000);
+                  setReplayPlaying(true);
+                }}
+              >
+                {replayPlaying ? '暂停' : '播放'}
+              </Button>
+              <Slider
+                aria-label="回放时间轴"
+                min={0}
+                max={REPLAY_HOURS * 60}
+                step={REPLAY_STEP_MINUTES}
+                value={replayAt === null ? REPLAY_HOURS * 60 : Math.min(REPLAY_HOURS * 60, Math.max(0, Math.round((Date.now() - replayAt) / 60_000)))}
+                tooltip={{ formatter: (value) => `${value} 分钟前` }}
+                onChange={(minutes) => {
+                  setReplayPlaying(false);
+                  setReplayAt(minutes >= REPLAY_HOURS * 60 ? null : Date.now() - minutes * 60_000);
+                }}
+              />
+              <Typography.Text type={replayActive ? 'warning' : 'secondary'}>
+                {replayActive
+                  ? `回放 ${replay.data ? formatBusinessTime(replay.data.at) : (replay.isError ? '读取失败' : '加载中')}`
+                  : '实时'}
+              </Typography.Text>
+              {replayActive && <Button size="small" onClick={() => { setReplayPlaying(false); setReplayAt(null); }}>回到实时</Button>}
+              {replayActive && replay.data && !replay.data.available && (
+                <Tag color="warning">{replay.data.reason || '该时刻没有有效观测'}</Tag>
+              )}
+            </div>
             <GisMap
               site={site}
               stations={visibleStations}
@@ -813,6 +917,7 @@ export function GisPage() {
               focusZoom={focusZoom}
               tool={tool}
               onToolChange={setTool}
+              replayLabel={replayActive ? `历史回放 · ${replay.data ? formatBusinessTime(replay.data.at) : '加载中'}（读数不代表当前状态）` : null}
               onSelectStation={(id) => selectStation(id, false)}
               onClearSelection={clearStation}
               onOpenAlarms={() => navigate('/alarms')}

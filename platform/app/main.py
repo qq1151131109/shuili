@@ -44,6 +44,7 @@ from .api import (
     duty,
     emergency,
     forecast,
+    gis,
     ingest,
     inspections,
     knowledge,
@@ -296,6 +297,7 @@ def create_app() -> FastAPI:
         reporting.router,
         video_gauge.router,
         system.router,
+        gis.router,
     ):
         app.include_router(router)
 

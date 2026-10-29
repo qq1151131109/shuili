@@ -83,6 +83,7 @@ type GisMapProps = {
   focusZoom: number;
   tool: MapTool;
   onToolChange: (tool: MapTool) => void;
+  replayLabel?: string | null;
   onSelectStation: (stationId: number) => void;
   onClearSelection: () => void;
   onOpenAlarms: () => void;
@@ -236,6 +237,7 @@ export function GisMap({
   focusZoom,
   tool,
   onToolChange,
+  replayLabel,
   onSelectStation,
   onClearSelection,
   onOpenAlarms,
@@ -461,6 +463,8 @@ export function GisMap({
           {tool === 'box' ? '按住鼠标拖出矩形范围' : '点击地图添加点，点击“完成”结束'}
         </div>
       )}
+
+      {replayLabel && <div className="gis-replay-banner" role="status">{replayLabel}</div>}
 
       {typeof document !== 'undefined' && document.fullscreenEnabled && (
         <AntTooltip title={fullscreen ? '退出全屏' : '全屏查看'}>
@@ -741,6 +745,8 @@ function ObjectMarker({ object, permanentLabel, alarms, selectedStationId, onSel
   if (object.kind === 'station') {
     const state = stationState(object.station);
     const meta = STATE_META[state];
+    // 回放时读数是历史值，“正常/预警”是当下口径，标签改写为“回放”避免误读。
+    const stateLabel = object.station.replay ? '回放' : meta.label;
     const selected = object.id === selectedStationId;
     const alarmCount = alarmsForStation(alarms, object.id).length;
     return (
@@ -756,7 +762,7 @@ function ObjectMarker({ object, permanentLabel, alarms, selectedStationId, onSel
           eventHandlers={{ click: () => onSelectStation(object.id) }}
         >
           <Tooltip permanent={permanentLabel} direction="top" offset={[0, -15]} className={`gis-station-label${permanentLabel ? ' is-priority' : ''}`}>
-            <b>{meta.label}</b> · {stationLabel(object.station)}
+            <b>{stateLabel}</b> · {stationLabel(object.station)}
           </Tooltip>
         </CircleMarker>
       </>
