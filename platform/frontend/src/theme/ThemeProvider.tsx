@@ -9,6 +9,8 @@ dayjs.locale('zh-cn');
 export function ThemeProvider({ children }: { children: ReactNode }) {
   return <ConfigProvider
     locale={zhCN}
+    // 中文两字按钮不插空格：「关 闭」在密集表格里显松散，统一成「关闭」
+    button={{ autoInsertSpace: false }}
     theme={{
       algorithm: theme.defaultAlgorithm,
       token: {

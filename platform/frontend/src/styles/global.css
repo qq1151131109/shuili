@@ -66,6 +66,22 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 .knowledge-form{}
 @media (max-width:900px){.console-header{padding:0 16px}.console-content{padding:20px 16px}}
 @media (max-width:600px){.console-header{height:auto;min-height:112px;padding:10px 14px;gap:8px;align-items:stretch;flex-wrap:wrap}.console-header> .ant-space:first-child{width:100%;max-width:100%;align-items:flex-start}.console-header> .ant-space:last-child{width:100%;justify-content:space-between;align-items:center}.console-header .ant-typography{max-width:210px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.console-header .ant-select{min-width:0!important;flex:1}.console-content{padding:14px 12px}.page-header{flex-direction:column;gap:12px;align-items:stretch}.page-header .ant-space{width:100%}.page-header .ant-select{width:100%!important}.login-card .ant-card-body{padding:28px 22px}.chart-shell{min-height:300px}.twin-stage{height:70vh;min-height:420px}.twin-frame,.twin-state{height:100%;min-height:420px}.twin-card .ant-result{padding:48px 16px}.ant-card-head-title{white-space:normal}.ant-statistic-content{font-size:22px}.ant-table{font-size:12px}}
+/* 宽表在窄视口可横向滑动时给右缘渐隐提示（由 TableScrollHint 按实际溢出切换类名） */
+.ant-table-wrapper { position: relative; }
+@media (max-width: 991px) {
+  .ant-table-wrapper.is-scrollable:not(.is-scrolled-end)::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 26px;
+    background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.94));
+    pointer-events: none;
+    border-radius: 0 10px 10px 0;
+  }
+}
+
 /* 窄视口只留头像：用户名收起，避免顶栏把整页撑出横向滚动 */
 @media (max-width:600px){.console-header .console-user-name{display:none}}
 

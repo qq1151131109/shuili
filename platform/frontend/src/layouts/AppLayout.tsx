@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { useSite } from '../sites/SiteProvider';
+import { TableScrollHint } from '../components/TableScrollHint';
 
 // @ant-design/x 体积较大（gzip ~400KB），首次打开抽屉时才加载，避免进入首屏。
 const AssistantDrawer = lazy(() => import('../assistant/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
@@ -175,6 +176,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
           <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> <span className="console-user-name">{user?.full_name || user?.username}</span></Button></Dropdown>
         </Space></div>
         <Content className="console-content">
+          <TableScrollHint />
           {sitesError && (
             <Alert
               className="section-row"
