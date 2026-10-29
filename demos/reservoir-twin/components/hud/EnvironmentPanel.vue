@@ -2,7 +2,7 @@
     <aside class="rt-environment" data-testid="environment" :data-mode="mode" :data-status="weather.status" :data-time-mode="timeMode" aria-label="时间、天气与画质">
         <details ref="settings" class="rt-environment-settings" @keydown.esc.stop="collapse">
             <summary ref="toggle" class="rt-environment-toggle">
-                <span>场景 · {{ timeLabel || '时间' }}<template v-if="daylight.phaseLabel"> · {{ daylight.phaseLabel }}</template> · {{ weatherLabel }}</span><small>{{ timeState }}</small>
+                <span>场景</span><small>{{ timeState }}</small>
                 <span aria-hidden="true">设置</span>
             </summary>
             <div class="rt-environment-drawer">
@@ -74,7 +74,6 @@ const props = defineProps({
     canFollow: { type: Boolean, default: false },
     quality: { type: String, default: 'balanced' },
     exposure: { type: String, default: 'auto' },
-    daylight: { type: Object, default: () => ({}) },
     timeMode: { type: String, default: 'live' },
     timePlaying: { type: Boolean, default: false },
     timeMinute: { type: Number, default: 0 },
@@ -89,7 +88,6 @@ const exposureOptions = [
     { value: 'bright', label: '明亮' },
     { value: 'original', label: '原始' },
 ]
-const weatherLabel = computed(() => conditions.find((item) => item.value === props.weather.condition)?.label || '天气未知')
 const settings = ref(null)
 const toggle = ref(null)
 const loading = computed(() => props.status === 'loading' || props.status.includes('更新中'))

@@ -139,9 +139,10 @@ async def run_browser(base_url: str) -> dict:
         await page.wait_for_timeout(900)
         if "#/twin-screen" not in page.url:
             raise AssertionError(f"顶栏入口未进入大屏：{page.url}")
-        bar = page.locator(".twin-screen-bar")
-        if not await bar.count() or "返回后台" not in await bar.inner_text():
-            raise AssertionError("大屏标题栏缺少返回后台入口")
+        if not await page.locator(".twin-screen").count():
+            raise AssertionError("大屏页面未渲染")
+        if not await page.locator(".twin-screen-frame").count():
+            raise AssertionError("大屏未挂载三维 iframe")
         if await page.locator(".console-sider, .console-header").count():
             raise AssertionError("大屏仍渲染了控制台外壳")
         result["twin_screen"] = True

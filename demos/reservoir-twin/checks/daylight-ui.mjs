@@ -9,7 +9,7 @@ const compiler = require('@vue/compiler-sfc')
 const { computed, ref, watch, nextTick, effectScope } = require('vue')
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
 const descriptors = new Map()
-for (const path of ['../pages/reservoir.vue', '../components/hud/EnvironmentPanel.vue', '../components/hud/StationList.vue']) {
+for (const path of ['../pages/reservoir.vue', '../components/hud/EnvironmentPanel.vue', '../components/hud/StationList.vue', '../components/hud/HudHeader.vue']) {
     const source = await read(path)
     const { descriptor, errors } = compiler.parse(source, { filename: path })
     assert.deepEqual(errors, [], path)
@@ -62,24 +62,16 @@ for (const [timeMode, timePlaying, expected] of [['manual', true, '加速播放�
 }
 
 // 摘要天气仅取真实条件枚举；旧 label / isDay 与太阳阶段矛盾时不得泄漏昼夜文本。
-const { WEATHER_CONDITIONS } = await import(`data:text/javascript;base64,${Buffer.from(await read('../data/weather.js')).toString('base64')}`)
+const { WEATHER_CONDITIONS, weatherConditionLabel } = await import(`data:text/javascript;base64,${Buffer.from(await read('../data/weather.js')).toString('base64')}`)
 for (const { value: condition, label } of WEATHER_CONDITIONS) {
     for (const isDay of [true, false]) {
-        const state = setup('../components/hud/EnvironmentPanel.vue', {
-            ...weatherProps,
-            daylight: { phaseLabel: isDay ? '夜晚' : '白昼' },
-            weather: { ...weatherProps.weather, condition, isDay, label: `${label} · ${isDay ? '白天' : '夜晚'}` },
-        }, ['weatherLabel'], { WEATHER_CONDITIONS })
-        assert.equal(state.result.weatherLabel.value, label)
-        assert.doesNotMatch(state.result.weatherLabel.value, /白天|夜晚/)
-        state.stop()
+        // 天气对象上的 label 可能带"白天/夜晚"，摘要必须按枚举取值。
+        const leaked = { condition, isDay, label: `${label} · ${isDay ? '白天' : '夜晚'}` }
+        assert.equal(weatherConditionLabel(leaked.condition), label)
+        assert.doesNotMatch(weatherConditionLabel(leaked.condition), /白天|夜晚/)
     }
 }
-const unknownWeather = setup('../components/hud/EnvironmentPanel.vue', {
-    ...weatherProps, weather: { condition: 'unknown', label: '晴天 · 白天' },
-}, ['weatherLabel'], { WEATHER_CONDITIONS })
-assert.equal(unknownWeather.result.weatherLabel.value, '天气未知')
-unknownWeather.stop()
+assert.equal(weatherConditionLabel('unknown'), '天气未知')
 
 // 与真实监测定义核对：不改变数组或读数对象，不遗失 source。
 const definitionSource = (await read('../data/stations.js')).replace(/^import .*$/gm, '')
@@ -122,9 +114,16 @@ assert.match(page.template.content, /@time-live="setLive"/)
 assert.match(page.template.content, /:clock="headerClock"/)
 assert.match(page.template.content, /:updated-at="updatedAt"/)
 const panel = descriptors.get('../components/hud/EnvironmentPanel.vue').template.content
-assert.match(panel, /daylight\.phaseLabel/)
-assert.match(panel, /\{\{ weatherLabel \}\}/)
+// 时间和天气统一在场景 HUD 头显示，面板只保留设置入口，不再重复摘要。
+assert.doesNotMatch(panel, /\{\{ weatherLabel \}\}/)
+assert.doesNotMatch(panel, /daylight\.phaseLabel/)
 assert.doesNotMatch(panel, /weather\.label\b/)
+const header = descriptors.get('../components/hud/HudHeader.vue').template.content
+assert.match(header, /\{\{ weatherLabel/)
+assert.match(header, /\{\{ daylightLabel/)
+assert.doesNotMatch(header, /weather\.label\b/,'HUD 头不能直接读 weather.label')
+assert.match(page.template.content, /:daylight-label="daylight.phaseLabel \|\| ''"/)
+assert.match(page.template.content, /:weather-label="weatherLabel"/)
 assert.match(panel, /min="0" max="1439" step="1"/)
 assert.match(panel, /\[0, 6, 12, 18, 24\]/)
 assert.match(panel, /:disabled="!canFollow"/)

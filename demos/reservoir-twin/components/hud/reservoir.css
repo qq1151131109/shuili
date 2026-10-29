@@ -332,6 +332,8 @@
 .rt-platform-notice a { color: #ffe7bf; text-decoration: underline; text-underline-offset: 2px; }
 .rt-platform-notice a:hover { color: #fff5df; }
 .rt-home-link { text-decoration: none; display: inline-flex; align-items: center; }
+/* 大屏里"返回后台"是唯一的窗口级动作，比其它按钮稍重，避免和测点操作混淆。 */
+.rt-exit { border-color: rgba(131, 191, 174, 0.45); color: #b5ddcf; }
 @media (max-width: 700px) {
     .rt-platform-badge {
         top: auto;
@@ -415,7 +417,7 @@
 }
 
 /* 平台模式没有情景条，环境面板不能按情景条高度留白，改为贴右下角与水位面板同排。 */
-.rt-root.rt-platform .rt-environment { bottom: 30px; }
+.rt-root.rt-platform .rt-environment { bottom: 30px; width: auto; }
 /* 平台模式底部面板：水位过程与时间轴合成一块，面板可收起。 */
 .rt-bottom-stack { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5; width: min(660px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 8px; }
 .rt-root.rt-embedded .rt-bottom-stack { left: 12px; right: 244px; bottom: 10px; width: auto; transform: none; }

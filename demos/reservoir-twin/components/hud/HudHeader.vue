@@ -21,7 +21,9 @@
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
             <button type="button" class="rt-btn" data-testid="reset-view" @click="$emit('reset-view')">复位视角</button>
             <a v-if="homeHref" class="rt-btn rt-home-link" :href="homeHref" data-testid="back-to-platform">返回平台</a>
-            <div class="rt-clock"><span>本地时钟</span><time data-testid="hud-clock">{{ clock }}</time></div>
+            <button v-if="screenMode" type="button" class="rt-btn rt-exit" data-testid="back-to-console" @click="$emit('exit-screen')">返回后台</button>
+            <!-- 时间和天气在原处（右下角场景面板）重复显示过一次，统一收进这条 HUD 头。 -->
+            <div class="rt-clock"><span>{{ daylightLabel || '场景' }} · {{ weatherLabel || '天气未知' }}</span><time data-testid="hud-clock">{{ clock }}</time></div>
         </div>
     </header>
 </template>
@@ -37,7 +39,10 @@ defineProps({
     mode: { type: String, default: 'demo' },
     siteName: { type: String, default: '青山水库' },
     homeHref: { type: String, default: '' },
+    screenMode: { type: Boolean, default: false },
+    weatherLabel: { type: String, default: '' },
+    daylightLabel: { type: String, default: '' },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
-defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater'])
+defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen'])
 </script>

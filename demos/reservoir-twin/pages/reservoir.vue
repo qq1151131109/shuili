@@ -58,10 +58,14 @@
             :mode="platformMode ? 'platform' : 'demo'"
             :site-name="platformSite?.name || '青山水库'"
             :home-href="standalone ? platformHome : ''"
+            :screen-mode="screenMode"
+            :weather-label="weatherLabel"
+            :daylight-label="daylight.phaseLabel || ''"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
+            @exit-screen="requestExit"
         />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
@@ -119,7 +123,7 @@
         <EnvironmentPanel
             :weather="sceneWeather" :mode="hydroWeather ? 'manual' : weatherMode" :status="hydroWeather ? '水文情景正在控制降雨特效；手动选择天气可独立覆盖特效。' : weatherStatus" :error="hydroWeather ? '' : weatherError"
             :can-follow="canFollow" :quality="quality" :exposure="viewExposure"
-            :daylight="daylight" :time-mode="timeMode" :time-playing="timePlaying" :time-minute="timeMinute"
+            :time-mode="timeMode" :time-playing="timePlaying" :time-minute="timeMinute"
             :date-label="dateLabel" :time-label="timeLabel" :location-label="locationLabel"
             @update:time-minute="setMinute" @time-play="setPlaying(!timePlaying)" @time-live="setLive"
             @update:exposure="viewExposure = $event"
@@ -157,6 +161,7 @@ import { STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
+import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
 import { projectObjects } from '../common/geo.js'
 
@@ -226,6 +231,9 @@ const platformError = ref('')
 const platformTone = ref('normal')
 const platformHome = platformHomeUrl()
 const standalone = ref(false)
+// 平台大屏：父窗口加载时带 ?screen=1。仅这一种情况需要自带的"返回后台"。
+const screenMode = ref(false)
+const weatherLabel = computed(() => weatherConditionLabel(sceneWeather.value?.condition))
 const embedded = ref(false)
 const standaloneNotice = ref('')
 const pendingFocus = ref('')
@@ -588,11 +596,16 @@ function onPlatformMessage(event) {
     })
 }
 
+// "返回后台"和 Esc 都走同一条出口：告诉父窗口离开大屏。
+function requestExit() {
+    if (typeof window === 'undefined' || window.parent === window) return
+    window.parent.postMessage({ type: 'ros:exit-screen' }, platformOrigin || '*')
+}
+
 // 三维画布拿到焦点后，Esc 只会落到 iframe 里；转发给父窗口，大屏才能用 Esc 退出。
 function onGlobalKeydown(event) {
     if (event.key !== 'Escape') return
-    if (typeof window === 'undefined' || window.parent === window) return
-    window.parent.postMessage({ type: 'ros:exit-screen' }, platformOrigin || '*')
+    requestExit()
 }
 
 function notifyPlatformReady() {
@@ -817,7 +830,9 @@ function scheduleQualityRefresh() {
 }
 watch(quality, scheduleQualityRefresh)
 onMounted(() => {
-    embedded.value = new URLSearchParams(window.location.search).get('embed') === '1' && window.parent !== window
+    const params = new URLSearchParams(window.location.search)
+    embedded.value = params.get('embed') === '1' && window.parent !== window
+    screenMode.value = params.get('screen') === '1' && window.parent !== window
     refreshQuality()
     window.addEventListener('resize', scheduleQualityRefresh)
     window.addEventListener('orientationchange', scheduleQualityRefresh)

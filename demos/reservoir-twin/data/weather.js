@@ -8,6 +8,10 @@ export const WEATHER_CONDITIONS = [
     { value: 'rain', label: '雨' }, { value: 'snow', label: '雪' },
 ]
 const labels = Object.fromEntries(WEATHER_CONDITIONS.map(({ value, label }) => [value, label]))
+/** 摘要只认条件枚举，不读可能带"白天/夜晚"的 source label。 */
+export function weatherConditionLabel(condition) {
+    return labels[condition] || '天气未知'
+}
 const snowCodes = new Set([71, 73, 75, 77, 85, 86])
 const rainCodes = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99])
 const codes = new Set([0, 1, 2, 3, 45, 48, ...snowCodes, ...rainCodes])
