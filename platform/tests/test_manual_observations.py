@@ -253,3 +253,20 @@ def test_manual_reading_still_triggers_alarm(client, admin_headers, manual_site)
 
 def test_options_require_login(client):
     assert client.get("/api/manual-observations/options").status_code == 401
+
+
+
+def test_legacy_null_columns_are_coerced_in_responses():
+    """旧库补列后历史行为 NULL：响应模型必须兜住，不能 500。
+
+    开发库补列（create_all + ALTER TABLE）拿不到 NOT NULL，历史行的新列就是 NULL；
+    create_all 建的测试库是 NOT NULL，无法在库里造出该状态，因此直接验校验器。
+    """
+    from app.schemas import DispatchOrderOut, InspectionRecordOut
+
+    assert DispatchOrderOut._notice_flag(None) is False
+    assert DispatchOrderOut._notice_flag(True) is True
+    assert InspectionRecordOut._backfill_flag(None) is False
+    assert InspectionRecordOut._backfill_flag(False) is False
+    assert InspectionRecordOut._flag_list(None) == []
+    assert InspectionRecordOut._flag_list(["a"]) == ["a"]

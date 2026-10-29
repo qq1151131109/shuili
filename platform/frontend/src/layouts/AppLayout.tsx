@@ -172,7 +172,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
             <Button type="text" className="assistant-entry-btn" icon={<RobotOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开 Agent 助手">Agent 助手</Button>
           </Tooltip>
           <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
-          <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
+          <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> <span className="console-user-name">{user?.full_name || user?.username}</span></Button></Dropdown>
         </Space></div>
         <Content className="console-content">
           {sitesError && (

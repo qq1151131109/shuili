@@ -447,10 +447,21 @@ class InspectionRecordOut(ORMModel):
     lat: float | None
     recorded_at: datetime
     recorded_by: str
-    submitted_at: datetime
+    # 旧库补列后历史记录这些列为 NULL：提交时间回落到记录时间，其余按默认值处理
+    submitted_at: datetime | None = None
     is_backfill: bool = False
     flags: list[str] = []
     client_uuid: str | None
+
+    @field_validator("is_backfill", mode="before")
+    @classmethod
+    def _backfill_flag(cls, value):
+        return False if value is None else bool(value)
+
+    @field_validator("flags", mode="before")
+    @classmethod
+    def _flag_list(cls, value):
+        return value or []
 
 
 class InspectionTrackPointOut(BaseModel):
@@ -1634,6 +1645,12 @@ class DispatchOrderOut(ORMModel):
     feedback: str
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("downstream_notice_required", mode="before")
+    @classmethod
+    def _notice_flag(cls, value):
+        # 旧库补列后历史记录该列为 NULL：按「未标记需通知下游」处理，不能 500
+        return False if value is None else bool(value)
 
 
 class DispatchNoticeIn(BaseModel):
