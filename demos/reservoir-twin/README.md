@@ -213,6 +213,7 @@ node demos/reservoir-twin/checks/timeline.mjs
 
 - 平台账号可见多个水库时，HUD 头出现“水库”下拉框：内嵌页把选择发给父窗口换库并重新授权；独立页带 `?site_id=` 重载。不可见的水库不会出现在列表里。
 - `data/site.js` 的 `baseLayer` 可配置倾斜摄影/BIM/3DGS 导出的 GLB。为空时保持程序化示意地形，并在“分析工具”里明确写“未配置实景底板”；加载成功也只代表几何到位，不改变“位置需现场标定”的说明。
+- `baseLayer.levels` 支持多级底板：每级给 `{ url, maxDistance }`，按相机到坝体的距离换层，最粗一级兜底；GLTFLoader 走动态导入，未配置时不产生请求。
 
 ## 场景内 AI 问数
 

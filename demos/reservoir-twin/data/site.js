@@ -27,6 +27,9 @@ export const SITE_CONFIG = {
     baseLayer: {
         url: '',
         label: '',
+        // 多级底板：按相机距离选层，没有配置时用上面的单文件 url。
+        // levels: [{ url: '/twin-assets/basin-l2.glb', maxDistance: 400, label: '库区 L2' }],
+        levels: [],
         // 与示意场景的对齐参数：米/场景单位与旋转角，现场接入时按模型标定。
         metersPerUnit: 1,
         rotationDeg: 0,

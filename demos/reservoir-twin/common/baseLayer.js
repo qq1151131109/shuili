@@ -6,16 +6,35 @@
  */
 
 export function isBaseLayerConfigured(config) {
-    return Boolean(config && typeof config.url === 'string' && config.url.trim())
+    if (!config) return false
+    if (typeof config.url === 'string' && config.url.trim()) return true
+    return Array.isArray(config.levels) && config.levels.some((level) => level && level.url)
 }
 
-export async function loadBaseLayer(config) {
-    if (!isBaseLayerConfigured(config)) return null
+/**
+ * 多级底板按相机距离选层：每条 level 给一个 maxDistance，超出就换下一级。
+ * 没有配置 levels 时退回单文件 url。
+ */
+export function pickBaseLayerLevel(config, distance) {
+    const levels = (Array.isArray(config?.levels) ? config.levels : [])
+        .filter((level) => level && typeof level.url === 'string' && level.url.trim())
+        .sort((a, b) => (Number(a.maxDistance) || Infinity) - (Number(b.maxDistance) || Infinity))
+    if (!levels.length) {
+        return typeof config?.url === 'string' && config.url.trim()
+            ? { url: config.url.trim(), maxDistance: Infinity, label: config.label || '' }
+            : null
+    }
+    return levels.find((level) => distance <= (Number(level.maxDistance) || Infinity)) || levels[levels.length - 1]
+}
+
+export async function loadBaseLayer(config, distance = 0) {
+    const level = pickBaseLayerLevel(config, distance)
+    if (!level) return null
     // 走 `three/addons` 别名：app 的 vite 配置把 three 固定到 build/three.module.js，
     // 子路径只能通过 addons 映射解析。
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
     const loader = new GLTFLoader()
-    const gltf = await loader.loadAsync(config.url.trim())
+    const gltf = await loader.loadAsync(level.url)
     const scene = gltf.scene || gltf.scenes?.[0]
     if (!scene) return null
     const scale = Number(config.metersPerUnit) > 0 ? Number(config.metersPerUnit) : 1
@@ -27,5 +46,7 @@ export async function loadBaseLayer(config) {
             child.receiveShadow = true
         }
     })
+    scene.userData.baseLayerUrl = level.url
+    scene.userData.baseLayerLabel = level.label || config.label || level.url
     return scene
 }

@@ -13,7 +13,7 @@ import { createLandscape } from '../../common/landscape'
 import { createWeatherEffects, environmentStyle } from '../../common/environment'
 import { createStationMarker } from './stations'
 import { createObjectMarker } from './objects'
-import { isBaseLayerConfigured, loadBaseLayer } from '../../common/baseLayer'
+import { isBaseLayerConfigured, loadBaseLayer, pickBaseLayerLevel } from '../../common/baseLayer'
 import { boxCorners, fitPerspectiveView, stationViewBounds, suspendFlightDamping } from './camera.js'
 import { labelViewport, layoutStationLabel } from './labels.js'
 import { CRUISE_VIEWS, EMBEDDED_OVERVIEW_VIEW, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
@@ -744,18 +744,25 @@ function buildFlowParticles() {
 }
 
 let baseLayerGroup = null
+let baseLayerCheckAt = 0
 let fusionPlane = null
 let fusionVideo = null
 
-/** 实景底板：配置了 GLB 才加载，未配置就继续用示意地形并明确告知。 */
-async function syncBaseLayer() {
+/**
+ * 实景底板：配置了 GLB 才加载，未配置就继续用示意地形并明确告知。
+ * 配置了 levels 时按相机到坝体的距离选层，避免一次加载最高精度。
+ */
+async function syncBaseLayer(distance = 0) {
     const config = props.baseLayer || {}
     if (!isBaseLayerConfigured(config)) {
         emit('base-layer', { loaded: false, label: config.label || '', reason: '未配置实景底板，当前为程序化示意地形' })
         return
     }
+    const level = pickBaseLayerLevel(config, distance)
+    if (!level) return
+    if (baseLayerGroup?.userData?.baseLayerUrl === level.url) return
     try {
-        const scene = await loadBaseLayer(config)
+        const scene = await loadBaseLayer(config, distance)
         if (!scene) throw new Error('模型中没有可用场景')
         if (baseLayerGroup) {
             disposeNode(baseLayerGroup)
@@ -764,7 +771,7 @@ async function syncBaseLayer() {
         baseLayerGroup = scene
         baseLayerGroup.name = 'base-layer'
         root.add(baseLayerGroup)
-        emit('base-layer', { loaded: true, label: config.label || config.url })
+        emit('base-layer', { loaded: true, label: scene.userData.baseLayerLabel || config.label || level.url })
     } catch (error) {
         emit('base-layer', { loaded: false, label: config.label || '', reason: `实景底板加载失败：${error?.message || error}` })
     }
@@ -1212,6 +1219,14 @@ onMounted(async () => {
         updateObjectGround(nowMs)
         updateObjectLabels(nowMs)
         updateFlowParticles(Math.min(dt, 0.1))
+        if (props.baseLayer?.levels?.length && nowMs - baseLayerCheckAt > 2000) {
+            baseLayerCheckAt = nowMs
+            const camNow = activeCamera()
+            if (camNow) {
+                const center = damBounds.getCenter(new THREE.Vector3())
+                syncBaseLayer(camNow.position.distanceTo(center))
+            }
+        }
 
         // 水面着色器
         lakeMaterial.uniforms.uTime.value = t
