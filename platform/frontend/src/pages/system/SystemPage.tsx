@@ -1,5 +1,5 @@
 import { CheckCircleOutlined, ReloadOutlined, WarningOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, Descriptions, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../api/client';
@@ -14,6 +14,31 @@ interface Health {
   app: string;
   version: string;
 }
+
+interface JobHealth {
+  name: string;
+  label: string;
+  enabled: boolean;
+  disabled_reason: string | null;
+  interval_minutes: number;
+  status: string;
+  status_label: string;
+  lease_owner: string | null;
+  lease_expires_at: string | null;
+  lease_alive: boolean;
+  last_output_at: string | null;
+  last_output_label: string | null;
+  output_age_minutes: number | null;
+  output_tracked: boolean;
+}
+
+interface JobsPayload {
+  now: string;
+  jobs: JobHealth[];
+  note: string;
+}
+
+const JOB_STATUS_COLOR: Record<string, string> = { ok: 'success', stale: 'error', expired: 'error', missing: 'warning', idle: 'processing', disabled: 'default' };
 
 interface Meta {
   app: string;
@@ -88,6 +113,7 @@ export function SystemPage() {
   const [metricsError, setMetricsError] = useState('');
   const health = useQuery({ queryKey: ['system-health'], queryFn: () => api<Health>('/api/health'), refetchInterval: 30_000 });
   const meta = useQuery({ queryKey: ['system-meta'], queryFn: () => api<Meta>('/api/meta') });
+  const jobs = useQuery({ queryKey: ['system-jobs'], queryFn: () => api<JobsPayload>('/api/system/jobs'), refetchInterval: 60_000 });
   const online = stations.filter((station) => station.status === 'online').length;
 
   async function loadMetrics() {
@@ -111,7 +137,7 @@ export function SystemPage() {
       <PageHeader
         title="系统状态"
         description="版本、数据库、接入规模与运行指标；用于现场排障和交付验收"
-        extra={<Space><Button icon={<ReloadOutlined />} onClick={() => { void health.refetch(); void loadMetrics(); }}>刷新</Button><Button onClick={() => void loadMetrics()}>读取运行指标</Button></Space>}
+        extra={<Space><Button icon={<ReloadOutlined />} onClick={() => { void health.refetch(); void jobs.refetch(); void loadMetrics(); }}>刷新</Button><Button onClick={() => void loadMetrics()}>读取运行指标</Button></Space>}
       />
       {health.isError && <Alert className="section-row" type="error" showIcon message="健康检查失败" description={health.error instanceof Error ? health.error.message : '服务不可达'} />}
       <Row gutter={[16, 16]}>
@@ -129,6 +155,37 @@ export function SystemPage() {
           <Descriptions.Item label="检查时间">{health.dataUpdatedAt ? formatBusinessTime(new Date(health.dataUpdatedAt).toISOString()) : '—'}</Descriptions.Item>
           <Descriptions.Item label="数据库类型">{health.data?.database === 'ok' ? '连接正常' : '连接异常'}</Descriptions.Item>
         </Descriptions>
+      </Card>
+      <Card
+        className="section-row"
+        title="后台任务"
+        extra={<Space wrap>{jobs.data && <Typography.Text type="secondary">检查时间 {formatBusinessTime(jobs.data.now)}</Typography.Text>}{jobs.data?.jobs.some((job) => ['stale', 'expired', 'missing'].includes(job.status)) && <Tag color="error">有任务需要处理</Tag>}</Space>}
+      >
+        {jobs.isError ? <Alert type="error" showIcon message="后台任务状态读取失败" description={jobs.error instanceof Error ? jobs.error.message : '请求失败'} /> : (
+          <>
+            <Table<JobHealth>
+              rowKey="name"
+              size="small"
+              loading={jobs.isLoading}
+              pagination={false}
+              dataSource={jobs.data?.jobs || []}
+              locale={{ emptyText: '未登记后台任务' }}
+              columns={[
+                { title: '任务', dataIndex: 'label', width: 140 },
+                { title: '状态', dataIndex: 'status_label', width: 170, render: (value: string, row) => <Tag color={JOB_STATUS_COLOR[row.status] || 'default'}>{value}</Tag> },
+                { title: '执行周期', dataIndex: 'interval_minutes', width: 110, render: (value: number) => `每 ${value} 分钟` },
+                { title: '最近产出', dataIndex: 'last_output_at', width: 190, render: (value: string | null, row) => {
+                  if (!row.output_tracked) return <Typography.Text type="secondary">未在本地留痕</Typography.Text>;
+                  if (!value) return <Typography.Text type="secondary">尚无产出记录</Typography.Text>;
+                  return `${formatBusinessTime(value)}（${row.output_age_minutes} 分钟前）`;
+                } },
+                { title: '租约到期', dataIndex: 'lease_expires_at', width: 190, render: (value: string | null, row) => value ? <Space size={4}><span>{formatBusinessTime(value)}</span>{row.lease_alive ? <Tag color="success">续租中</Tag> : <Tag>已过期</Tag>}</Space> : <Typography.Text type="secondary">未持有</Typography.Text> },
+                { title: '说明', render: (_value: unknown, row) => row.disabled_reason || (row.status === 'stale' ? '循环仍在续租，但没有新的产出留痕，检查任务日志' : '—') },
+              ]}
+            />
+            <Typography.Paragraph type="secondary" className="boundary-note">{jobs.data?.note || '租约表示循环进程是否还在续租；产出时间来自各任务自己的留痕表。'}</Typography.Paragraph>
+          </>
+        )}
       </Card>
       <Card className="section-row" title="已接入能力" extra={<Tag color="success">{meta.data?.implemented?.length || 0} 项</Tag>}>
         <Space wrap>{(meta.data?.implemented || []).map((item) => <Tag key={item} title={item}>{capabilityLabel(item)}</Tag>)}</Space>

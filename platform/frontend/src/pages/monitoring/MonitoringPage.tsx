@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DownloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, download, exportCsv } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { useSite } from '../../sites/SiteProvider';
 import { useAuth } from '../../auth/AuthProvider';
@@ -16,7 +16,12 @@ import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display'
 import { StationComparison } from './StationComparison';
 import { businessTimestamp, monitoringStations, monitoringWindow, stationSummary } from './comparison';
 
-const RANGES = [{ value: 24, label: '最近 24 小时' }, { value: 72, label: '最近 3 天' }, { value: 168, label: '最近 7 天' }];
+const RANGES = [{ value: 6, label: '最近 6 小时' }, { value: 24, label: '最近 24 小时' }, { value: 72, label: '最近 3 天' }, { value: 168, label: '最近 7 天' }];
+
+function rangeLabel(hours: number): string {
+  if (hours < 24) return `最近 ${hours} 小时`;
+  return hours === 24 ? '最近 24 小时' : `最近 ${hours / 24} 天`;
+}
 
 const QUALITY_LABELS: Record<string, string> = { ok: '正常', suspect: '可疑', bad: '已剔除' };
 
@@ -54,6 +59,14 @@ type StorageStatus = {
   fill_ratio_pct: number | null;
   fill_ratio_reference: string | null;
   over_flood_limit_m: number | null;
+  level_24h_ago: number | null;
+  level_24h_ago_ts: string | null;
+  level_change_24h_m: number | null;
+  storage_change_24h_wan_m3: number | null;
+  outflow_m3s: number | null;
+  outflow_source: string | null;
+  outflow_source_label: string | null;
+  outflow_ts: string | null;
   reason: string | null;
   warning: string | null;
   note: string;
@@ -87,6 +100,8 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   }
   const [rawOpen, setRawOpen] = React.useState(false);
   const [rainMethod, setRainMethod] = React.useState<'arithmetic' | 'thiessen'>('arithmetic');
+  const [sortByRisk, setSortByRisk] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const [qualityTaskLoading, setQualityTaskLoading] = React.useState(false);
   const queryClient = useQueryClient();
   const selected = candidates.find((item) => item.id === stationId) || candidates[0];
@@ -177,22 +192,93 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     chartData.push([time, point.value]);
   });
   const isRainfall = selected?.metric === 'rainfall';
+  const flood = site?.flood_limit_level ?? null;
+  const showFloodLine = flood !== null && Boolean(selected && ['water_level', 'water_level_up'].includes(selected.metric));
+  // 汛限可能远在过程线之外：不为了画线强行拉伸纵轴，否则水位变化会被压平，改为显式说明。
+  const floodOutOfRange = showFloodLine && values.length > 0 && (flood! > max + padding || flood! < min - padding);
+  const measuredCount = points.length;
+  const firstValue = measuredCount ? points[0].value : undefined;
+  const levelDelta = !isRainfall && measuredCount >= 2 ? (lastPoint?.value ?? 0) - (firstValue ?? 0) : null;
+  const levelRate = levelDelta !== null && hours > 0 ? levelDelta / hours : null;
   const option = {
     animation: false,
     tooltip: { trigger: 'axis', valueFormatter: (value: unknown) => formatValue(value, decimals, unit) },
     grid: { left: 8, right: 12, top: 28, bottom: 28, containLabel: true },
     xAxis: { type: 'time', boundaryGap: false, axisLabel: { hideOverlap: true, formatter: (value: number) => formatBusinessTime(new Date(value).toISOString()).slice(hours <= 24 ? 11 : 5) } },
     yAxis: { type: 'value', name: unit || undefined, min: isRainfall ? 0 : values.length ? min - padding : undefined, max: values.length ? max + padding : undefined, axisLabel: { formatter: (value: number) => value.toFixed(decimals) } },
-    series: [{ type: isRainfall ? 'bar' : 'line', smooth: false, showSymbol: trustedPoints.length < 80, data: chartData, connectNulls: false, areaStyle: { opacity: .12 }, lineStyle: { width: 2, color: '#0f6b87' }, itemStyle: { color: '#0f6b87' } }],
+    series: [{
+      type: isRainfall ? 'bar' : 'line', smooth: false, showSymbol: trustedPoints.length < 80, data: chartData, connectNulls: false, areaStyle: { opacity: .12 }, lineStyle: { width: 2, color: '#0f6b87' }, itemStyle: { color: '#0f6b87' },
+      ...(showFloodLine ? { markLine: { silent: true, symbol: 'none', label: { formatter: `汛限 ${flood!.toFixed(2)}`, position: 'insideEndTop' }, lineStyle: { color: '#d98b1f', type: 'dashed' }, data: [{ yAxis: flood! }] } } : {}),
+    }],
   };
   const description = kind === 'rain' ? '全站水位、流量与雨量同屏对比，异常可追溯至单站分析' : '渗流、变形与环境量同屏对比，未接入项目不填充模拟值';
+  // 单站统计按指标给出真正关心的量：水位看涨落与涨落率，雨量看时段累计。
+  const detailStats: Array<{ label: string; value: string; suffix?: string }> = isRainfall
+    ? [
+        { label: '时段累计', value: formatValue(series.data?.window_total, 1), suffix: series.data?.window_total != null ? 'mm' : undefined },
+        { label: '最新时段值', value: formatValue(latestPoint?.value, decimals), suffix: latestPoint ? unit : undefined },
+        { label: '时段最小', value: formatValue(values.length ? min : undefined, decimals), suffix: values.length ? unit : undefined },
+        { label: '时段最大', value: formatValue(values.length ? max : undefined, decimals), suffix: values.length ? unit : undefined },
+        { label: '有效样本', value: String(values.length), suffix: '条' },
+      ]
+    : [
+        { label: '最新值', value: formatValue(latestPoint?.value, decimals), suffix: latestPoint ? unit : undefined },
+        { label: `涨落量（${rangeLabel(hours)}）`, value: levelDelta === null ? '暂无数据' : `${levelDelta >= 0 ? '+' : ''}${formatValue(levelDelta, decimals)}`, suffix: levelDelta === null ? undefined : unit },
+        { label: '涨落率', value: levelRate === null ? '暂无数据' : `${levelRate >= 0 ? '+' : ''}${formatValue(levelRate, Math.max(decimals, 3))}`, suffix: levelRate === null ? undefined : `${unit}/h` },
+        { label: '时段最小', value: formatValue(values.length ? min : undefined, decimals), suffix: values.length ? unit : undefined },
+        { label: '时段最大', value: formatValue(values.length ? max : undefined, decimals), suffix: values.length ? unit : undefined },
+        { label: '有效样本', value: String(values.length), suffix: '条' },
+      ];
   const qualityIssues = qualityScan.data?.issues || [];
+  const siteStations = stations.filter((station) => station.site_id === siteId);
+  const offlineCount = siteStations.filter((station) => station.status !== 'online').length;
   const qualityCounts = {
     threshold: qualityIssues.filter((issue) => (issue.reasons || []).some((reason) => reason.includes('量程'))).length,
     jump: qualityIssues.filter((issue) => (issue.reasons || []).some((reason) => reason.includes('突跳'))).length,
     flat: qualityIssues.filter((issue) => (issue.reasons || []).some((reason) => reason.includes('不变'))).length,
-    offline: stations.filter((station) => station.status !== 'online').length,
+    offline: offlineCount,
   };
+  // 首屏结论条：只用已取到的真实响应拼句，缺哪段就如实写缺，不补零也不猜。
+  const waterGap = storage.data?.over_flood_limit_m;
+  const areal24h = areal.data?.window_totals?.['24h'];
+  const conclusionItems: Array<{ text: React.ReactNode; tone?: 'danger' | 'warn' }> = [];
+  if (kind === 'rain') {
+    if (storage.data?.current_level == null) {
+      conclusionItems.push({ text: <>当前水位 <b>暂无有效观测</b></> });
+    } else if (waterGap != null && waterGap >= 0) {
+      conclusionItems.push({ text: <>当前水位 <b>{formatValue(storage.data.current_level, 2, 'm')}</b>，已超汛限 <b>{formatValue(waterGap, 2, 'm')}</b></>, tone: 'danger' });
+    } else if (waterGap != null) {
+      conclusionItems.push({ text: <>当前水位 <b>{formatValue(storage.data.current_level, 2, 'm')}</b>，距汛限 <b>{formatValue(Math.abs(waterGap), 2, 'm')}</b></> });
+    } else {
+      conclusionItems.push({ text: <>当前水位 <b>{formatValue(storage.data.current_level, 2, 'm')}</b>，汛限未登记</> });
+    }
+    conclusionItems.push(areal24h != null
+      ? { text: <>近 24 小时面雨量 <b>{formatValue(areal24h, 1, 'mm')}</b>{rain24hGrade ? `（${rain24hGrade.label}）` : ''}</> }
+      : { text: <>近 24 小时面雨量 <b>暂无有效观测</b></> });
+  }
+  conclusionItems.push({ text: <>本页测站 <b>{candidates.length}</b> 个，离线 <b>{candidates.filter((station) => station.status !== 'online').length}</b> 个</>, tone: candidates.some((station) => station.status !== 'online') ? 'warn' : undefined });
+  conclusionItems.push({ text: <>近 24 小时待复核 <b>{qualityScan.isError ? '读取失败' : `${qualityIssues.length} 条`}</b></>, tone: qualityIssues.length ? 'warn' : undefined });
+  async function exportWindow() {
+    if (!siteId) return;
+    setExporting(true);
+    try {
+      await download(`/api/monitoring/export?site_id=${siteId}&hours=${hours}`, `水情监测-${rangeLabel(hours)}.csv`);
+      message.success('已导出本站时段观测（含质量标记）');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '导出失败');
+    } finally {
+      setExporting(false);
+    }
+  }
+  function exportCompleteness() {
+    const rows = completeness.data?.stations || [];
+    if (!rows.length) return;
+    exportCsv(
+      `到报率-${rangeLabel(hours)}.csv`,
+      ['测站', '指标', '采样间隔(分钟)', '应有', '实际', '缺报', '完整率', '最新值', '单位', '最后到报'],
+      rows.map((row) => [row.name, enumLabel(row.metric), row.interval_minutes, row.expected, row.actual, row.missing, `${(row.rate * 100).toFixed(1)}%`, row.latest_value, row.unit, row.last_seen_at]),
+    );
+  }
   async function createQualityTask() {
     if (!siteId) return;
     setQualityTaskLoading(true);
@@ -236,13 +322,21 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     }
   }
   return <div className="page-wrap"><PageHeader title={kind === 'rain' ? '水情监测' : '安全监测'} description={description} extra={<Space wrap>{view === 'detail' && <Select aria-label="选择监测测站" value={selected?.id} onChange={setStationId} options={candidates.map((item: Station) => ({ value: item.id, label: item.name }))} placeholder="选择测站" style={{ minWidth: 180 }} />}<Select aria-label="监测时间范围" value={hours} onChange={setHours} options={RANGES} style={{ minWidth: 140 }} />{view === 'detail' && <Button onClick={() => setRawOpen(true)} disabled={!selected}>原始报文</Button>}</Space>} />
-    <div className="monitor-view-controls"><Segmented aria-label="监测展示方式" value={view} onChange={(value) => setView(String(value))} options={[{ label: '全站同屏', value: 'all' }, { label: '单站分析', value: 'detail' }]} /><Space wrap><Typography.Text type="secondary">{candidates.length} 个测站 · 仅统计质量正常观测 · 截至 {formatBusinessTime(observationWindow.end)}</Typography.Text><Button size="small" onClick={() => { setClock(Date.now()); void queryClient.invalidateQueries({ queryKey: ['series', siteId] }); }}>刷新观测</Button></Space></div>
+    <div className="monitor-view-controls"><Segmented aria-label="监测展示方式" value={view} onChange={(value) => setView(String(value))} options={[{ label: '全站同屏', value: 'all' }, { label: '单站分析', value: 'detail' }]} /><Space wrap>{view === 'all' && <Segmented size="small" aria-label="测站排序" value={sortByRisk ? 'risk' : 'default'} onChange={(value) => setSortByRisk(value === 'risk')} options={[{ label: '默认排序', value: 'default' }, { label: '按风险排序', value: 'risk' }]} />}<Typography.Text type="secondary">{candidates.length} 个测站 · 仅统计质量正常观测 · 截至 {formatBusinessTime(observationWindow.end)}</Typography.Text><Button size="small" loading={exporting} onClick={() => void exportWindow()}>导出时段 CSV</Button><Button size="small" onClick={() => { setClock(Date.now()); void queryClient.invalidateQueries({ queryKey: ['series', siteId] }); }}>刷新观测</Button></Space></div>
+    <div className="monitor-conclusion" role="status" aria-label="水情结论">
+      {conclusionItems.map((item, index) => (
+        <React.Fragment key={index}>
+          {index > 0 && <span className="monitor-summary-sep" aria-hidden />}
+          <span className={`monitor-summary-item${item.tone ? ` is-${item.tone}` : ''}`}>{item.text}</span>
+        </React.Fragment>
+      ))}
+    </div>
     {kind === 'rain' && (
       <Card
         className="section-row"
         size="small"
         title="当前水情 · 蓄量与调蓄"
-        extra={<Space wrap>{storage.data && <Tag color={storage.data.curve_available ? (storage.data.curve_calibrated ? 'success' : 'warning') : 'default'}>{storage.data.curve_available ? (storage.data.curve_calibrated ? '库容曲线已率定' : '库容曲线未率定') : '未录入库容曲线'}</Tag>}{storage.data?.current_level_ts && <Typography.Text type="secondary">水位观测 {formatBusinessTime(storage.data.current_level_ts)}</Typography.Text>}</Space>}
+        extra={<Space wrap>{storage.data && <Tag color={storage.data.curve_available ? (storage.data.curve_calibrated ? 'success' : 'warning') : 'default'}>{storage.data.curve_available ? (storage.data.curve_calibrated ? '库容曲线已率定' : '库容曲线未率定') : '未录入库容曲线'}</Tag>}{storage.data?.current_level_ts && <Typography.Text type="secondary">水位观测 {formatBusinessTime(storage.data.current_level_ts)}</Typography.Text>}<Button size="small" onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button></Space>}
       >
         {storage.isError ? <Alert type="error" showIcon message="蓄量读取失败" description={storage.error instanceof Error ? storage.error.message : '请求失败，请稍后重试'} /> : (
           <>
@@ -260,6 +354,23 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
                   : <Typography.Text type="secondary">距汛限 {formatValue(Math.abs(storage.data.over_flood_limit_m), 2, 'm')}</Typography.Text>)}
               </Col>
             </Row>
+            <Row gutter={[16, 16]} className="section-row">
+              <Col xs={12} xl={6}>
+                <Statistic title="24 小时水位变化" value={storage.data?.level_change_24h_m ?? '—'} precision={2} suffix={storage.data?.level_change_24h_m != null ? 'm' : undefined} valueStyle={{ color: (storage.data?.level_change_24h_m ?? 0) > 0 ? '#c9403a' : undefined }} />
+                <Typography.Text type="secondary">{storage.data?.level_24h_ago_ts ? `对比 ${formatBusinessTime(storage.data.level_24h_ago_ts)}` : '无 24 小时前同站观测'}</Typography.Text>
+              </Col>
+              <Col xs={12} xl={6}>
+                <Statistic title="24 小时蓄量变化" value={storage.data?.storage_change_24h_wan_m3 ?? '—'} precision={1} suffix={storage.data?.storage_change_24h_wan_m3 != null ? '万m³' : undefined} />
+              </Col>
+              <Col xs={12} xl={6}>
+                <Statistic title="当前出库流量" value={storage.data?.outflow_m3s ?? '—'} precision={2} suffix={storage.data?.outflow_m3s != null ? 'm³/s' : undefined} />
+                <Typography.Text type="secondary">{storage.data?.outflow_source_label || '无实测流量站，也未配置水位—流量曲线'}</Typography.Text>
+              </Col>
+              <Col xs={12} xl={6}>
+                <Statistic title="当前库容（汛限对应）" value={storage.data?.flood_storage_wan_m3 ?? '—'} precision={1} suffix={storage.data?.flood_storage_wan_m3 != null ? '万m³' : undefined} />
+                <Typography.Text type="secondary">{storage.data?.total_capacity_wan_m3 != null ? `总库容 ${formatValue(storage.data.total_capacity_wan_m3, 0, '万m³')}` : '总库容未登记'}</Typography.Text>
+              </Col>
+            </Row>
             {storage.data && !storage.data.available && <Space wrap className="section-row"><Typography.Text type="secondary">{storage.data.reason}</Typography.Text><Button size="small" onClick={() => navigate('/capacity')}>去录入库容曲线</Button></Space>}
             {storage.data?.warning && <Alert className="section-row" type="warning" showIcon message={storage.data.warning} />}
             <Typography.Paragraph className="boundary-note" type="secondary">{storage.data?.note || '蓄量按已录入库容曲线插值，未率定曲线只用于估算。'}</Typography.Paragraph>
@@ -267,13 +378,13 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
         )}
       </Card>
     )}
-    {view === 'all' && <StationComparison stations={candidates} siteId={siteId} hours={hours} windowStart={observationWindow.start} windowEnd={observationWindow.end} flood={site?.flood_limit_level ?? null} onInspect={setStationId} />}
+    {view === 'all' && <StationComparison stations={candidates} siteId={siteId} hours={hours} windowStart={observationWindow.start} windowEnd={observationWindow.end} flood={site?.flood_limit_level ?? null} sortByRisk={sortByRisk} onInspect={setStationId} />}
     {kind === 'safety' && <Card size="small" className="section-row" title="监测项目覆盖"><Space wrap>{safetyCoverage.map((item) => <Tag key={item.metric} color={item.count ? 'success' : 'default'}>{item.label}：{item.count ? `${item.count} 个测点` : '未接入'}</Tag>)}</Space><Typography.Paragraph type="secondary" className="boundary-note">渗流量和环境量未接入时只显示“未接入”，不用推算值代替实测；接入后按测点展示过程线。</Typography.Paragraph></Card>}
-    {view === 'detail' && (!selected ? <Card><Empty description="暂无对应测站" /></Card> : <><Card title={<Space wrap>{`${selected.name} · ${enumLabel(selected.metric_label || selected.metric)}`}{selected.type === 'video' && <Tag color="cyan">视频水位</Tag>}</Space>} extra={<Space wrap>{sources.map((source) => <Tag key={source} color={source === 'video' ? 'cyan' : undefined}>{sourceLabels[source] || enumLabel(source)}</Tag>)}<Tag color="blue">单位 {unit || '—'}</Tag><Typography.Text type="secondary">{hours === 24 ? '最近 24 小时' : `最近 ${hours / 24} 天`}</Typography.Text></Space>} loading={series.isLoading}>{stale && <Alert className="section-row" type="error" showIcon message={`数据已中断 ${staleMinutes} 分钟`} description={`最后一条有效观测 ${formatBusinessTime(lastPoint?.ts)}，请检查设备供电、通信或补传。`} />}<div className="chart-shell" ref={containerRef}>{series.isError ? <Alert type="error" showIcon message="监测数据加载失败" description="请检查测站权限或稍后重试。" /> : points.length === 0 ? <Empty description="当前时间范围暂无有效观测" /> : <ReactECharts ref={chartRef} option={option} style={{ height: 'clamp(280px, 44vh, 390px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />}</div></Card><Space wrap className="boundary-note">{series.data?.truncated && <Tag color="warning">图示最近 {points.length}/{series.data.sample_count} 条有效观测，范围统计仅对应图示样本</Tag>}{kind !== 'rain' && <Tag color={gaps ? 'warning' : 'default'}>长采样间隔 {gaps} 处</Tag>}<Tag color={abnormal.length ? 'warning' : 'default'}>已标记异常 {quality.isError ? '读取失败' : `${abnormal.length} 条`}</Tag>{qualityIssues.length > 0 && <Tag color="warning">近 24 小时全库扫描发现 {qualityIssues.length} 条待复核（不限于当前测站）</Tag>}{abnormal.length > 0 && <Typography.Text type="secondary">异常观测未进入统计与过程线</Typography.Text>}{latestJump && <Tag color="warning">末点疑似跳变，保留原值待人工复核（{formatValue(lastPoint?.value, decimals)} {unit}）</Tag>}{stale && <Tag color="error">数据已中断 {staleMinutes} 分钟</Tag>}</Space><Row gutter={[16, 16]} className="section-row">{[['最新值', latestPoint?.value], ['最小值', values.length ? min : undefined], ['最大值', values.length ? max : undefined], ['样本数', values.length]].map(([title, value]) => <Col xs={12} xl={6} key={String(title)}><Card><Statistic title={title as string} value={title === '样本数' ? (value ?? 0) : formatValue(value, decimals)} suffix={title === '样本数' ? '条' : typeof value === 'number' ? unit : undefined} /></Card></Col>)}</Row><Typography.Paragraph className="boundary-note" type="secondary">数据时间：{points.length ? `${formatBusinessTime(points[0].ts)} 至 ${formatBusinessTime(points.at(-1)?.ts)}` : '暂无数据'}{stale ? `（最后数据距现在 ${staleMinutes} 分钟）` : ''}</Typography.Paragraph></>)}
+    {view === 'detail' && (!selected ? <Card><Empty description="暂无对应测站" /></Card> : <><Card title={<Space wrap>{`${selected.name} · ${enumLabel(selected.metric_label || selected.metric)}`}{selected.type === 'video' && <Tag color="cyan">视频水位</Tag>}</Space>} extra={<Space wrap>{sources.map((source) => <Tag key={source} color={source === 'video' ? 'cyan' : undefined}>{sourceLabels[source] || enumLabel(source)}</Tag>)}<Tag color="blue">单位 {unit || '—'}</Tag>{floodOutOfRange && <Tag color="warning">汛限 {flood!.toFixed(2)} m 在纵轴范围外，未强制拉伸纵轴</Tag>}<Typography.Text type="secondary">{rangeLabel(hours)}</Typography.Text></Space>} loading={series.isLoading}>{stale && <Alert className="section-row" type="error" showIcon message={`数据已中断 ${staleMinutes} 分钟`} description={`最后一条有效观测 ${formatBusinessTime(lastPoint?.ts)}，请检查设备供电、通信或补传。`} />}<div className="chart-shell" ref={containerRef}>{series.isError ? <Alert type="error" showIcon message="监测数据加载失败" description="请检查测站权限或稍后重试。" /> : points.length === 0 ? <Empty description="当前时间范围暂无有效观测" /> : <ReactECharts ref={chartRef} option={option} style={{ height: 'clamp(280px, 44vh, 390px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />}</div></Card><Space wrap className="boundary-note">{series.data?.truncated && <Tag color="warning">图示最近 {points.length}/{series.data.sample_count} 条有效观测，范围统计仅对应图示样本</Tag>}{kind !== 'rain' && <Tag color={gaps ? 'warning' : 'default'}>长采样间隔 {gaps} 处</Tag>}<Tag color={abnormal.length ? 'warning' : 'default'}>已标记异常 {quality.isError ? '读取失败' : `${abnormal.length} 条`}</Tag>{qualityIssues.length > 0 && <Tag color="warning">近 24 小时全库扫描发现 {qualityIssues.length} 条待复核（不限于当前测站）</Tag>}{abnormal.length > 0 && <Typography.Text type="secondary">异常观测未进入统计与过程线</Typography.Text>}{latestJump && <Tag color="warning">末点疑似跳变，保留原值待人工复核（{formatValue(lastPoint?.value, decimals)} {unit}）</Tag>}{stale && <Tag color="error">数据已中断 {staleMinutes} 分钟</Tag>}</Space><Row gutter={[16, 16]} className="section-row">{detailStats.map((item) => <Col xs={12} xl={4} key={item.label}><Card size="small"><Statistic title={item.label} value={item.value} suffix={item.suffix} /></Card></Col>)}</Row><Typography.Paragraph className="boundary-note" type="secondary">数据时间：{points.length ? `${formatBusinessTime(points[0].ts)} 至 ${formatBusinessTime(points.at(-1)?.ts)}` : '暂无数据'}{stale ? `（最后数据距现在 ${staleMinutes} 分钟）` : ''}</Typography.Paragraph></>)}
       {kind === 'rain' && (
         <Card
           className="section-row"
-          title={`面雨量 · 近 ${hours} 小时`}
+          title={`面雨量 · ${rangeLabel(hours)}`}
           extra={<Segmented size="small" value={rainMethod} onChange={(value) => setRainMethod(value as 'arithmetic' | 'thiessen')} options={[{ label: '算术平均', value: 'arithmetic' }, { label: '泰森多边形', value: 'thiessen' }]} />}
         >
           {areal.isError ? <Alert type="error" showIcon message="面雨量估算失败" /> : !areal.data?.available ? (
@@ -323,8 +434,8 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
       <details className="monitor-advanced" key={view} open={view === 'detail' ? true : undefined}><summary>数据完整率、质量巡检与人工复核</summary>
       <Card
         className="section-row"
-        title={`到报率 / 完整率 · 近 ${hours} 小时`}
-        extra={completeness.data?.average_rate !== null && completeness.data?.average_rate !== undefined ? <Tag color={completeness.data.average_rate >= 0.95 ? 'success' : completeness.data.average_rate >= 0.8 ? 'warning' : 'error'}>平均 {(completeness.data.average_rate * 100).toFixed(0)}%</Tag> : undefined}
+        title={`到报率 / 完整率 · ${rangeLabel(hours)}`}
+        extra={<Space wrap>{completeness.data?.average_rate !== null && completeness.data?.average_rate !== undefined ? <Tag color={completeness.data.average_rate >= 0.95 ? 'success' : completeness.data.average_rate >= 0.8 ? 'warning' : 'error'}>平均 {(completeness.data.average_rate * 100).toFixed(0)}%</Tag> : null}<Button size="small" icon={<DownloadOutlined />} disabled={!completeness.data?.stations?.length} onClick={exportCompleteness}>导出 CSV</Button></Space>}
       >
         {completeness.isError ? <Alert type="error" showIcon message="到报率加载失败" /> : (
           <>
@@ -361,7 +472,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
           <Tag color={qualityCounts.threshold ? 'error' : 'default'}>超阈值/量程 {qualityCounts.threshold}</Tag>
           <Tag color={qualityCounts.jump ? 'warning' : 'default'}>数据突变 {qualityCounts.jump}</Tag>
           <Tag color={qualityCounts.flat ? 'warning' : 'default'}>连续不变 {qualityCounts.flat}</Tag>
-          <Tag color={qualityCounts.offline ? 'error' : 'default'}>设备离线 {qualityCounts.offline}</Tag>
+          <Tag color={qualityCounts.offline ? 'error' : 'default'}>设备离线（全库） {qualityCounts.offline}</Tag>
           <Tag>已扫描 {qualityScan.data?.scanned ?? 0} 条</Tag>
         </Space>
         <Typography.Paragraph type="secondary" className="boundary-note">

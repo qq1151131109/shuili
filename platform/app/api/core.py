@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -22,6 +22,7 @@ from ..schemas import (
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
 from ..services import areal, capacity, station_status
+from ..services import forecast as forecast_service
 from ..services.alarm_engine import alarm_stats
 from ..services.metrics import label_for, unit_for
 from ..services.patch import apply_patch
@@ -560,10 +561,54 @@ def storage_status(
         "fill_ratio_pct": None,
         "fill_ratio_reference": None,
         "over_flood_limit_m": None,
+        "level_24h_ago": None,
+        "level_24h_ago_ts": None,
+        "level_change_24h_m": None,
+        "storage_change_24h_wan_m3": None,
+        "outflow_m3s": None,
+        "outflow_source": None,
+        "outflow_source_label": None,
+        "outflow_ts": None,
         "reason": None,
         "warning": None,
-        "note": "蓄量按已录入库容曲线插值；未率定曲线只用于估算，不作为调度依据。",
+        "note": "蓄量按已录入库容曲线插值；24 小时变化对比同一测站 24 小时前最近一条有效观测；未率定曲线只用于估算，不作为调度依据。",
     }
+    # 24 小时变化只与同一测站的历史观测相减，避免跨站拼接出虚假变幅。
+    level_24h_ago = None
+    if latest is not None:
+        cutoff = platform_now() - timedelta(hours=24)
+        row = db.execute(
+            select(Measurement.ts, Measurement.value)
+            .where(
+                Measurement.station_id == latest["station_id"],
+                Measurement.metric.in_(["water_level", "water_level_up"]),
+                Measurement.quality == "ok",
+                Measurement.ts <= cutoff,
+            )
+            .order_by(Measurement.ts.desc())
+            .limit(1)
+        ).first()
+        if row is not None:
+            level_24h_ago = float(row[1])
+            payload["level_24h_ago"] = level_24h_ago
+            payload["level_24h_ago_ts"] = row[0].isoformat()
+            if current_level is not None:
+                payload["level_change_24h_m"] = round(current_level - level_24h_ago, 2)
+    # 出库优先用实测流量站，实测缺失或过旧才回退水位—流量曲线，并标明来源。
+    measured_outflow = forecast_service.latest_outflow(db, site.id)
+    if measured_outflow is not None:
+        payload["outflow_m3s"] = round(float(measured_outflow[1]), 2)
+        payload["outflow_source"] = "measured"
+        payload["outflow_source_label"] = f"实测（{measured_outflow[2]}）"
+        payload["outflow_ts"] = measured_outflow[0].isoformat()
+    elif current_level is not None:
+        curve_discharge = forecast_service.discharge_curve(db, site.id)
+        if curve_discharge is not None:
+            curve_flow = float(forecast_service.curve_outflow(curve_discharge, current_level))
+            if curve_flow > 0:
+                payload["outflow_m3s"] = round(curve_flow, 2)
+                payload["outflow_source"] = "curve"
+                payload["outflow_source_label"] = "水位—流量曲线推算"
     if curve is None:
         payload["reason"] = "未录入库容曲线，蓄量与蓄满率不可用"
         return payload
@@ -576,6 +621,10 @@ def storage_status(
         return payload
     payload["available"] = True
     payload["current_storage_wan_m3"] = round(storage, 1)
+    if level_24h_ago is not None:
+        storage_24h_ago = capacity.storage_at(curve, level_24h_ago)
+        if storage_24h_ago is not None:
+            payload["storage_change_24h_wan_m3"] = round(storage - storage_24h_ago, 1)
     normal_storage = (
         capacity.storage_at(curve, site.normal_level) if site.normal_level is not None else None
     )
@@ -597,6 +646,66 @@ def storage_status(
             payload["remaining_storage_wan_m3"] = round(max(0.0, flood_storage - storage), 1)
     payload["warning"] = capacity.extrapolation_warning(curve, current_level)
     return payload
+
+
+@router.get("/monitoring/export")
+def monitoring_export(
+    site_id: int,
+    hours: int = Query(default=24, ge=1, le=24 * 31),
+    limit: int = Query(default=20000, ge=1, le=100000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """整站时段观测导出（CSV）。
+
+    导出保留全部质量标记（含可疑、已剔除）：整编需要原始记录，隐藏或改写异常值都会让台账失真。
+    超过上限时按时间正序截断，并通过响应头 X-Export-Truncated 明确告知，不静默丢数据。
+    """
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    end = platform_now()
+    start = end - timedelta(hours=hours)
+    rows = db.execute(
+        select(Measurement, Station)
+        .join(Station, Station.id == Measurement.station_id)
+        .where(Measurement.site_id == site_id, Measurement.ts >= start, Measurement.ts <= end)
+        .order_by(Measurement.ts, Station.id)
+        .limit(limit + 1)
+    ).all()
+    truncated = len(rows) > limit
+    rows = rows[:limit]
+    lines = ["时间,测站编码,测站名称,指标,单位,数值,质量,来源"]
+    for measurement, station in rows:
+        lines.append(
+            ",".join(
+                [
+                    measurement.ts.strftime("%Y-%m-%d %H:%M:%S"),
+                    _csv_cell(station.code),
+                    _csv_cell(station.name),
+                    _csv_cell(label_for(measurement.metric)),
+                    _csv_cell(unit_for(measurement.metric, station.unit)),
+                    f"{measurement.value:g}",
+                    _csv_cell(measurement.quality),
+                    _csv_cell(measurement.source),
+                ]
+            )
+        )
+    return Response(
+        content="\ufeff" + "\n".join(lines) + "\n",
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="monitoring-{site.code}-{hours}h.csv"',
+            "X-Export-Rows": str(len(rows)),
+            "X-Export-Truncated": "1" if truncated else "0",
+        },
+    )
+
+
+def _csv_cell(value: str | None) -> str:
+    text = "" if value is None else str(value)
+    return f'"{text.replace(chr(34), chr(34) * 2)}"'
 
 
 @router.get("/dashboard/timeseries", response_model=TimeseriesOut)
