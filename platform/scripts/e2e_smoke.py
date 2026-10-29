@@ -133,15 +133,19 @@ async def run_browser(base_url: str) -> dict:
 
         for view, marker in VIEWS.items():
             await page.goto(f"{base_url}/#{view}", wait_until="domcontentloaded")
-            await page.wait_for_timeout(900)
-            text = await page.locator(".console-content").inner_text()
-            if marker not in text:
-                raise AssertionError(f"页面 {view} 未出现预期内容：{marker}")
+            # 等目标文案真正出现，不用固定延时：lazy chunk 慢一点就会误报（实测同一次跑
+            # 会随机停在闸门页或视频通道页）。
+            try:
+                await page.locator(".console-content", has_text=marker).first.wait_for(timeout=15000)
+            except Exception:
+                text = await page.locator(".console-content").inner_text()
+                raise AssertionError(f"页面 {view} 未出现预期内容：{marker}；实际前 300 字：{text[:300]}")
             result["views"].append(view)
 
         await page.goto(f"{base_url}/#/meeting", wait_until="domcontentloaded")
-        await page.wait_for_timeout(900)
-        if "会商视图" not in await page.locator("body").inner_text():
+        try:
+            await page.locator("body", has_text="会商视图").first.wait_for(timeout=15000)
+        except Exception:
             raise AssertionError("会商视图未渲染")
         result["meeting"] = True
 
