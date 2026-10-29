@@ -40,6 +40,13 @@
                         <option value="auto">自适应</option><option value="balanced">流畅</option><option value="high">高清</option>
                     </select>
                 </label>
+                <div class="rt-environment-exposure">
+                    <span>视图曝光</span>
+                    <div class="rt-environment-segment" role="group" aria-label="视图曝光">
+                        <button v-for="item in exposureOptions" :key="item.value" type="button" :data-testid="`exposure-${item.value}`" :aria-pressed="exposure === item.value" @click="$emit('update:exposure', item.value)">{{ item.label }}</button>
+                    </div>
+                </div>
+                <p class="rt-environment-note">仅提亮视图，不改变时间、天气与测值。</p>
                 <details class="rt-environment-info">
                     <summary>天气来源与接入说明</summary>
                     <dl class="rt-environment-meta">
@@ -66,6 +73,7 @@ const props = defineProps({
     error: { type: String, default: '' },
     canFollow: { type: Boolean, default: false },
     quality: { type: String, default: 'balanced' },
+    exposure: { type: String, default: 'auto' },
     daylight: { type: Object, default: () => ({}) },
     timeMode: { type: String, default: 'live' },
     timePlaying: { type: Boolean, default: false },
@@ -74,8 +82,13 @@ const props = defineProps({
     timeLabel: { type: String, default: '' },
     locationLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['manual', 'update:mode', 'refresh', 'update:quality', 'update:timeMinute', 'time-play', 'time-live'])
+const emit = defineEmits(['manual', 'update:mode', 'refresh', 'update:quality', 'update:exposure', 'update:timeMinute', 'time-play', 'time-live'])
 const conditions = WEATHER_CONDITIONS
+const exposureOptions = [
+    { value: 'auto', label: '自动' },
+    { value: 'bright', label: '明亮' },
+    { value: 'original', label: '原始' },
+]
 const weatherLabel = computed(() => conditions.find((item) => item.value === props.weather.condition)?.label || '天气未知')
 const settings = ref(null)
 const toggle = ref(null)
@@ -132,6 +145,9 @@ function collapse() {
 .rt-environment .rt-weather-controls { padding-top: 4px; }
 .rt-environment-quality { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .rt-environment select { min-width: 120px; }
+.rt-environment-exposure { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.rt-environment-segment { display: flex; gap: 5px; }
+.rt-environment-segment button { min-height: 30px; padding: 3px 10px; font-size: 11px; }
 .rt-environment-info { margin-top: 12px; border-top: 1px solid rgba(179,206,207,.16); padding-top: 6px; }
 .rt-environment-info > summary { min-height: 36px; padding: 8px 0; color: #a3b6bb; cursor: pointer; font-size: 11px; }
 .rt-environment-meta { display: grid; gap: 6px; margin: 5px 0 0; font-size: 10px; }

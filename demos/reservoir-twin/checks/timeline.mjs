@@ -68,6 +68,10 @@ assert.equal(formatFrameTime(''), '暂无时间')
 // 业务时区：无时区后缀按 +08:00 解释
 assert.equal(parseTs('2026-10-27T10:00:00'), Date.parse('2026-10-27T10:00:00+08:00'))
 assert.equal(parseTs('2026-10-27T02:00:00Z'), Date.parse('2026-10-27T02:00:00Z'))
+// 面板按像素反算时刻后会直接传毫秒时间戳，数入必须原样返回。
+assert.equal(parseTs(1793008800000), 1793008800000)
+assert(Number.isNaN(parseTs(Number.NaN)), '非法毫秒时间戳返回 NaN')
+assert.equal(nearestFrameIndex([{ ts: '2026-10-27T10:00:00' }, { ts: '2026-10-27T11:00:00' }], parseTs('2026-10-27T10:40:00')), 1, '毫秒时间戳可用于最近帧定位')
 assert.deepEqual(buildTimeline(null).frames, [])
 
 const noForecast = buildTimeline({

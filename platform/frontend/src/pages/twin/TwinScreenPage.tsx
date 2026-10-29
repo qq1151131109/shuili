@@ -51,6 +51,17 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
     return () => window.removeEventListener('keydown', onKeydown);
   }, [exit]);
 
+  // 焦点在三维画布上时 Esc 落在 iframe 内，由三维应用转发出来。
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
+      const data = event.data as Record<string, unknown> | null;
+      if (data?.type === 'ros:exit-screen') exit();
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [exit, frameRef]);
+
   useEffect(() => {
     const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onChange);

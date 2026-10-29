@@ -365,7 +365,6 @@
     .rt-embedded .rt-detail, .rt-embedded .rt-camera { width: auto; margin: 0; }
     .rt-embedded .rt-alarm { top: 12px; left: 12px; right: 256px; width: auto; max-width: none; margin: 0; padding: 8px 10px; }
     .rt-embedded .rt-alarm.has-detail { right: 256px; }
-    .rt-embedded .rt-replay { left: 240px; right: 244px; bottom: 12px; width: auto; transform: none; }
     .rt-embedded .rt-footnote { display: none; }
     .rt-embedded .rt-hint { display: none; }
 }
@@ -373,27 +372,12 @@
     .rt-embedded .rt-stations { display: none; }
     .rt-embedded .rt-alarm, .rt-embedded .rt-alarm.has-detail { left: 12px; right: 256px; }
     .rt-embedded .rt-hydro-gauge { left: 12px; }
-    .rt-embedded .rt-replay { left: 12px; right: 244px; }
 }
 
-/* 平台内嵌：收起环境/视频面板，回放改为底部紧凑条，避免遮挡三维主体 */
+/* 平台内嵌：收起环境/视频面板，避免遮挡三维主体 */
 @media (min-width: 701px) {
     .rt-root.rt-embedded .rt-environment,
     .rt-root.rt-embedded .rt-camera { display: none; }
-    .rt-root.rt-embedded .rt-replay { position: absolute; left: 12px; right: 244px; bottom: 10px; width: auto; margin: 0; transform: none; padding: 8px 10px; }
-    .rt-root.rt-embedded .rt-replay-value,
-    .rt-root.rt-embedded .rt-replay-note { display: none; }
-    .rt-root.rt-embedded .rt-replay-head { align-items: center; }
-    .rt-root.rt-embedded .rt-replay-head p { margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rt-root.rt-embedded .rt-replay input[type='range'] { margin: 6px 0 0; }
-    .rt-root.rt-embedded .rt-replay-ticks { margin-top: 2px; }
-    .rt-root.rt-embedded .rt-replay-actions { margin-top: 6px; }
-    .rt-root.rt-embedded .rt-replay button,
-    .rt-root.rt-embedded .rt-replay select { min-height: 26px; }
-    .rt-root.rt-embedded .rt-replay input[type='range'] { min-height: 22px; }
-}
-@media (min-width: 1001px) {
-    .rt-root.rt-embedded .rt-replay { left: 240px; }
 }
 
 /* 平台内嵌时页头和平台标识都由平台工具栏承担，任何宽度都不重复显示 */
@@ -412,10 +396,6 @@
 .rt-root .rt-alarm b { font-size: 14px; }
 .rt-root .rt-alarm div > span { font-size: 13px; }
 .rt-root .rt-alarm small { font-size: 11px; }
-.rt-root .rt-view-light { position: absolute; left: 280px; bottom: calc(var(--rt-scenario-bottom) + var(--rt-scenario-height) + 12px); z-index: 4; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 580px); padding: 8px 10px; border: 1px solid var(--rt-line); border-radius: 8px; background: var(--rt-panel); font-size: 12px; }
-.rt-root .rt-view-light button { border: 1px solid var(--rt-line); border-radius: 5px; background: transparent; color: var(--rt-text); min-height: 30px; padding: 3px 8px; cursor: pointer; }
-.rt-root .rt-view-light button[aria-pressed='true'] { color: #b5ddcf; border-color: #83bfae; background: #28483f; }
-.rt-root .rt-view-light small { width: 100%; font-size: 11px; }
 @media (min-width: 701px) and (min-height: 641px) {
     .rt-root.rt-has-alarm .rt-alarm, .rt-root.rt-has-alarm .rt-alarm.has-detail { top: var(--rt-banner-top); left: 20px; right: 20px; width: auto; max-width: none; max-height: 94px; overflow-y: auto; margin: 0; z-index: 3; }
     .rt-root.rt-has-alarm .rt-stations, .rt-root.rt-has-alarm .rt-right-panels, .rt-root.rt-has-alarm .rt-hydro-gauge { top: calc(var(--rt-banner-top) + 106px); }
@@ -425,27 +405,16 @@
     .rt-root.rt-embedded.rt-has-alarm .rt-alarm, .rt-root.rt-embedded.rt-has-alarm .rt-alarm.has-detail { top: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 94px; overflow-y: auto; z-index: 3; }
     .rt-root.rt-embedded.rt-has-alarm .rt-stations, .rt-root.rt-embedded.rt-has-alarm .rt-right-panels, .rt-root.rt-embedded.rt-has-alarm .rt-hydro-gauge { top: 118px; }
     .rt-root.rt-embedded .rt-stations.is-collapsed { bottom: auto; }
-    /* 平台模式不暴露调试用的曝光开关：底部已有水位分带与时间轴，曝光面板会与之叠压。 */
-    .rt-root.rt-embedded .rt-view-light, .rt-root.rt-platform .rt-view-light { display: none; }
-    /* 内嵌条宽有限，图例让位给起止时刻；段标签已由右上角徽标表达。 */
-    .rt-root.rt-embedded .rt-timeline-legend { display: none; }
 }
 @media (min-width: 701px) and (max-width: 1000px) {
     .rt-root.rt-embedded .rt-stations { display: flex; width: 210px; }
     .rt-root.rt-embedded .rt-stations:not(.is-collapsed) { bottom: 230px; }
-    .rt-root.rt-embedded .rt-view-light { left: 12px; max-width: calc(100% - 268px); }
-    .rt-root:not(.rt-embedded) .rt-view-light { left: 20px; max-width: calc(100% - 300px); }
 }
 @media (max-width: 700px), (max-height: 640px) {
-    .rt-root:not(.rt-embedded) .rt-view-light { position: relative; inset: auto; max-width: none; margin: 10px; }
     .rt-root .rt-stations-toggle { min-height: 44px; }
-    .rt-root .rt-view-light button { min-height: 44px; }
-}
-@media (max-width: 700px) {
-    .rt-root.rt-embedded .rt-view-light { position: relative; inset: auto; max-width: none; margin: 10px; }
 }
 
-/* 平台模式底部信息栈：水位分带 + 时间轴同一列，避免两个绝对定位面板互相叠压。 */
+/* 平台模式底部面板：水位过程与时间轴合成一块，面板可收起。 */
 .rt-bottom-stack { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5; width: min(660px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 8px; }
 .rt-root.rt-embedded .rt-bottom-stack { left: 12px; right: 244px; bottom: 10px; width: auto; transform: none; }
 @media (min-width: 1001px) {
@@ -454,8 +423,5 @@
 .rt-root .rt-bottom-stack > * { position: static; left: auto; right: auto; bottom: auto; width: 100%; max-width: none; margin: 0; transform: none; }
 .rt-root.rt-platform { --rt-side-bottom: 215px; }
 .rt-root.rt-platform.rt-embedded { --rt-side-bottom: 200px; }
-/* 栈内面板必须回到文档流：覆盖前面按独立浮层写的绝对定位。 */
-.rt-root .rt-bottom-stack > .rt-replay,
-.rt-root.rt-embedded .rt-bottom-stack > .rt-replay { position: static; left: auto; right: auto; bottom: auto; width: 100%; max-width: none; margin: 0; transform: none; }
-/* 平台内嵌时底部信息栈更高，测点列表相应上收，避免被水位分带覆盖。 */
-.rt-root.rt-embedded.rt-platform .rt-stations { bottom: 222px; }
+/* 平台内嵌时底部面板与测点列表横向重叠，列表相应上收。 */
+.rt-root.rt-embedded.rt-platform .rt-stations { bottom: 190px; }

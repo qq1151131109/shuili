@@ -22,7 +22,7 @@
 - 页面组件按 `layouts/`、`pages/`、`components/`、`api/`、`auth/`、`sites/`、`types/` 和 `theme/` 分层；业务页面不得直接拼接全局 HTML 或复用旧式 `innerHTML` 渲染器。
 - 所有业务数据必须通过 FastAPI API 获取；不得在 React 页面伪造实时水情、预警或监测数据。未接入、示意、无数据和请求失败必须分别表达。
 - 保留现有 JWT Bearer、`ros_upload` HttpOnly 附件 Cookie、水库可见范围、RBAC、Asia/Shanghai 业务时间和 `/api` 错误语义。401 清理 React 会话，站点切换必须清理站点级查询缓存。
-- 三维孪生使用同源 `/twin-app/`（`make twin` 产物）和 scoped token；继续使用 `ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state` postMessage 协议，不能把完整登录 token 放进 iframe URL 或存入 iframe 存储。顶栏常驻大屏入口 `#/twin-screen`、平台内嵌页 `#/twin`、独立全屏页 `/twin-app/` 三个入口，以及深链 `#/twin?station=`、`#/twin-screen?station=` 和一张图三维定位都不要退化。
+- 三维孪生使用同源 `/twin-app/`（`make twin` 产物）和 scoped token；继续使用 `ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state`/`ros:exit-screen` postMessage 协议，不能把完整登录 token 放进 iframe URL 或存入 iframe 存储。顶栏常驻大屏入口 `#/twin-screen`、平台内嵌页 `#/twin`、独立全屏页 `/twin-app/` 三个入口，以及深链 `#/twin?station=`、`#/twin-screen?station=` 和一张图三维定位都不要退化。
 - 巡检照片、扫码、定位、离线队列和 `client_uuid` 幂等必须保留；迁移时兼容 `ros_inspection_queue_v1` 与 `ros_inspection_cache_v1`，不得丢弃未同步记录。
 - 预报页面必须明确标注“非专业洪水预报、不得作为调度依据”；省市上报、短信和企微未配置时只能显示未配置/未发送，不能伪造成功。
 - 不引入 CDN、远程字体、远程图标或运行时外链；静态资源必须能随离线包交付并符合 CSP。API 和附件使用同源绝对路径。

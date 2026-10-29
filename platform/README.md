@@ -147,6 +147,8 @@ make twin
 - 平台页通过 `postMessage` 完成握手：三维应用发 `ros:twin-ready`，父窗口回 `ros:auth`（5 分钟 scoped token）；父窗口还可发 `ros:focus`（定位测点）和 `ros:view`（总览/上游水尺/下游水尺/巡航/复位），三维应用回 `ros:twin-state`（平台模式、站点、当前测点、巡航、数据时间、错误）。
 - 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 scoped token，自动进入平台实时模式，并显示“返回平台”；未登录时明确显示“演示数据”，不冒充实时。
 - 平台内嵌页提供定位测点、场景视角、巡航/复位、全屏、新窗口和深链接 `#/twin?station=<三维测点>`；一张图测点卡可直接跳转到对应三维测点。
+- 底部「水位过程」面板把历史实测（实线）、最近预报（虚线）和汛限参考线画在同一张过程线上，拖动曲线即定位时刻，可收起成一行；「视图曝光」在右下角环境抽屉里，与场景画质同组。
+- 焦点在三维画布时 Esc 由三维应用转出 `ros:exit-screen`，大屏仍可用 Esc 退出。
 - 全屏大屏 `#/twin-screen` 脱离控制台外壳，顶部 46px 标题栏只保留「返回后台」（Esc 同效）、水库切换、定位测点、全屏与新窗口；内嵌页的「大屏模式」按钮会带上当前测点跳转。两个入口共用 `pages/twin/useTwinSession.ts` 的 token 与握手逻辑。
 - 三维地形/坝体/水尺为程序化示意，不是真实测绘成果；未接 DEM/倾斜摄影/BIM。闸门、坝后渗流量等未接入点位继续标注“示意（平台暂无数据）”。
 - 开发调试仍可在 TvT 基座运行 `npx cross-env FES_ENV=predev fes dev --port 8100`；修改 `demos/reservoir-twin/` 后执行 `make twin` 更新平台产物。

@@ -26,7 +26,7 @@ assert.deepEqual(errors, [])
 const compiled = compiler.compileScript(descriptor, { id: 'hydro-page-check', inlineTemplate: true })
 assert(compiled.bindings.RESERVOIR, '模板使用的 RESERVOIR 必须是 setup 绑定')
 assert.match(descriptor.template.content, /RESERVOIR\.floodLimit/)
-assert.match(descriptor.template.content, /<TimelinePanel/)
+assert.match(descriptor.template.content, /<WaterLevelPanel/)
 assert.match(descriptor.template.content, /<AlarmList/)
 const scriptContent = descriptor.scriptSetup?.content || descriptor.script?.content || ''
 assert.match(scriptContent, /buildTimeline/)
@@ -35,7 +35,7 @@ assert(/(?:RESERVOIR|_unref\(RESERVOIR\))\.floodLimit/.test(compiled.content), '
 assert.doesNotMatch(compiled.content, /_ctx\.RESERVOIR/)
 assert.match(descriptor.template.content, /:target="initialTarget"/)
 assert.doesNotMatch(descriptor.template.content, /:target="\[/, '相机 target 不能在重渲染时创建新数组')
-for (const binding of ['@preset="applyPreset"', '@toggle-play="togglePlay"', '@reset="resetScenario"', '@update="updateScenario"', '@manual="overrideWeather"', '@update:mode="overrideWeatherMode"', ':demo="hydro"', ':elapsed="elapsed"', ':weather="sceneWeather"']) {
+for (const binding of ['@preset="applyPreset"', '@toggle-play="togglePlay"', '@reset="resetScenario"', '@update="updateScenario"', '@manual="overrideWeather"', '@update:mode="overrideWeatherMode"', '@update:exposure="viewExposure = $event"', ':demo="hydro"', ':elapsed="elapsed"', ':weather="sceneWeather"']) {
     assert(descriptor.template.content.includes(binding), `模板应接线 ${binding}`)
 }
 const exposed = [

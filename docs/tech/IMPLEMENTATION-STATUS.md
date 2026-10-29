@@ -26,7 +26,7 @@
 | 技能包与 MCP | 3 个内置演示技能（SKILL.md 渐进披露）；Agent 扩展页上传/启停/删除技能包、登记/测试/启用 MCP 服务（仅服务端调用） | `/api/assistant/skills*`、`/api/assistant/mcp*`、`pages/aiextensions/ExtensionCenterPage.tsx` |
 | 管理与排障 | 用户、审计日志、系统状态、CSV 导出 | `/api/audit-logs`、`/api/health`、`/api/meta`、`/api/metrics` |
 | 多库与面雨量 | 多库横向概览；多站面雨量算术平均/格网近似泰森多边形、1/3/24h 窗口、站点权重、IDW 降雨分布网格 | `app/services/areal.py`、`/api/dashboard/multi-site`、`/api/dashboard/areal-rainfall`、`pages/monitoring/RainfallGrid.tsx` |
-| 孪生回放与定位 | 240 点快照时间轴、播放/倍速/回到实时、平台告警点击定位三维测点 | `demos/reservoir-twin/common/replay.js`、`ReplayPanel.vue`、`AlarmList.vue`；浏览器实测 + `checks/replay.mjs` |
+| 孪生回放与定位 | 48h 历史 + 预报帧序列、播放/倍速/回到实时、平台告警点击定位三维测点 | `demos/reservoir-twin/common/timeline.js`、`WaterLevelPanel.vue`、`AlarmList.vue`；浏览器实测 + `checks/timeline.mjs` |
 | 视频水尺值守（第 1 期） | 4 个水尺点位、识别记录、读数诊断、人工复核留痕、水尺标定台账、样图/上传识别（经独立 gauge 服务）；样图多帧合成演示视频与模拟演示图均明确标注；实时视频未接入时不展示直播画面 | `api/video_gauge.py`、`video_channels`/`gauge_calibrations`/`gauge_readings`、`pages/video-gauge/VideoGaugePage.tsx`、`gauge/scripts/make_demo_assets.py`；桌面 1280×720 实测；GB28181/云台/切片仍为外部依赖 |
 | 视频与曲线收口（2026-10-28） | 视频水位超限接入统一预警（规则“视频水位超汛限”，仅质量正常的视频观测触发）；视频通道新增/编辑/绑定测站/离线预览；库容曲线 CSV 导入与特征水位校核；泄流曲线录入与出库流量试算 | `api/operations.py`、`api/video_gauge.py`、`pages/devices/DevicesPages.tsx`、`pages/registry/RegistryPages.tsx`；`tests/test_video_gauge.py`、`tests/test_video_sync.py`；浏览器实测 |
 | 工情与库容（2026-10-28） | 闸门启闭操作票（申请/批准/执行/取消，执行结果人工填写，不按遥测补造）；水位—库容曲线录入与演示概化；纳雨能力、入库反推、目标水位反推使用库容曲线；视频复核确认后写入 `measurements`（`source=video`，样例/模拟与未率定标定标为可疑，不进入过程线） | `models.GateOperation`、`api/operations.py`、`api/video_gauge.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/forecast/ForecastExtensions.tsx`；`tests/test_capacity.py`、`tests/test_gate_operations.py`、`tests/test_video_sync.py`；迁移 `f8a9b0c1d2e3` |
@@ -77,7 +77,7 @@
 | 平台巡检与 SLA | 日/周/月巡检计划、检查项、巡检记录；工单响应时间、SLA 目标/达标率、逾期提醒 |
 | 一张图增强 | 地图优先布局；测点预警/关注/质量回退/离线/超时/无数据六态；视频点单列；库区离线底图；测点/危险源/隐患/堤防/巡查点/轨迹图层；统一搜索与深链接；测距/测面/框选/全屏；24h 过程线 |
 | 数字孪生一体化 | 三维产物同源构建到 `/twin-app/`（1.1MB，随离线包交付）；`ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state` 双向协议；平台侧定位测点/场景视角/巡航/复位/全屏/新窗口；深链 `#/twin?station=`；直接打开 `/twin-app/` 用刷新 Cookie 自动进入平台实时模式 |
-| 数字孪生时间轴 | `/api/twin/context` 单请求：48h 多指标历史 + 最近预报 + 特征水位 + 蓄水量/库容占比/可纳雨量 + 业务对象；三段式时间轴（历史/实时/预报）逐帧驱动水面、闸门、雨强、渗压、位移与场景光照；水位分带与 3D 汛限/坝顶高程面；巡检点/危险源/堤防/视频按经纬度配准上图并支持点选；`gate`/`flow` 接入实时，陈旧数据与质量回退写入来源说明 |
+| 数字孪生时间轴 | `/api/twin/context` 单请求：48h 多指标历史 + 最近预报 + 特征水位 + 蓄水量/库容占比/可纳雨量 + 业务对象；历史实线与预报虚线的水位过程面板（拖曲线即定位、可收起成一行）逐帧驱动水面、闸门、雨强、渗压、位移与场景光照；3D 汛限/坝顶高程面；巡检点/危险源/堤防/视频按经纬度配准上图并支持点选；`gate`/`flow` 接入实时，陈旧数据与质量回退写入来源说明 |
 | 数字孪生入口 | 顶栏常驻「数字孪生」按钮直接进全屏大屏 `#/twin-screen`（脱离控制台外壳，46px 标题栏保留「返回后台」/Esc/水库切换/定位测点/全屏/新窗口）；侧栏「数字孪生」仍是平台内嵌页，新增「大屏模式」按钮带测点跳转；两入口共用 `useTwinSession` 的 token 与 `ros:auth` 握手，深链 `#/twin-screen?station=` 与 `#/twin?station=` 并存 |
 | 批量接入与索引 | 按测站分组、预取去重键、一次 flush；`uq_measurement_station_metric_ts` 唯一索引；重复批次返回 duplicates |
 | 预警模型升级 | `rule_type`：阈值/变化率/趋势/外推/复合；窗口、趋势点数、预见期、变化率阈值可配；高级别抑制低级别 |

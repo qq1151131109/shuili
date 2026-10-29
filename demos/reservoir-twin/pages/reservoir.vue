@@ -81,24 +81,20 @@
         <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" />
         </div>
         <div v-if="platformMode" class="rt-bottom-stack">
-            <LevelStrip
-                :levels="platformLevels"
-                :level="liveLevel"
-                :derived="platformDerived"
-                :compact="embedded"
-            />
-            <TimelinePanel
+            <WaterLevelPanel
                 :frames="timeline.frames"
                 :index="timeline.index"
                 :now-index="timeline.nowIndex"
                 :playing="timeline.playing"
                 :speed="timeline.speed"
                 :level="liveLevel"
-                :flood-limit="floodLimit"
+                :levels="platformLevels"
+                :derived="platformDerived"
                 :span-label="timeline.spanLabel"
                 :active="timeline.active"
                 :has-forecast="timeline.hasForecast"
                 :forecast="timeline.forecast"
+                :compact="embedded"
                 @seek="timelineSeek"
                 @toggle="toggleTimeline"
                 @live="timelineLive"
@@ -120,18 +116,13 @@
             @toggle-play="togglePlay"
             @reset="resetScenario"
         />
-        <div class="rt-view-light" role="group" aria-label="视图曝光">
-            <span>视图曝光</span>
-            <button v-for="option in exposureOptions" :key="option.value" type="button" :aria-pressed="viewExposure === option.value" @click="viewExposure = option.value">{{ option.label }}</button>
-            <small>{{ timeLabel }} · {{ daylight.phaseLabel || '时间光照' }} · {{ timeMode === 'live' ? '跟随当前' : '演示时间' }}</small>
-            <small>{{ viewExposure === 'original' ? '原始曝光' : '仅提亮视图' }} · 不改变时间与测值</small>
-        </div>
         <EnvironmentPanel
             :weather="sceneWeather" :mode="hydroWeather ? 'manual' : weatherMode" :status="hydroWeather ? '水文情景正在控制降雨特效；手动选择天气可独立覆盖特效。' : weatherStatus" :error="hydroWeather ? '' : weatherError"
-            :can-follow="canFollow" :quality="quality"
+            :can-follow="canFollow" :quality="quality" :exposure="viewExposure"
             :daylight="daylight" :time-mode="timeMode" :time-playing="timePlaying" :time-minute="timeMinute"
             :date-label="dateLabel" :time-label="timeLabel" :location-label="locationLabel"
             @update:time-minute="setMinute" @time-play="setPlaying(!timePlaying)" @time-live="setLive"
+            @update:exposure="viewExposure = $event"
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
@@ -154,8 +145,7 @@ import HydroGaugeOverlay from '../components/hud/HydroGaugeOverlay.vue'
 import { createHydroState, startHydroDemo, stepHydroDemo } from '../common/hydroDemo'
 import AlarmBanner from '../components/hud/AlarmBanner.vue'
 import AlarmList from '../components/hud/AlarmList.vue'
-import TimelinePanel from '../components/hud/TimelinePanel.vue'
-import LevelStrip from '../components/hud/LevelStrip.vue'
+import WaterLevelPanel from '../components/hud/WaterLevelPanel.vue'
 import ObjectCard from '../components/hud/ObjectCard.vue'
 import CameraPanel from '../components/hud/CameraPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
@@ -191,11 +181,6 @@ const canvasState = reactive({
 })
 
 const viewExposure = ref('auto')
-const exposureOptions = [
-    { value: 'auto', label: '自动' },
-    { value: 'bright', label: '明亮' },
-    { value: 'original', label: '原始' },
-]
 // 只调渲染曝光，不改太阳、天气、相机、现场读数或回放时间。
 watch(() => [viewExposure.value, daylight.value?.daylightFactor], ([mode, day]) => {
     const daylightFactor = Number.isFinite(day) ? Math.max(0, Math.min(1, day)) : 1
@@ -603,6 +588,13 @@ function onPlatformMessage(event) {
     })
 }
 
+// 三维画布拿到焦点后，Esc 只会落到 iframe 里；转发给父窗口，大屏才能用 Esc 退出。
+function onGlobalKeydown(event) {
+    if (event.key !== 'Escape') return
+    if (typeof window === 'undefined' || window.parent === window) return
+    window.parent.postMessage({ type: 'ros:exit-screen' }, platformOrigin || '*')
+}
+
 function notifyPlatformReady() {
     if (typeof window === 'undefined' || window.parent === window) return
     window.parent.postMessage({ type: 'ros:twin-ready' }, '*')
@@ -843,6 +835,7 @@ onMounted(() => {
     }, 250)
     window.addEventListener('message', onPlatformMessage)
     document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('keydown', onGlobalKeydown)
     notifyPlatformReady()
     if (isTwinAppStandalone()) void connectStandalone()
 })
@@ -852,6 +845,7 @@ onBeforeUnmount(() => {
     stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)
     document.removeEventListener('visibilitychange', onVisibilityChange)
+    window.removeEventListener('keydown', onGlobalKeydown)
     clearTimeout(qualityTimer)
     sceneResizeObserver?.disconnect()
     window.removeEventListener('resize', scheduleQualityRefresh)

@@ -18,8 +18,9 @@ export const METRIC_TO_FRAME = {
 
 const BUSINESS_OFFSET = '+08:00'
 
-/** 解析平台时间戳：带时区的按原样，不带时区的按业务时区 +08:00 解释。 */
+/** 解析平台时间戳：带时区的按原样，不带时区的按业务时区 +08:00 解释；已是毫秒时间戳的直接返回。 */
 export function parseTs(ts) {
+    if (typeof ts === 'number') return Number.isFinite(ts) ? ts : Number.NaN
     if (!ts) return Number.NaN
     const text = String(ts)
     const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(text)
