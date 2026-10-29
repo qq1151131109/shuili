@@ -124,21 +124,35 @@ LAYOUT_PROBE = """
       actionSample = (cell.textContent || '').trim().slice(0, 40);
     }
   }
-  return { overflow, offenders, spacedButtons: [...new Set(spacedButtons)], actionRows, actionSample };
+  // 窄屏不按文案等待，就得防「绿着但白屏」：量正文长度并检测错误边界。
+  const content = document.querySelector('.console-content');
+  const textLength = content ? (content.innerText || '').trim().length : 0;
+  const resultTitle = ((content && content.querySelector('.ant-result-title')?.textContent) || '').trim();
+  return { overflow, offenders, spacedButtons: [...new Set(spacedButtons)], actionRows, actionSample, textLength, resultTitle };
 }
 """
 
 
-async def check_layout(page, view: str, marker: str, label: str, issues: list, enforce_action_rows: bool) -> dict:
+async def check_layout(page, view: str, marker: str | None, label: str, issues: list, enforce_action_rows: bool) -> dict:
     await page.goto(f"{page.url.split('#')[0]}#/{view}", wait_until="domcontentloaded")
-    await page.locator(".console-content", has_text=marker).first.wait_for(timeout=15000)
+    # 等外壳装载完成再量，否则量到的是「正在加载模块…」这种占位态。
+    await page.wait_for_function("() => !document.querySelector('.boot-screen')", timeout=15000)
+    if marker is None:
+        # 窄屏会把表格换成卡片，表头文案不再出现，只能靠上面的装载等待兜底。
+        await page.locator(".console-content").first.wait_for(timeout=15000)
+    else:
+        await page.locator(".console-content", has_text=marker).first.wait_for(timeout=15000)
     # 表格与卡片按需渲染，等一拍让布局稳定，避免量到过渡中的宽度。
-    await page.wait_for_timeout(350)
+    await page.wait_for_timeout(350 if marker else 600)
     probe = await page.evaluate(LAYOUT_PROBE)
     if probe["overflow"] > 1:
         issues.append(f"{label} #/{view} 页面横向溢出 {probe['overflow']}px：{' | '.join(probe['offenders']) or '未定位到具体元素'}")
     if probe["spacedButtons"]:
         issues.append(f"{label} #/{view} 两字中文按钮被插入空格：{'、'.join(probe['spacedButtons'])}")
+    if probe["resultTitle"]:
+        issues.append(f"{label} #/{view} 渲染到错误边界：{probe['resultTitle']}")
+    elif probe["textLength"] < 40:
+        issues.append(f"{label} #/{view} 正文只有 {probe['textLength']} 字，疑似白屏")
     # 只在桌面宽度断言折行：390 下操作按钮堆成两三行是宽度所限的合理结果，不算缺陷。
     if enforce_action_rows and probe["actionRows"] > 1:
         issues.append(f"{label} #/{view} 操作列按钮折成 {probe['actionRows']} 行：{probe['actionSample']}")
@@ -229,24 +243,34 @@ async def run_browser(base_url: str) -> dict:
 
         await page.goto(f"{base_url}/#/meeting", wait_until="domcontentloaded")
         try:
-            await page.locator("body", has_text="会商视图").first.wait_for(timeout=15000)
+            # 不能拿 body 的可见性判断：会商页整页 fixed 定位，body 高度是 0，
+            # Playwright 会判成 hidden（实测会偶发超时）。
+            await page.locator(".meeting-shell", has_text="会商视图").first.wait_for(timeout=15000)
         except Exception:
             raise AssertionError("会商视图未渲染")
         result["meeting"] = True
 
-        # 布局回归：桌面与 390×844 各扫一遍表格密集页。视口用 set_viewport_size
+        # 布局回归：桌面抽查表格密集页，390 扫全部页面。视口用 set_viewport_size
         # 复用同一个 page，避免新开上下文丢掉内存里的访问令牌。
         layout_issues: list[str] = []
         action_rows = {}
+        desktop_overflow: list[int] = []
+        mobile_overflow: list[int] = []
         for view, marker in LAYOUT_VIEWS.items():
             probe = await check_layout(page, view, marker, "1440×900", layout_issues, True)
             action_rows[view] = probe["actionRows"]
+            desktop_overflow.append(probe["overflow"])
         await page.set_viewport_size({"width": 390, "height": 844})
-        for view, marker in LAYOUT_VIEWS.items():
-            await check_layout(page, view, marker, "390×844", layout_issues, False)
+        # 390 扫全部页面：溢出最容易藏在没被桌面抽查到的页里；折行不在此处断言。
+        for view in VIEWS:
+            probe = await check_layout(page, view, None, "390×844", layout_issues, False)
+            mobile_overflow.append(probe["overflow"])
         await page.set_viewport_size({"width": 1440, "height": 900})
         result["layout_issues"] = layout_issues
         result["action_rows"] = action_rows
+        # 把扫描范围和最大溢出写进结果，避免门禁空跑时看起来一样是绿的。
+        result["layout_scanned"] = {"1440×900": len(desktop_overflow), "390×844": len(mobile_overflow)}
+        result["max_overflow"] = {"1440×900": max(desktop_overflow), "390×844": max(mobile_overflow)}
 
         # 顶栏常驻入口直接进全屏大屏，整屏只有三维画面。
         await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
