@@ -138,7 +138,6 @@ export function DispatchPage() {
   const gateOptions = gates.data?.gates || [];
   const plans = useQuery({ queryKey: ['dispatch-plans', siteId], queryFn: () => api<Plan[]>(`/api/dispatch/plans?site_id=${siteId}`), enabled: Boolean(siteId) });
   const orders = useQuery({ queryKey: ['dispatch-orders', siteId], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
-  const activeOrders = useQuery({ queryKey: ['dispatch-orders', siteId, 'active'], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&status=issued,acknowledged&limit=500`), enabled: Boolean(siteId) });
   const downstreamTargets = useQuery({
     queryKey: ['dam-break-targets', siteId],
     queryFn: () => api<DownstreamTarget[]>(`/api/dam-break/targets?site_id=${siteId}`),
@@ -264,8 +263,10 @@ export function DispatchPage() {
   const planRows = plans.data || [];
   const orderRows = orders.data || [];
   const activePlan = summary.data?.active_plan;
-  const priorityOrders = [...(activeOrders.data || [])].sort((a, b) => Number(b.status === 'issued') - Number(a.status === 'issued') || b.id - a.id);
-  const currentOrder = activeOrders.data?.find((order) => order.id === viewingOrder?.id) || orderRows.find((order) => order.id === viewingOrder?.id) || viewingOrder;
+  // 待回令优先：值班员最关心「谁还没回令」，默认排序把这类指令顶到最前，不用再靠一张重复的摘要表
+  const ORDER_PRIORITY: Record<string, number> = { issued: 0, acknowledged: 1, draft: 2, closed: 3, cancelled: 4 };
+  const sortedOrders = [...orderRows].sort((a, b) => (ORDER_PRIORITY[a.status] ?? 9) - (ORDER_PRIORITY[b.status] ?? 9) || b.id - a.id);
+  const currentOrder = orderRows.find((order) => order.id === viewingOrder?.id) || viewingOrder;
 
   return (
     <div className="page-wrap dispatch-workbench">
@@ -297,25 +298,6 @@ export function DispatchPage() {
           action={canManage && <Button size="small" onClick={() => openPlan()}>登记计划</Button>}
         />
       )}
-
-      <Card className="section-row dispatch-priority" size="small" title="当前调度任务 · 待回令优先" extra={<Button size="small" onClick={() => changeTab('orders')}>查看全部指令</Button>}>
-        <Typography.Paragraph type="secondary" className="dispatch-summary-note">待回令属于执行中指令；以下汇总已下达、已回令记录，查看详情不会修改状态。下达、回令、开票、关闭仍在原管理页操作。</Typography.Paragraph>
-        {activeOrders.isError ? <Alert type="error" showIcon message="当前调度任务加载失败" action={<Button size="small" onClick={() => void activeOrders.refetch()}>重试</Button>} /> : (
-          <Table<Order>
-            rowKey="id" size="small" loading={activeOrders.isLoading}
-            dataSource={priorityOrders} pagination={{ pageSize: 4, hideOnSinglePage: true, showSizeChanger: false }}
-            scroll={{ x: 640 }}
-            columns={[
-              { title: '状态', width: 110, render: (_value, row) => <Tag color={row.status === 'issued' ? 'warning' : 'blue'}>{row.status === 'issued' ? '待回令' : '已回令 · 执行中'}</Tag> },
-              { title: '指令 / 任务摘要', render: (_value, row) => <><strong>{row.order_no} · {row.title}</strong><div className="dispatch-instruction-preview">{row.instruction || '未填写指令内容'}</div></> },
-              { title: '目标 / 下达时间', width: 170, render: (_value, row) => <><div>{[row.target_level != null ? `${formatValue(row.target_level)} m` : '', row.target_opening_pct != null ? `开度 ${formatValue(row.target_opening_pct, 1)}%` : ''].filter(Boolean).join(' / ') || '未登记目标'}</div><Typography.Text type="secondary">{row.issued_at ? formatBusinessTime(row.issued_at) : '未提供下达时间'}</Typography.Text></> },
-              { title: '查看', width: 110, render: (_value, row) => <Button type="link" size="small" onClick={() => setViewingOrder(row)}>只读查看</Button> },
-            ]}
-            locale={{ emptyText: '当前没有待回令或执行中指令' }}
-          />
-        )}
-        {priorityOrders.length >= 500 && <Typography.Text type="warning">摘要仅加载最近 500 条执行中指令。</Typography.Text>}
-      </Card>
 
       <Card className="section-row" size="small">
         <QueryFailureText label="调度计划" query={plans} />
@@ -366,11 +348,17 @@ export function DispatchPage() {
               key: 'orders',
               label: `调度指令 ${orderRows.length}`,
               children: (
+                <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                <Space wrap className="dispatch-order-hint">
+                  <Tag color={summary.data?.awaiting_ack ? 'warning' : 'default'}>待回令 {summary.data?.awaiting_ack ?? 0}</Tag>
+                  <Tag color="blue">执行中 {summary.data?.open_orders ?? 0}</Tag>
+                  <Typography.Text type="secondary">按待回令优先排序；状态列标「需通知下游」的指令，未登记下游通知不能建开闸操作票。</Typography.Text>
+                </Space>
                 <Table
                   rowKey="id"
                   size="small"
                   loading={orders.isLoading}
-                  dataSource={orderRows}
+                  dataSource={sortedOrders}
                   pagination={{ pageSize: 10, hideOnSinglePage: true }}
                   scroll={{ x: 950 }}
                   columns={[
@@ -466,6 +454,7 @@ export function DispatchPage() {
                   }}
                   locale={{ emptyText: '尚未下达调度指令' }}
                 />
+                </Space>
               ),
             },
             {
