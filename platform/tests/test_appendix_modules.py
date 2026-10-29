@@ -265,8 +265,9 @@ def test_termite_check_can_create_maintenance_order(client, admin_headers, appen
     assert found.json()["recorded_by"]
 
     points = client.get(f"/api/termite/points?site_id={appendix_site}", headers=admin_headers).json()
-    assert points[0]["status"] == "attention"
+    # 发现白蚁只改危害等级，装置状态保持正常
     assert points[0]["hazard_level"] == "moderate"
+    assert points[0]["device_status"] == "normal"
     assert points[0]["last_checked_on"] == "2026-04-20"
 
     with SessionLocal() as db:
@@ -449,7 +450,7 @@ def test_termite_check_requires_severity_and_keeps_offline_point(client, admin_h
     point = client.post(
         "/api/termite/points",
         headers=admin_headers,
-        json={"site_id": appendix_site, "code": "BY-OFF", "name": "离线监测桩", "status": "offline"},
+        json={"site_id": appendix_site, "code": "BY-OFF", "name": "离线监测桩", "device_status": "offline"},
     )
     assert point.status_code == 201, point.text
     point_id = point.json()["id"]
@@ -483,7 +484,8 @@ def test_termite_check_requires_severity_and_keeps_offline_point(client, admin_h
     assert normal.status_code == 201, normal.text
     after = client.get(f"/api/termite/points?site_id={appendix_site}", headers=admin_headers).json()
     offline = next(row for row in after if row["id"] == point_id)
-    assert offline["status"] == "offline"
+    assert offline["device_status"] == "offline"
+    assert offline["hazard_level"] == "none"
 
 
 def test_two_checks_same_day_produce_distinct_work_order_codes(client, admin_headers, appendix_site):
@@ -518,3 +520,69 @@ def test_two_checks_same_day_produce_distinct_work_order_codes(client, admin_hea
     mine = [code for code in all_codes if f"-{point_id}-" in code]
     assert len(mine) == 2
     assert len(set(all_codes)) == len(all_codes)
+
+
+def test_termite_damaged_device_and_normal_result_are_independent(client, admin_headers, appendix_site):
+    point = client.post(
+        "/api/termite/points",
+        headers=admin_headers,
+        json={"site_id": appendix_site, "code": "BY-DEV", "name": "装置状态用例", "device_status": "normal"},
+    )
+    point_id = point.json()["id"]
+
+    damaged = client.post(
+        "/api/termite/checks",
+        headers=admin_headers,
+        json={
+            "site_id": appendix_site,
+            "point_id": point_id,
+            "checked_on": date.today().isoformat(),
+            "result": "damaged",
+            "severity": "light",
+        },
+    )
+    assert damaged.status_code == 201, damaged.text
+    after_damage = next(
+        row
+        for row in client.get(f"/api/termite/points?site_id={appendix_site}", headers=admin_headers).json()
+        if row["id"] == point_id
+    )
+    assert after_damage["device_status"] == "damaged"
+    assert after_damage["hazard_level"] == "light"
+
+    # 换装后做一次正常检查：危害归零，装置由人工改回正常不受检查影响
+    client.patch(
+        f"/api/termite/points/{point_id}", headers=admin_headers, json={"device_status": "normal"}
+    )
+    normal = client.post(
+        "/api/termite/checks",
+        headers=admin_headers,
+        json={
+            "site_id": appendix_site,
+            "point_id": point_id,
+            "checked_on": date.today().isoformat(),
+            "result": "normal",
+            "severity": "severe",
+        },
+    )
+    assert normal.status_code == 201, normal.text
+    # 结果正常时危害等级必须归零，即使请求里传了别的等级
+    assert normal.json()["severity"] == "none"
+    after_normal = next(
+        row
+        for row in client.get(f"/api/termite/points?site_id={appendix_site}", headers=admin_headers).json()
+        if row["id"] == point_id
+    )
+    assert after_normal["hazard_level"] == "none"
+    assert after_normal["device_status"] == "normal"
+
+    summary = client.get(f"/api/termite/summary?site_id={appendix_site}", headers=admin_headers).json()
+    assert "device_damaged" in summary
+    # 需关注按危害等级统计，不再受装置状态影响
+    assert summary["point_attention"] == len(
+        [
+            row
+            for row in client.get(f"/api/termite/points?site_id={appendix_site}", headers=admin_headers).json()
+            if row["hazard_level"] != "none"
+        ]
+    )

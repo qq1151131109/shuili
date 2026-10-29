@@ -45,7 +45,7 @@
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
 | 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 318.2KB、总览累计 401.5KB gzip（2026-10-29 复测，新增 7 个懒加载页面后仍在 500KB 约束内） | 浏览器 Resource Timing + 本地 gzip 求和 |
 | PostgreSQL 与大数据 | 4 worker × 50 并发、100k 点/60 秒持续写入；1 年 × 100 站 876,100 点与 49 份报表；10 万要素 Leaflet 容量 | [性能报告](2026-10-28-PostgreSQL与大规模数据性能报告.md)、`evidence/performance/*.json` |
-| 工程化 | 322 项后端测试、85% 覆盖率（2026-10-29 实测）、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
+| 工程化 | 327 项后端测试、85% 覆盖率（2026-10-29 实测）、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
 
 仍未完成的是外部依赖：真实 RTU/GB28181 现场/省级字段映射、30 天误报统计、72h 浸泡、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。PostgreSQL 4×50、10 万要素容量与 1 年报表整编已完成短时基准，不等同生产 SLA。
 
@@ -96,11 +96,11 @@
 | 工程化交付 | `deploy/Dockerfile`、`docker-compose.yml`（PostgreSQL）、`nginx.conf`；`scripts/backup.sh`、`restore.sh`、`build_offline_package.sh`；`docs/tech/DEPLOYMENT.md` |
 | 安全修复（本轮） | SL651 BCD 真实帧、跨库写入拦截、空站点范围=无权、报表 autoescape、附件下载鉴权、CSP、默认密钥拒绝启动、回填不改变当前报警、acked 恢复、孪生 5 分钟 scoped token |
 | 后台任务租约 | `service_leases` 表 + `services/leases.py`；多实例部署时升级叫应/省报只有持租约实例执行；测站超时自动置 offline |
-| 数据库迁移 | 23 个版本（初始 `e28aebe024e3` 至专题模块 `c6d7e8f9a0b1`）；共 65 张业务表；SQLite/PostgreSQL 兼容 |
+| 数据库迁移 | 24 个版本（初始 `e28aebe024e3` 至白蚁装置状态拆分 `d7e8f9a0b1c2`）；共 65 张业务表；SQLite/PostgreSQL 兼容 |
 
-**测试结果：322 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-29 实测）；前端 `tsc --noEmit`、ESLint、Vitest 通过。
+**测试结果：327 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-29 实测）；前端 `tsc --noEmit`、ESLint、Vitest 通过。
 **性能基线**：Apple M4 / SQLite 单进程，100k 点 5.25 s（19,043 点/秒）；启用四类高级规则后 50k 点 4.34 s（11,527 点/秒）；2 分钟持续写入 199 万点零错误，p95 约 245 ms。详见 `docs/tech/PERFORMANCE.md`，不构成生产容量承诺。
-**迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 65 张业务表；`b5c6d7e8f9a0`、`c6d7e8f9a0b1` 均已做 downgrade/upgrade 往返验证；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
+**迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 65 张业务表；`b5c6d7e8f9a0`、`c6d7e8f9a0b1`、`d7e8f9a0b1c2` 均已做 downgrade/upgrade 往返验证；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
 **离线包验证**：`scripts/build_offline_package.sh` 生成 268 KB 源码包（含迁移/测试/部署脚本/`.env.example`）；`WITH_WHEELS=1` 需联网构建。
 **备份验证**：`scripts/backup.sh` 生成数据库 + uploads 压缩包，内容含 `platform.db` 与巡检照片。
 
@@ -164,7 +164,7 @@
 | 5 | 变形监测 | 🟡 | 接入/预警/汇总报表 | GNSS/人工水准、位移矢量、精度评定 |
 | 6 | 视频监控 | ❌ | 通道台账与离线预览；入侵告警具备接入通道（设备密钥推送＋人工上报）与处置，但视频智能分析与实时直播未接入 | WVP+ZLMediaKit、GB28181、云台、录像、智能分析 |
 | 7 | 工情监测 | 🟡 | 多闸孔开度/荷重/启闭状态（无传感器时按开度变化推算并标注）、工情体检、按月运行操作台账与单票打印、启闭操作票含监护与签字、闸门越限与荷重超限规则、资产台账、流量推算 | 真实启闭机电气量、限位与备用电源传感器、闸门振动区参数、远程启闭控制（当前明确不做） |
-| 8 | 白蚁等害堤动物 | 🟡 | 监测桩/诱饵站台账、人工检查记录、危害等级、转防治工单、未接入标注 | 监测桩/饵站硬件与自动采集、防治合作 |
+| 8 | 白蚁等害堤动物 | 🟡 | 监测桩/诱饵站台账、装置状态（正常/离线/损坏）与危害等级分开记录、人工检查、转防治工单、未接入标注 | 监测桩/饵站硬件与自动采集、防治合作 |
 | 9 | 供电/通信/防雷/土建 | 🟡 | 资产台账、检查计划、故障状态 | 真实监测与施工合作 |
 | 10 | RTU/采集终端 | 🟡 | SL651 HTTP/TCP、切帧、去重、批量接入、唯一索引、100k 点短时基准 | 真实 RTU 联调、72h 浸泡、北斗链路 |
 | 11 | 通信 | 🟡 | HTTP/TCP、设备补传、移动端离线队列 | 北斗短报文、专线、网关侧离线队列 |
@@ -210,7 +210,7 @@
 ## 4. 里程碑
 
 ### M1 P0 底座（已完成）
-M1 时 17 项测试；当前 322 项，覆盖率 85%。
+M1 时 17 项测试；当前 327 项，覆盖率 85%。
 
 ### M2 感知与视频（软件完成，硬件待接）
 - [x] SL651 HTTP/TCP、切帧、去重、压测

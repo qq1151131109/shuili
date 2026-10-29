@@ -124,12 +124,14 @@ def create_check(
         raise HTTPException(status_code=422, detail="监测点不属于该水库")
     if payload.result != "normal" and payload.severity == "none":
         raise HTTPException(status_code=422, detail="发现白蚁或装置损坏时必须填写危害等级")
+    # 检查结果正常时危害等级必须归零，避免出现「正常 + 轻度危害」的自相矛盾记录
+    severity = "none" if payload.result == "normal" else payload.severity
     check = TermiteCheck(
         site_id=payload.site_id,
         point_id=payload.point_id,
         checked_on=payload.checked_on,
         result=payload.result,
-        severity=payload.severity,
+        severity=severity,
         action=payload.action,
         note=payload.note,
         photo_url=payload.photo_url,
@@ -138,16 +140,12 @@ def create_check(
     )
     db.add(check)
     db.flush()
-    # 监测点状态跟随最近一次检查：发现危害→关注/损坏，正常→正常。
-    # offline 是装置离线状态，人工检查不能把离线点改回正常。
+    # 装置状态与危害状态分开：检查结论只改危害等级；装置损坏才改装置状态，
+    # 人工检查不能把「离线」装置改回正常（离线是装置事实，不是检查结论）。
     point.last_checked_on = payload.checked_on
+    point.hazard_level = severity
     if payload.result == "damaged":
-        point.status = "damaged"
-    elif payload.result == "termite":
-        point.status = "attention"
-    elif point.status != "offline":
-        point.status = "normal"
-    point.hazard_level = payload.severity
+        point.device_status = "damaged"
     if payload.create_order and payload.result != "normal":
         point_name = point.name
         db.add(
@@ -203,8 +201,10 @@ def summary(
     )
     return {
         "point_total": len(points),
-        "point_attention": len([point for point in points if point.status in {"attention", "damaged"}]),
-        "point_offline": len([point for point in points if point.status == "offline"]),
+        # 需关注＝检查发现危害（等级非 none），与装置是否离线无关
+        "point_attention": len([point for point in points if point.hazard_level != "none"]),
+        "point_offline": len([point for point in points if point.device_status == "offline"]),
+        "device_damaged": len([point for point in points if point.device_status == "damaged"]),
         "severe_total": len([point for point in points if point.hazard_level in {"moderate", "severe"}]),
         "unchecked_overdue": len(unchecked_days),
         "check_total": len(checks),

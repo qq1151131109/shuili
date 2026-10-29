@@ -2019,7 +2019,7 @@ class TermitePointCreate(BaseModel):
     lon: float | None = Field(default=None, ge=-180, le=180)
     lat: float | None = Field(default=None, ge=-90, le=90)
     installed_on: date | None = None
-    status: str = Field(default="normal", pattern="^(normal|attention|damaged|offline)$")
+    device_status: str = Field(default="normal", pattern="^(normal|offline|damaged)$")
     hazard_level: str = Field(default="none", pattern="^(none|light|moderate|severe)$")
     note: str = Field(default="", max_length=4000)
 
@@ -2031,7 +2031,7 @@ class TermitePointUpdate(BaseModel):
     lon: float | None = Field(default=None, ge=-180, le=180)
     lat: float | None = Field(default=None, ge=-90, le=90)
     installed_on: date | None = None
-    status: str | None = Field(default=None, pattern="^(normal|attention|damaged|offline)$")
+    device_status: str | None = Field(default=None, pattern="^(normal|offline|damaged)$")
     hazard_level: str | None = Field(default=None, pattern="^(none|light|moderate|severe)$")
     note: str | None = Field(default=None, max_length=4000)
 
@@ -2046,7 +2046,7 @@ class TermitePointOut(ORMModel):
     lon: float | None
     lat: float | None
     installed_on: date | None
-    status: str
+    device_status: str
     hazard_level: str
     last_checked_on: date | None
     note: str

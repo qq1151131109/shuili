@@ -170,16 +170,17 @@ def seed_decommission(db, site: Site, today: date) -> int:
 def seed_termite(db, site: Site, today: date) -> int:
     if _count(db, TermitePoint, site.id):
         return 0
+    # (编号, 名称, 类型, 位置, 装置状态, 危害等级)：危害等级不再混进装置状态
     points = [
-        ("BY-01", "坝左端监测桩", "pile", "坝左坝肩", "attention", "moderate"),
+        ("BY-01", "坝左端监测桩", "pile", "坝左坝肩", "normal", "moderate"),
         ("BY-02", "上游坝坡监测桩", "pile", "上游坝坡 0+080", "normal", "none"),
         ("BY-03", "下游坝坡诱杀装置", "bait", "下游坝坡 0+120", "normal", "none"),
         ("BY-04", "坝右端监测桩", "pile", "坝右坝肩", "normal", "none"),
-        ("BY-05", "溢洪道左侧监测桩", "pile", "溢洪道进口左岸", "attention", "light"),
+        ("BY-05", "溢洪道左侧监测桩", "pile", "溢洪道进口左岸", "normal", "light"),
         ("BY-06", "管理房周边诱杀装置", "bait", "管理房后侧", "offline", "none"),
     ]
     created = []
-    for code, name, kind, location, status, hazard in points:
+    for code, name, kind, location, device_status, hazard in points:
         point = TermitePoint(
             site_id=site.id,
             code=code,
@@ -187,7 +188,7 @@ def seed_termite(db, site: Site, today: date) -> int:
             kind=kind,
             location=location,
             installed_on=today - timedelta(days=420),
-            status=status,
+            device_status=device_status,
             hazard_level=hazard,
             last_checked_on=today - timedelta(days=18),
             note="演示数据",

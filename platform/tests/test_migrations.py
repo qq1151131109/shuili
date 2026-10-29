@@ -164,6 +164,9 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
     assert {"measure_method", "evidence_url", "evidence_name"} <= release_columns
     eco_columns = {row[1] for row in connection.execute("pragma table_info(ecological_flow_settings)")}
     assert {"approval_no", "approved_on", "file_url", "file_name"} <= eco_columns
+    termite_columns = {row[1] for row in connection.execute("pragma table_info(termite_points)")}
+    assert "device_status" in termite_columns
+    assert "status" not in termite_columns
     indicator_columns = {row[1] for row in connection.execute("pragma table_info(assessment_indicators)")}
     assert {"site_id", "code", "weight", "method", "source_key", "enabled"} <= indicator_columns
     run_columns = {row[1] for row in connection.execute("pragma table_info(assessment_runs)")}

@@ -19,7 +19,7 @@ type Point = {
   lon: number | null;
   lat: number | null;
   installed_on: string | null;
-  status: string;
+  device_status: string;
   hazard_level: string;
   last_checked_on: string | null;
   note: string;
@@ -54,11 +54,10 @@ type Summary = {
 };
 
 const KINDS: Record<string, string> = { pile: '监测桩', bait: '诱杀装置' };
-const POINT_STATUS: Record<string, { text: string; color: string }> = {
+const DEVICE_STATUS: Record<string, { text: string; color: string }> = {
   normal: { text: '正常', color: 'success' },
-  attention: { text: '需关注', color: 'warning' },
-  damaged: { text: '装置损坏', color: 'error' },
   offline: { text: '离线', color: 'default' },
+  damaged: { text: '损坏', color: 'error' },
 };
 const HAZARD: Record<string, { text: string; color: string }> = {
   none: { text: '未见危害', color: 'success' },
@@ -181,8 +180,19 @@ export function TermitePage() {
             { title: '名称', dataIndex: 'name', width: 160, ellipsis: true },
             { title: '类型', dataIndex: 'kind', width: 92, render: (value: string) => KINDS[value] || value },
             { title: '位置', dataIndex: 'location', width: 150, ellipsis: true, render: (value: string) => value || '—' },
-            { title: '状态', dataIndex: 'status', width: 100, render: (value: string) => <Tag color={POINT_STATUS[value]?.color}>{POINT_STATUS[value]?.text || value}</Tag> },
-            { title: '危害等级', dataIndex: 'hazard_level', width: 100, render: (value: string) => <Tag color={HAZARD[value]?.color}>{HAZARD[value]?.text || value}</Tag> },
+            {
+              title: '装置状态', dataIndex: 'device_status', width: 104,
+              render: (value: string) => <Tag color={DEVICE_STATUS[value]?.color}>{DEVICE_STATUS[value]?.text || value}</Tag>,
+            },
+            {
+              title: '危害等级', dataIndex: 'hazard_level', width: 120,
+              render: (value: string) => (
+                <Space size={4}>
+                  <Tag color={HAZARD[value]?.color}>{HAZARD[value]?.text || value}</Tag>
+                  {value !== 'none' && <Tag color="warning">需关注</Tag>}
+                </Space>
+              ),
+            },
             { title: '最近检查', dataIndex: 'last_checked_on', width: 112, render: (value: string | null) => value || '未检查' },
             {
               title: '操作', width: 108,
@@ -242,7 +252,7 @@ export function TermitePage() {
           <Form.Item name="location" label="位置"><Input maxLength={255} placeholder="坝左坝肩 / 桩号" /></Form.Item>
           <Row gutter={12}>
             <Col span={8}><Form.Item name="installed_on" label="安装日期"><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="status" label="状态"><Select options={Object.entries(POINT_STATUS).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="device_status" label="装置状态"><Select options={Object.entries(DEVICE_STATUS).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
             <Col span={8}><Form.Item name="hazard_level" label="当前危害等级"><Select options={Object.entries(HAZARD).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
           </Row>
           <Row gutter={12}>
@@ -280,6 +290,9 @@ export function TermitePage() {
           </Row>
           <Form.Item name="action" label="处置措施"><Input.TextArea rows={2} maxLength={2000} showCount placeholder="例如：投放诱杀饵剂，30 天后复查" /></Form.Item>
           <Form.Item name="note" label="备注"><Input.TextArea rows={2} maxLength={2000} /></Form.Item>
+          <Typography.Paragraph type="secondary" style={{ marginTop: -8, fontSize: 12 }}>
+            检查结果选「装置损坏」会把该点装置状态改为损坏；「发现白蚁」只更新危害等级，不改装置状态。
+          </Typography.Paragraph>
           <Form.Item name="create_order" label="同步生成防治工单" valuePropName="checked" tooltip="仅在检查结果不是「正常」时生成，工单进入运维工单页跟进">
             <Switch />
           </Form.Item>
