@@ -253,14 +253,14 @@ export function GateOperationPanel({
           loading={operations.isLoading}
           dataSource={rows}
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
-          scroll={{ x: 940 }}
+          scroll={{ x: 935 }}
           columns={[
-            { title: '票号', dataIndex: 'op_no', width: 142, render: (value) => <Typography.Text copyable={{ text: value }}>{value || '—'}</Typography.Text> },
+            { title: '票号', dataIndex: 'op_no', width: 156, render: (value) => <Typography.Text copyable={{ text: value }} style={{ whiteSpace: 'nowrap' }}>{value || '—'}</Typography.Text> },
             { title: '闸孔', dataIndex: 'gate_no', width: 58, render: (value) => (value ? `${value} 号` : '—') },
-            { title: '类型', dataIndex: 'operation_type', width: 84, render: (value) => OPERATION_TYPE[value] || value },
+            { title: '类型', dataIndex: 'operation_type', width: 80, render: (value) => OPERATION_TYPE[value] || value },
             {
               title: '开度变化 / 对账',
-              width: 200,
+              width: 185,
               render: (_v, row) => {
                 const delta = openingDelta(row.after_opening_pct, row.measured_opening_pct);
                 return (
@@ -275,14 +275,14 @@ export function GateOperationPanel({
                 );
               },
             },
-            { title: '状态', dataIndex: 'status', width: 88, render: (value) => <Tag color={OPERATION_STATUS[value]?.color}>{OPERATION_STATUS[value]?.text || value}</Tag> },
-            { title: '申请人 / 批准人 / 监护人', width: 166, render: (_v, row) => `${row.applicant || '—'} / ${row.approver || '—'} / ${row.monitor || '—'}` },
+            { title: '状态', dataIndex: 'status', width: 84, render: (value) => <Tag color={OPERATION_STATUS[value]?.color}>{OPERATION_STATUS[value]?.text || value}</Tag> },
+            { title: '申请 / 批准 / 监护', width: 140, render: (_v, row) => `${row.applicant || '—'} / ${row.approver || '—'} / ${row.monitor || '—'}` },
             {
-              title: '操作', width: 168, render: (_v, row) => (
+              title: '操作', width: 190, render: (_v, row) => (
                 <Space size={2} wrap>
-                  <Button type="link" size="small" onClick={() => setViewing(row)}>运行记录</Button>
+                  <Button type="link" size="small" onClick={() => setViewing(row)}>详情</Button>
                   {canApprove && row.status === 'pending' && !(row.applicant === actorName && user?.role !== 'admin') && <Button type="link" size="small" onClick={() => openApprove(row)}>批准</Button>}
-                  {canOperate && row.status === 'approved' && <Button type="link" size="small" onClick={() => openExecute(row)}>登记执行</Button>}
+                  {canOperate && row.status === 'approved' && <Button type="link" size="small" onClick={() => openExecute(row)}>执行</Button>}
                   {canApprove && ['pending', 'approved'].includes(row.status) && (
                     <Button type="link" size="small" danger onClick={() => Modal.confirm({ title: '取消操作票', content: '取消后不能恢复。', okText: '取消操作票', cancelText: '返回', onOk: () => cancel.mutate(row.id) })}>取消</Button>
                   )}

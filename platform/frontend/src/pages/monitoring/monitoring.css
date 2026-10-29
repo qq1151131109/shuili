@@ -43,11 +43,14 @@
 .gate-selector-note.is-risk{color:#cf1322}
 .gate-selector-note.is-ok{color:#389e0d}
 .gate-selector-note.is-muted{color:#8c8c8c}
-.gate-kpi-tag{margin-top:6px}
-.gate-kpi-note{display:block;margin-top:4px;font-size:12px}
-.gate-ledger-summary{margin-bottom:8px}
-.gate-ledger-summary .ant-statistic-title{font-size:12px}
-.gate-ledger-summary .ant-statistic-content{font-size:18px}
+.gate-kpi-card{height:100%}
+.gate-kpi-card .ant-card-body{height:100%;display:flex;flex-direction:column}
+.gate-kpi-card .gate-kpi-tag{align-self:flex-start;margin-top:auto}
+.gate-kpi-note{display:block;margin-top:auto;padding-top:4px;font-size:12px;line-height:1.5}
+.gate-ledger-summary{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 20px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid #edf2f5}
+.gate-ledger-summary .ant-statistic-title{font-size:12px;margin-bottom:2px;white-space:nowrap}
+.gate-ledger-summary .ant-statistic-content{font-size:18px;white-space:nowrap}
+@media(max-width:1100px){.gate-ledger-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* 单票与月台账打印：portal 到 body，打印时只保留记录单 */
 .gate-sheet{display:none}

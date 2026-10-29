@@ -311,19 +311,19 @@ export function GatePage() {
             </Space>
           </Card>
 
-          <Row gutter={[12, 12]}>
+          <Row gutter={[12, 12]} className="section-row gate-kpi-row">
             <Col xs={12} xl={6}>
-              <Card size="small">
-                <Statistic title="当前开度" value={active?.value == null ? '无观测' : formatValue(active.value, 1, active.unit)} />
+              <Card size="small" className="gate-kpi-card">
+                <Statistic title="当前开度" value={active?.value == null ? '无观测' : formatValue(active.value, 1, active.unit)} valueStyle={{ fontSize: 22 }} />
                 <Tag className="gate-kpi-tag" color={freshness.tone === 'ok' ? 'success' : freshness.tone === 'warn' ? 'warning' : 'error'}>{freshness.text}</Tag>
               </Card>
             </Col>
             <Col xs={12} xl={6}>
-              <Card size="small">
+              <Card size="small" className="gate-kpi-card">
                 <Statistic
                   title="启闭状态"
                   value={active?.state?.label || (active?.state?.value == null ? '未知' : String(active.state.value))}
-                  valueStyle={{ fontSize: 20 }}
+                  valueStyle={{ fontSize: 22 }}
                 />
                 <Typography.Text type="secondary" className="gate-kpi-note">
                   {active?.state?.source_kind === 'sensor' ? '启闭状态传感器' : active?.state?.note || '无启闭状态数据'}
@@ -331,11 +331,11 @@ export function GatePage() {
               </Card>
             </Col>
             <Col xs={12} xl={6}>
-              <Card size="small">
+              <Card size="small" className="gate-kpi-card">
                 <Statistic
                   title="启闭机荷重"
                   value={active?.load?.value == null ? '未接入' : formatValue(active.load.value, 1, active.load.unit || 'kN')}
-                  valueStyle={{ fontSize: 20 }}
+                  valueStyle={{ fontSize: 22 }}
                 />
                 <Typography.Text type="secondary" className="gate-kpi-note">
                   {active?.load?.value == null ? '未接入荷重测点' : formatBusinessTime(active.load.ts || '')}
@@ -343,8 +343,8 @@ export function GatePage() {
               </Card>
             </Col>
             <Col xs={12} xl={6}>
-              <Card size="small">
-                <Statistic title="采集时间 / 来源" value={active?.ts ? formatBusinessTime(active.ts) : '—'} valueStyle={{ fontSize: 16 }} />
+              <Card size="small" className="gate-kpi-card">
+                <Statistic title="采集时间 / 来源" value={active?.ts ? formatBusinessTime(active.ts) : '—'} valueStyle={{ fontSize: 18 }} />
                 <Typography.Text type="secondary" className="gate-kpi-note">
                   {enumLabel(active?.source) || '—'}{active?.status === 'offline' ? ' · 测站离线' : ''}
                 </Typography.Text>
@@ -417,7 +417,7 @@ export function GatePage() {
           >
             {ledger.isError ? <Alert type="error" showIcon message="月度台账加载失败" /> : (
               <>
-                <Space size={24} wrap className="gate-ledger-summary">
+                <div className="gate-ledger-summary">
                   <Statistic title="本月操作票" value={ledger.data?.count ?? 0} suffix="张" />
                   <Statistic title="已执行" value={ledger.data?.summary.executed ?? 0} suffix="张" />
                   <Statistic title="未办结" value={(ledger.data?.summary.pending ?? 0) + (ledger.data?.summary.approved ?? 0)} suffix="张" />
@@ -427,7 +427,7 @@ export function GatePage() {
                     value={ledger.data?.summary.average_duration_minutes == null ? '—' : `${formatValue(ledger.data.summary.average_duration_minutes, 0)} 分钟`}
                   />
                   <Statistic title="登记与遥测不一致" value={ledger.data?.summary.reconcile_mismatch ?? 0} suffix="张" />
-                </Space>
+                </div>
                 <Table
                   rowKey="id"
                   size="small"
@@ -455,20 +455,19 @@ export function GatePage() {
                     ),
                   }}
                   columns={[
-                    { title: '票号', dataIndex: 'op_no', width: 146 },
-                    { title: '闸孔', dataIndex: 'gate_no', width: 58, render: (value) => (value ? `${value} 号` : '—') },
-                    { title: '类型', dataIndex: 'operation_type', width: 84, render: (value) => OPERATION_TYPE[value] || value },
-                    { title: '操作时间', width: 140, render: (_v, row) => formatBusinessTime(row.exec_finished_at || row.applied_at) },
+                    { title: '票号', dataIndex: 'op_no', width: 148 },
+                    { title: '闸孔 / 类型', width: 108, render: (_v, row) => `${row.gate_no ? `${row.gate_no} 号` : '—'} · ${OPERATION_TYPE[row.operation_type] || row.operation_type}` },
+                    { title: '操作时间', width: 142, render: (_v, row) => formatBusinessTime(row.exec_finished_at || row.applied_at) },
                     {
                       title: '开度（前→目标→实际）',
-                      width: 168,
+                      width: 158,
                       render: (_v, row) => `${row.before_opening_pct == null ? '—' : formatValue(row.before_opening_pct, 1)} → ${formatValue(row.target_opening_pct, 1)}${row.after_opening_pct != null ? ` → ${formatValue(row.after_opening_pct, 1)}` : ''}`,
                     },
-                    { title: '监护 / 签字', width: 126, render: (_v, row) => `${row.monitor || '—'} / ${row.signature || '—'}` },
-                    { title: '状态', dataIndex: 'status', width: 84, render: (value) => OPERATION_STATUS[value]?.text || value },
+                    { title: '监护 / 签字', width: 112, render: (_v, row) => `${row.monitor || '—'} / ${row.signature || '—'}` },
+                    { title: '状态', dataIndex: 'status', width: 76, render: (value) => OPERATION_STATUS[value]?.text || value },
                     {
                       title: '操作',
-                      width: 132,
+                      width: 120,
                       render: (_v, row) => (
                         <Space size={2}>
                           <Button type="link" size="small" onClick={() => setViewing(row)}>详情</Button>
