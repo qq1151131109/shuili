@@ -1,5 +1,19 @@
 # 水库插件验证记录
 
+## 顶栏常驻入口与全屏大屏（2026-10-29）
+
+数字孪生从「态势展现」二级菜单挪到控制台顶栏常驻入口，点击直接进入脱离控制台外壳的全屏大屏；大屏左上角「返回后台」退出，Esc 同样退出。平台内嵌页保留，并新增「大屏模式」入口，两侧共用同一套 scoped token 会话。
+
+- 入口：`platform/frontend/src/layouts/AppLayout.tsx` 顶栏按钮，`/api/meta.twin_app !== false` 时显示，未选水库时禁用并提示“请先选择水库”；不随侧栏折叠消失，1200px 以下自动收成图标。
+- 路由：`#/twin-screen` 与 `#/meeting` 同级，在 `AppLayout` 之前返回，整屏只留 46px 标题栏；1440×900 实测标题栏 46px、三维舞台 1440×854，无控制台侧栏与顶栏。
+- 返回：从总览点入后 `navigate(-1)` 回 `#/overview`；直接打开大屏链接（无历史记录）按账号角色回后台首页；原生全屏时 Esc 先退全屏、再 Esc 退大屏，与悬浮“退出全屏”按钮不冲突。
+- 深链：`#/twin-screen?station=level` 定位测点下拉显示「库水位」；内嵌页 `#/twin?station=gate` 点「大屏模式」跳到 `#/twin-screen?station=gate`，测点不丢。
+- 会话：`pages/twin/useTwinSession.ts` 统一 token 获取/续期/`ros:auth` 握手，两个入口共用；scoped token 仍只存内存、不进 URL 与 localStorage，过期后大屏显示“三维授权已到期，请重新连接”。
+- 布局修正：平台模式隐藏调试用「视图曝光」面板（此前在 1440/1920 下都与水位分带、时间轴叠压）；水位分带刻度标签预留 34px 下边距，不再压住“蓄水量/库容占比”行；面板底色提到 0.97，三维对象标签不再透出。
+- 验收：Playwright 1440×900 桌面 14/14 断言通过，0 控制台错误、0 外部请求；后端 283 项测试与 11 个 `checks/*.mjs` 通过。
+
+截图：[顶栏入口](../../docs/tech/evidence/twin/entry-console-2026-10-29.png)、[全屏大屏](../../docs/tech/evidence/twin/screen-2026-10-29.png)、[内嵌页大屏入口](../../docs/tech/evidence/twin/embedded-toolbar-2026-10-29.png)。
+
 ## 平台时间轴、水位分带与业务对象（2026-10-29）
 
 平台模式改为单请求 `/api/twin/context`（48 小时窗口 + 最近预报 + 特征水位 + 派生量 + 业务对象），底部“时间轴”替代原“水位回放”，并新增水位分带、三维业务对象与数据可信度标识。

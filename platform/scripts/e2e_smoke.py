@@ -129,6 +129,23 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("会商视图未渲染")
         result["meeting"] = True
 
+        # 顶栏常驻入口直接进全屏大屏，大屏必须有返回后台的标题栏。
+        await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
+        await page.wait_for_timeout(600)
+        entry = page.locator('[data-testid="twin-entry"]')
+        if not await entry.count():
+            raise AssertionError("控制台顶栏缺少数字孪生入口")
+        await entry.click()
+        await page.wait_for_timeout(900)
+        if "#/twin-screen" not in page.url:
+            raise AssertionError(f"顶栏入口未进入大屏：{page.url}")
+        bar = page.locator(".twin-screen-bar")
+        if not await bar.count() or "返回后台" not in await bar.inner_text():
+            raise AssertionError("大屏标题栏缺少返回后台入口")
+        if await page.locator(".console-sider, .console-header").count():
+            raise AssertionError("大屏仍渲染了控制台外壳")
+        result["twin_screen"] = True
+
         metrics = await page.request.get(f"{base_url}/api/metrics")
         result["metrics_status"] = metrics.status
         result["metrics_has_http"] = "ros_http_requests_total" in await metrics.text()

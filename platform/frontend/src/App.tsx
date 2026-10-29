@@ -16,6 +16,7 @@ const ManagementPage = lazy(() => import('./pages/management/ManagementPage').th
 const ForecastPage = lazy(() => import('./pages/forecast/ForecastPage').then((m) => ({ default: m.ForecastPage })));
 const GisPage = lazy(() => import('./pages/gis/GisPage').then((m) => ({ default: m.GisPage })));
 const TwinPage = lazy(() => import('./pages/twin/TwinPage').then((m) => ({ default: m.TwinPage })));
+const TwinScreenPage = lazy(() => import('./pages/twin/TwinScreenPage').then((m) => ({ default: m.TwinScreenPage })));
 const VideoGaugePage = lazy(() => import('./pages/video-gauge/VideoGaugePage').then((m) => ({ default: m.VideoGaugePage })));
 const OperationsPage = lazy(() => import('./pages/operations/OperationsPage').then((m) => ({ default: m.OperationsPage })));
 const EngineeringProfilePage = lazy(() => import('./pages/profile/EngineeringProfilePage').then((m) => ({ default: m.EngineeringProfilePage })));
@@ -64,6 +65,8 @@ function ProtectedRoutes() {
   if (loading || sitesLoading) return <div className="boot-screen">正在恢复平台会话…</div>;
   if (!user) return <LoginPage />;
   if (location.pathname === '/meeting') return <ErrorBoundary><Suspense fallback={<div className="boot-screen">正在加载会商视图…</div>}><MeetingPage /></Suspense></ErrorBoundary>;
+  // 数字孪生大屏同样脱离控制台外壳，整屏只留一条返回后台的标题栏。
+  if (location.pathname === '/twin-screen') return <ErrorBoundary><Suspense fallback={<div className="boot-screen">正在加载三维大屏…</div>}><TwinScreenPage /></Suspense></ErrorBoundary>;
   return (
     <AppLayout pathname={location.pathname} onNavigate={navigate}>
       <ErrorBoundary>

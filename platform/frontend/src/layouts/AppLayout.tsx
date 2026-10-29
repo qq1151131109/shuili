@@ -1,4 +1,4 @@
-import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, DeploymentUnitOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined } from '@ant-design/icons';
 import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -67,7 +67,7 @@ const groups: NavGroup[] = [
 export function AppLayout({ pathname, onNavigate, children }: { pathname: string; onNavigate: (path: string) => void; children: ReactNode }) {
   const { user, logout } = useAuth();
   const { sites, siteId, setSiteId } = useSite();
-  const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<{ demo_data?: boolean }>('/api/meta'), staleTime: 300_000 });
+  const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<{ demo_data?: boolean; twin_app?: boolean }>('/api/meta'), staleTime: 300_000 });
   const [collapsed, setCollapsed] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -165,6 +165,11 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
       </Sider>
       <Layout>
         <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
+          {meta.data?.twin_app !== false && (
+            <Tooltip title={siteId ? '全屏三维大屏：Esc 或左上角「返回后台」退出' : '请先选择水库'}>
+              <Button className="twin-entry-btn" icon={<DeploymentUnitOutlined />} disabled={!siteId} onClick={() => onNavigate('/twin-screen')} data-testid="twin-entry">数字孪生</Button>
+            </Tooltip>
+          )}
           <Tooltip title="Agent 助手（Ctrl/⌘ + K）">
             <Button type="text" className="assistant-entry-btn" icon={<RobotOutlined />} onClick={() => setAssistantOpen(true)} aria-label="打开 Agent 助手">Agent 助手</Button>
           </Tooltip>

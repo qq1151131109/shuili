@@ -425,8 +425,8 @@
     .rt-root.rt-embedded.rt-has-alarm .rt-alarm, .rt-root.rt-embedded.rt-has-alarm .rt-alarm.has-detail { top: 12px; left: 12px; right: 12px; width: auto; max-width: none; max-height: 94px; overflow-y: auto; z-index: 3; }
     .rt-root.rt-embedded.rt-has-alarm .rt-stations, .rt-root.rt-embedded.rt-has-alarm .rt-right-panels, .rt-root.rt-embedded.rt-has-alarm .rt-hydro-gauge { top: 118px; }
     .rt-root.rt-embedded .rt-stations.is-collapsed { bottom: auto; }
-    /* 平台内嵌不暴露调试用的曝光开关，避免与水位分带/时间轴叠压。 */
-    .rt-root.rt-embedded .rt-view-light { display: none; }
+    /* 平台模式不暴露调试用的曝光开关：底部已有水位分带与时间轴，曝光面板会与之叠压。 */
+    .rt-root.rt-embedded .rt-view-light, .rt-root.rt-platform .rt-view-light { display: none; }
     /* 内嵌条宽有限，图例让位给起止时刻；段标签已由右上角徽标表达。 */
     .rt-root.rt-embedded .rt-timeline-legend { display: none; }
 }

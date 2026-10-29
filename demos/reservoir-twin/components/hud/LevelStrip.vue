@@ -107,7 +107,7 @@ function formatNumber(value, digits) {
 </script>
 
 <style scoped>
-.rt-levelstrip { position: relative; width: 100%; padding: 9px 13px 8px; color: #e5eeed; border: 1px solid rgba(179, 206, 207, .22); border-radius: 12px; background: rgba(11, 24, 34, .92); box-shadow: 0 8px 24px rgba(5, 15, 23, .24); font: 12px/1.45 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; }
+.rt-levelstrip { position: relative; width: 100%; padding: 9px 13px 8px; color: #e5eeed; border: 1px solid rgba(179, 206, 207, .22); border-radius: 12px; background: rgba(11, 24, 34, .97); box-shadow: 0 8px 24px rgba(5, 15, 23, .24); font: 12px/1.45 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; }
 .rt-levelstrip *, .rt-levelstrip *::before, .rt-levelstrip *::after { box-sizing: border-box; }
 .rt-levelstrip-head { display: flex; align-items: baseline; gap: 10px; }
 .rt-levelstrip-head h2 { margin: 0; font-size: 11px; letter-spacing: .06em; color: #a3b6bb; font-weight: 600; }
@@ -117,7 +117,8 @@ function formatNumber(value, digits) {
 .rt-levelstrip-head span[data-tone='danger'] { color: #ff8787; }
 .rt-levelstrip-head .is-muted { color: #7e9199; }
 .rt-levelstrip-legend { margin-left: auto; font-style: normal; font-size: 9px; color: #6f838a; }
-.rt-levelstrip-track { position: relative; height: 12px; margin: 16px 0 12px; border-radius: 6px; overflow: visible; }
+/* 刻度标签绝对定位在轨道下方，留出的下边距必须容下标签两行，否则会压住派生量。 */
+.rt-levelstrip-track { position: relative; height: 12px; margin: 16px 0 34px; border-radius: 6px; overflow: visible; }
 .rt-levelstrip-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: linear-gradient(90deg, rgba(131, 191, 174, .15), rgba(131, 191, 174, .85)); }
 .rt-levelstrip-fill[data-tone='warn'] { background: linear-gradient(90deg, rgba(255, 180, 84, .2), rgba(255, 180, 84, .9)); }
 .rt-levelstrip-fill[data-tone='danger'] { background: linear-gradient(90deg, rgba(255, 107, 107, .25), rgba(255, 107, 107, .95)); }

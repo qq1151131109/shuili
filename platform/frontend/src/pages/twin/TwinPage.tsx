@@ -1,25 +1,15 @@
-import { AimOutlined, CompassOutlined, DownOutlined, ExportOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons';
+import { AimOutlined, CompassOutlined, DesktopOutlined, DownOutlined, ExportOutlined, FullscreenExitOutlined, FullscreenOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Dropdown, Empty, Result, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useSite } from '../../sites/SiteProvider';
 import { normalizeTwinStation, TWIN_STATION_OPTIONS } from './stationMap';
+import { TWIN_STATUS_COLOR, TWIN_STATUS_LABEL, useTwinSession } from './useTwinSession';
 
 const TWIN_PATH = '/twin-app/';
-type TwinStatus = 'token' | 'loading' | 'ready' | 'timeout' | 'error';
-type TwinToken = { token: string; expires_in: number };
 type TwinMeta = { twin_app?: boolean };
-type TwinState = {
-  mode?: 'platform' | 'demo';
-  siteId?: number | null;
-  siteName?: string;
-  selected?: string;
-  updatedAt?: string;
-  cruise?: boolean;
-  error?: string;
-};
 
 const VIEW_OPTIONS = [
   { value: 'overview', label: '总览' },
@@ -27,141 +17,16 @@ const VIEW_OPTIONS = [
   { value: 'tailwater', label: '下游水尺' },
 ];
 
-const STATUS_LABEL: Record<TwinStatus, string> = {
-  token: '获取授权中',
-  loading: '连接场景中',
-  ready: '三维已连接',
-  timeout: '连接超时',
-  error: '授权不可用',
-};
-
-const STATUS_COLOR: Record<TwinStatus, string> = {
-  token: 'processing',
-  loading: 'processing',
-  ready: 'success',
-  timeout: 'warning',
-  error: 'error',
-};
-
 function TwinSession({ siteId }: { siteId: number }) {
   const { site } = useSite();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialStation = normalizeTwinStation(searchParams.get('station'));
-  const initialRef = useRef(initialStation);
-  initialRef.current = initialStation;
-  const frameRef = useRef<HTMLIFrameElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const tokenRef = useRef('');
-  const readyRef = useRef(false);
-  const [mounted, setMounted] = useState(false);
-  const [status, setStatus] = useState<TwinStatus>('token');
-  const [error, setError] = useState('');
-  const [renewError, setRenewError] = useState('');
-  const [documentLoaded, setDocumentLoaded] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [twinState, setTwinState] = useState<TwinState>({});
+  const { frameRef, mounted, status, error, renewError, documentLoaded, twinState, attempt, retry, postToFrame, sendFocus, onFrameLoad } = useTwinSession(siteId, initialStation);
   const [selectedId, setSelectedId] = useState<string | null>(initialStation);
   const [fullscreen, setFullscreen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
-
-  function postToFrame(message: Record<string, unknown>) {
-    frameRef.current?.contentWindow?.postMessage(message, window.location.origin);
-  }
-
-  function sendFocus(stationId: string | null) {
-    if (!stationId) return;
-    postToFrame({ type: 'ros:focus', stationId });
-  }
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let alive = true;
-    let renewal: ReturnType<typeof setTimeout>;
-    let expiration: ReturnType<typeof setTimeout>;
-    let timeout: ReturnType<typeof setTimeout>;
-    readyRef.current = false;
-    tokenRef.current = '';
-    setMounted(false);
-    setStatus('token');
-    setError('');
-    setRenewError('');
-    setDocumentLoaded(false);
-    setTwinState({});
-
-    const post = (message: Record<string, unknown>) => {
-      frameRef.current?.contentWindow?.postMessage(message, window.location.origin);
-    };
-    function authorize() {
-      if (!tokenRef.current) return;
-      post({ type: 'ros:auth', platformUrl: window.location.origin, token: tokenRef.current, siteId });
-    }
-    function focusInitial() {
-      if (initialRef.current) post({ type: 'ros:focus', stationId: initialRef.current });
-    }
-    function onMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
-      const data = event.data as Record<string, unknown> | null;
-      if (!data || typeof data !== 'object') return;
-      if (data.type === 'ros:twin-ready') {
-        readyRef.current = true;
-        clearTimeout(timeout);
-        authorize();
-        focusInitial();
-        setStatus('ready');
-        return;
-      }
-      if (data.type === 'ros:twin-state') {
-        const next = data as TwinState;
-        setTwinState(next);
-        if (typeof next.selected === 'string') setSelectedId(next.selected || null);
-        if (next.mode === 'platform' || next.mode === 'demo') {
-          readyRef.current = true;
-          clearTimeout(timeout);
-          setStatus('ready');
-        }
-      }
-    }
-    async function renew(initial = false) {
-      try {
-        const result = await api<TwinToken>(`/api/auth/twin-token?site_id=${siteId}`, { signal: controller.signal });
-        if (!alive) return;
-        tokenRef.current = result.token;
-        setRenewError('');
-        clearTimeout(expiration);
-        expiration = setTimeout(() => {
-          if (!alive) return;
-          tokenRef.current = '';
-          setMounted(false);
-          setError('三维授权已到期，请重新连接。');
-          setStatus('error');
-        }, (result.expires_in || 300) * 1000);
-        if (initial) {
-          setMounted(true);
-          setStatus('loading');
-          timeout = setTimeout(() => { if (alive && !readyRef.current) setStatus('timeout'); }, 15000);
-        } else {
-          authorize();
-        }
-        renewal = setTimeout(() => { void renew(); }, 240000);
-      } catch (reason) {
-        if (!alive || controller.signal.aborted) return;
-        const detail = reason instanceof Error ? reason.message : '无法获取三维授权';
-        if (initial) { setError(detail); setStatus('error'); }
-        else { setRenewError('授权续期暂时失败，将在有效期内重试。'); renewal = setTimeout(() => { void renew(); }, 15000); }
-      }
-    }
-    window.addEventListener('message', onMessage);
-    void renew(true);
-    return () => {
-      alive = false;
-      controller.abort();
-      tokenRef.current = '';
-      window.removeEventListener('message', onMessage);
-      clearTimeout(renewal);
-      clearTimeout(expiration);
-      clearTimeout(timeout);
-    };
-  }, [siteId, attempt]);
 
   useEffect(() => {
     const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -173,11 +38,13 @@ function TwinSession({ siteId }: { siteId: number }) {
 
   useEffect(() => {
     if (!initialStation) return;
-    const timer = setTimeout(() => {
-      frameRef.current?.contentWindow?.postMessage({ type: 'ros:focus', stationId: initialStation }, window.location.origin);
-    }, 900);
+    const timer = setTimeout(() => sendFocus(initialStation), 900);
     return () => clearTimeout(timer);
-  }, [initialStation, siteId, attempt, ready]);
+  }, [initialStation, siteId, attempt, ready, sendFocus]);
+
+  useEffect(() => {
+    if (typeof twinState.selected === 'string') setSelectedId(twinState.selected || null);
+  }, [twinState.selected]);
 
   function setStation(value: string | null) {
     setSelectedId(value || null);
@@ -190,6 +57,11 @@ function TwinSession({ siteId }: { siteId: number }) {
 
   function postView(view: string) {
     postToFrame({ type: 'ros:view', view });
+  }
+
+  function openScreen() {
+    // 大屏沿用当前定位测点，深链在两种入口之间保持一致。
+    navigate(selectedId ? `/twin-screen?station=${encodeURIComponent(selectedId)}` : '/twin-screen');
   }
 
   async function toggleFullscreen() {
@@ -208,12 +80,15 @@ function TwinSession({ siteId }: { siteId: number }) {
     <>
       <div className="twin-toolbar">
         <Space wrap size={8}>
-          <Tag color={STATUS_COLOR[status]}>{STATUS_LABEL[status]}</Tag>
+          <Tag color={TWIN_STATUS_COLOR[status]}>{TWIN_STATUS_LABEL[status]}</Tag>
           <Tag color={modeColor}>{modeLabel}</Tag>
           <Typography.Text strong>{site?.name || twinState.siteName || '当前水库'}</Typography.Text>
           {twinState.updatedAt && <Typography.Text type="secondary">数据 {twinState.updatedAt}</Typography.Text>}
         </Space>
         <Space wrap size={8}>
+          <Tooltip title="全屏三维大屏，可从大屏返回后台">
+            <Button type="primary" icon={<DesktopOutlined />} onClick={openScreen}>大屏模式</Button>
+          </Tooltip>
           <span className="twin-station-picker">
             <Typography.Text type="secondary">定位测点</Typography.Text>
             <Select
@@ -242,7 +117,7 @@ function TwinSession({ siteId }: { siteId: number }) {
           </Dropdown>
           <Button icon={<CompassOutlined />} type={twinState.cruise ? 'primary' : 'default'} onClick={() => postView('cruise')}>{twinState.cruise ? '停止巡航' : '场景巡航'}</Button>
           <Button icon={<AimOutlined />} onClick={() => postView('reset')}>复位</Button>
-          {status !== 'ready' && <Button icon={<ReloadOutlined />} onClick={() => setAttempt((value) => value + 1)}>重新连接</Button>}
+          {status !== 'ready' && <Button icon={<ReloadOutlined />} onClick={retry}>重新连接</Button>}
           <Button icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={() => void toggleFullscreen()}>{fullscreen ? '退出全屏' : '全屏'}</Button>
           <Button icon={<ExportOutlined />} href={`${TWIN_PATH}?site_id=${siteId}`} target="_blank" rel="noreferrer">新窗口</Button>
         </Space>
@@ -264,13 +139,7 @@ function TwinSession({ siteId }: { siteId: number }) {
               src={`${TWIN_PATH}?embed=1`}
               className="twin-frame"
               allow="fullscreen"
-              onLoad={() => {
-                setDocumentLoaded(true);
-                if (tokenRef.current) {
-                  postToFrame({ type: 'ros:auth', platformUrl: window.location.origin, token: tokenRef.current, siteId });
-                  sendFocus(initialRef.current);
-                }
-              }}
+              onLoad={onFrameLoad}
             />
           )}
           {(status === 'token' || status === 'loading') && (
@@ -287,7 +156,7 @@ function TwinSession({ siteId }: { siteId: number }) {
                 status="warning"
                 title="三维场景尚未就绪"
                 subTitle="15 秒内未收到场景就绪信号。请确认平台已包含 /twin-app/ 三维产物，必要时重新运行 make twin。"
-                extra={<Button type="primary" onClick={() => setAttempt((value) => value + 1)}>重新连接</Button>}
+                extra={<Button type="primary" onClick={retry}>重新连接</Button>}
               />
             </div>
           )}
