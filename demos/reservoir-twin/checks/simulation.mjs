@@ -4,19 +4,21 @@ import { Script } from 'node:vm'
 
 // 独立 Node 检查：只读取源码、执行纯数据/地形数学；不加载 Three、DOM 或启动应用。
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const [stationsSource, simulationSource, terrainSource, damSource, instrumentsSource] = await Promise.all([
+const [stationsSource, simulationSource, terrainSource, terrainFieldSource, damSource, instrumentsSource] = await Promise.all([
   readFile(new URL('../data/stations.js', import.meta.url), 'utf8'),
   readFile(new URL('../data/simulation.js', import.meta.url), 'utf8'),
   readFile(new URL('../common/terrain.js', import.meta.url), 'utf8'),
+  readFile(new URL('../common/terrainField.js', import.meta.url), 'utf8'),
   readFile(new URL('../common/dam.js', import.meta.url), 'utf8'),
   readFile(new URL('../common/instruments.js', import.meta.url), 'utf8'),
 ])
+const terrainFieldUrl = moduleUrl(terrainFieldSource)
 const terrainUrl = moduleUrl(terrainSource.replace("import * as THREE from 'three'", `
   const THREE = { MathUtils: {
     clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
     lerp: (a, b, t) => a + (b - a) * t,
   } }
-`))
+`).replace("'./terrainField.js'", JSON.stringify(terrainFieldUrl)))
 const stationsUrl = moduleUrl(stationsSource.replace("'../common/terrain.js'", JSON.stringify(terrainUrl)))
 const { SCENE, terrainHeight, noise } = await import(terrainUrl)
 const { STATION_DEFS, STATION_BY_ID, STATION_ANCHORS, STATION_VIEWS, STATION_LIMITS, OVERVIEW_VIEW, toneOf } = await import(stationsUrl)

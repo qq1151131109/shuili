@@ -89,6 +89,38 @@ export async function loadTwinScenarios(hours = 24) {
   return fetchTwin(`/api/twin/scenarios?site_id=${state.siteId}&hours=${hours}`)
 }
 
+/** 下游洪水演进：最后一次请求结果留在 state，排障时能看到用的哪组参数。 */
+export async function loadTwinFlood({ release = null, sections = 12, length = 5000 } = {}) {
+  const params = new URLSearchParams({
+    site_id: String(state.siteId),
+    sections: String(sections),
+    length_m: String(length),
+  })
+  if (Number.isFinite(Number(release)) && Number(release) > 0) params.set('release_m3s', String(release))
+  const data = await fetchTwin(`/api/twin/flood?${params.toString()}`)
+  state.flood = data
+  return data
+}
+
+/** 闸门控制沙盘：只推演，服务端明确不生成指令、不下发。 */
+export async function loadTwinControlSandbox({ targetLevel, durationMin = 60, mode = 'closed', opening = null, inflow = null } = {}) {
+  const params = new URLSearchParams({
+    site_id: String(state.siteId),
+    target_level: String(targetLevel),
+    duration_min: String(durationMin),
+    mode,
+  })
+  if (Number.isFinite(Number(opening)) && opening !== null && opening !== undefined && opening !== '') {
+    params.set('opening_pct', String(opening))
+  }
+  if (Number.isFinite(Number(inflow)) && inflow !== null && inflow !== undefined && inflow !== '') {
+    params.set('inflow_m3s', String(inflow))
+  }
+  const data = await fetchTwin(`/api/twin/control/rehearse?${params.toString()}`)
+  state.sandbox = data
+  return data
+}
+
 export async function loadTwinSnapshot(points = 60) {
   const data = await fetchTwin(`/api/twin/snapshot?site_id=${state.siteId}&points=${points}`)
   state.snapshot = data

@@ -1193,8 +1193,10 @@ def _seed_operations(
 
     db.add(
         DischargeCurve(
+            # a=15 让 Q(188 m)≈120 m³/s，与年度调度计划的“最大下泄 120 m³/s”同量级；
+            # 仍是演示取值、未经实测流量率定，只用于展示曲线与预演链路。
             site_id=site.id, station_id=stations["QS-WL-UP"].id, name="坝前水位-出库流量关系（演示）",
-            h0=184.0, a=2.5, b=1.5, min_level=184.0, max_level=188.0, calibrated=False,
+            h0=184.0, a=15.0, b=1.5, min_level=184.0, max_level=188.0, calibrated=False,
             note="坝前水位-出库流量演示曲线，未经实测流量率定；仅用于功能展示，不得用于计量或调度。",
         )
     )

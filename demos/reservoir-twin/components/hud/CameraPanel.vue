@@ -11,6 +11,7 @@
                 </select>
             </label>
             <p class="rt-camera-state" data-testid="camera-status">{{ cameraInfo.message }}</p>
+            <p v-if="selectedCamera?.simulated" class="rt-camera-sim" data-testid="camera-simulated">模拟/回放源 · {{ selectedCamera.simulatedNote || '不是本站实时监控画面' }}</p>
             <p class="rt-camera-source">流来源：{{ selectedCamera?.sourceLabel || '未配置' }}</p>
             <p v-if="selectedCamera?.observedAt" class="rt-camera-source">采集时间：{{ selectedCamera.observedAt }}</p>
             <button type="button" class="rt-btn" data-testid="open-camera" @click="openCamera">{{ cameraInfo.url ? '打开视频' : '查看接入说明' }}</button>
@@ -56,6 +57,7 @@
             </div>
             <template v-if="isOpen">
                 <video v-if="cameraInfo.url" ref="videoElement" class="rt-camera-video" controls playsinline preload="none" muted aria-label="现场视频，使用播放控件手动播放" @error="onVideoError" />
+                <p v-if="selectedCamera?.simulated" class="rt-camera-sim" data-testid="camera-dialog-simulated">模拟/回放源 · {{ selectedCamera.simulatedNote || '不是本站实时监控画面' }}；仅用于验证播放、投影与识别链路。</p>
                 <p class="rt-camera-message" role="status">{{ playbackMessage }}</p>
                 <p class="rt-camera-source">流来源：{{ selectedCamera?.sourceLabel || '未配置' }}</p>
                 <p v-if="selectedCamera?.observedAt" class="rt-camera-source">采集时间：{{ selectedCamera.observedAt }}</p>
@@ -80,6 +82,9 @@ const props = defineProps({
 const channelNotice = ref('')
 
 function channelLabel(channel) {
+    // 台账状态是通道自己的；能不能出画面取决于有没有匹配到已配置（含回放）的摄像机。
+    const camera = props.cameras.find((item) => item.id && channel?.code && String(item.id) === String(channel.code))
+    if (camera?.url) return camera.simulated ? '演示回放' : '可播放'
     const map = { online: '在线 · 未配流', offline: '离线', frozen: '冻结', not_configured: '未接入' }
     return map[channel?.status] || channel?.status || '未接入'
 }
@@ -119,8 +124,13 @@ function inspectCamera(camera) {
     const raw = typeof camera?.url === 'string' ? camera.url.trim() : ''
     if (!raw) return { url: '', message: '未接入真实视频 · 尚未配置视频源' }
     if (/^rtsps?:/i.test(raw)) return { url: '', message: 'RTSP 不能由浏览器直接播放，请配置网关转换后的 HLS / WebRTC 接入。' }
+    // 同源相对地址（如 /video-gauge/demo-camera.mp4）要按当前页面解析，才算合法可播地址。
     let url
-    try { url = new URL(raw) } catch { return { url: '', message: '视频地址无效，请配置完整的 HTTP(S) 浏览器地址。' } }
+    try {
+        url = new URL(raw, typeof location !== 'undefined' ? location.href : undefined)
+    } catch {
+        return { url: '', message: '视频地址无效，请配置完整的 HTTP(S) 浏览器地址。' }
+    }
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return { url: '', message: '仅支持无内嵌账号密码的 HTTP(S) 视频地址。' }
     if (typeof location !== 'undefined' && location.protocol === 'https:' && url.protocol === 'http:') return { url: '', message: '当前页面使用 HTTPS，视频源也需提供 HTTPS 地址。' }
     const declared = String(camera.type || '').toLowerCase().split(';')[0].trim()
@@ -172,10 +182,15 @@ async function openCamera() {
 function onVideoError() {
     playbackMessage.value = '视频未能播放，请检查源服务、访问权限、跨域策略及编码兼容性。未使用任何替代演示视频。'
 }
-watch(() => props.cameras, () => {
-    closeCamera()
-    if (selectedIndex.value >= props.cameras.length) selectedIndex.value = 0
-}, { deep: true })
+// 平台上下文每 10 秒刷新会生成新的 cameras 数组；只比较来源签名，
+// 否则每次轮询都会把正在看的视频关掉。
+watch(
+    () => props.cameras.map((camera) => `${camera.id}|${camera.url}|${camera.simulated ? 1 : 0}`).join('~'),
+    () => {
+        closeCamera()
+        if (selectedIndex.value >= props.cameras.length) selectedIndex.value = 0
+    },
+)
 watch(selectedIndex, closeCamera)
 onBeforeUnmount(closeCamera)
 </script>

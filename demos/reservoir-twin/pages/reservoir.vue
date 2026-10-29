@@ -38,8 +38,9 @@
                     :tools="tools"
                     :seepage="seepageStations"
                     :track="trackPoints"
-                    :base-layer="SITE_CONFIG.baseLayer"
+                    :base-layer="baseLayerConfig"
                     :dem="SITE_CONFIG.dem"
+                    :flood="floodProp"
                     :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl, corners: SITE_CONFIG.videoFusion?.corners ?? [] }"
                     :compact="embedded"
                     @select="selectStation"
@@ -100,7 +101,7 @@
         />
         <ObjectCard v-if="selectedObject" :object="selectedObject" @close="selectedObjectKey = ''" />
         <AlarmList v-if="platformMode" :alarms="platformAlarms" @select="selectStation" />
-        <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" :gauge-rows="gaugeRows" :channels="videoChannels" />
+        <CameraPanel :cameras="cameras" :gauge-rows="gaugeRows" :channels="videoChannels" />
         <FusionPanel v-if="platformMode" :fusion="assimilation" />
         <DispatchPanel
             v-if="platformMode"
@@ -111,13 +112,33 @@
             @rehearse="startRehearsal"
             @stop="stopRehearsal"
         />
+        <FloodPanel
+            v-if="platformMode"
+            :state="floodState"
+            @start="startFlood"
+            @toggle="toggleFloodPlay"
+            @stop="stopFlood"
+            @time="seekFlood"
+        />
+        <SandboxPanel
+            v-if="platformMode"
+            :state="sandboxState"
+            :level="liveLevel"
+            :flood-limit="floodLimit"
+            @start="startSandbox"
+            @toggle="toggleSandbox"
+            @stop="stopSandbox"
+        />
         <ToolsPanel
             :tools="tools"
             :measure="measureResult"
             :elevation="elevationAt"
             :video-url="videoFusionUrl"
             :video-calibrated="videoCalibrated"
+            :video-simulated="videoFusionSimulated"
             :base-layer="baseLayerStatus"
+            :base-layer-options="baseLayerOptions"
+            :base-layer-selected="baseLayerSelection"
             :dem="demStatus"
             :models="twinModels"
             :metadata="twinMetadata"
@@ -126,6 +147,7 @@
             @update:tools="Object.assign(tools, $event)"
             @clear-measure="clearMeasure"
             @play-inundation="toggleInundationPlay"
+            @select-base-layer="baseLayerSelection = $event"
         />
         </div>
         <div v-if="platformMode" class="rt-bottom-stack">
@@ -207,6 +229,8 @@ import ObjectCard from '../components/hud/ObjectCard.vue'
 import CameraPanel from '../components/hud/CameraPanel.vue'
 import FusionPanel from '../components/hud/FusionPanel.vue'
 import DispatchPanel from '../components/hud/DispatchPanel.vue'
+import FloodPanel from '../components/hud/FloodPanel.vue'
+import SandboxPanel from '../components/hud/SandboxPanel.vue'
 import ToolsPanel from '../components/hud/ToolsPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
 import { useWeather } from '../common/useWeather'
@@ -215,13 +239,13 @@ import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_ANCHORS, STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
-import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinScenarios, mergeSnapshot } from '../common/platformAdapter'
+import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinScenarios, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
 import { createProjector, projectObjects } from '../common/geo.js'
 import { faceY, layoutExtraStations } from '../common/stationLayout.js'
-import { terrainHeight } from '../common/terrain.js'
+import { terrainHeight, SCENE, TERRAIN_BOUNDS } from '../common/terrain.js'
 
 const initialTarget = [-48, 22, -145]
 // 相机落点必须绑定稳定引用：模板里写数组字面量时，每次重渲染（时钟 250ms 一次、
@@ -327,6 +351,7 @@ const platformContext = ref(null)
 const platformLevels = ref(null)
 const platformDerived = ref(null)
 const videoGauge = ref([])
+const videoSources = ref([])
 const inspection = ref(null)
 const dispatchInfo = ref(null)
 const assimilation = ref(null)
@@ -354,6 +379,9 @@ const measureResult = ref(null)
 const elevationAt = ref(null)
 const worldRef = ref(null)
 const baseLayerStatus = ref(null)
+const baseLayerSelection = ref(SITE_CONFIG.baseLayer?.selected || '')
+const baseLayerOptions = computed(() => (SITE_CONFIG.baseLayer?.options || []).filter((option) => option?.url))
+const baseLayerConfig = computed(() => ({ ...SITE_CONFIG.baseLayer, selected: baseLayerSelection.value }))
 const videoCalibrated = computed(() => {
     const corners = SITE_CONFIG.videoFusion?.corners
     return Array.isArray(corners) && corners.length === 4 && corners.every((corner) => Number.isFinite(Number(corner?.x)))
@@ -361,13 +389,29 @@ const videoCalibrated = computed(() => {
 const demStatus = ref(null)
 const inundationPlaying = ref(false)
 let inundationTimer = null
-/** 只在站址配置了真实视频地址时才允许投影；没有就明确不可用。 */
-const videoFusionUrl = computed(() => {
-    const camera = (SITE_CONFIG.cameras ?? []).find((item) => typeof item?.url === 'string' && item.url.trim())
-    return camera?.url?.trim() || ''
-})
+/** 平台视频来源（含明确标注的演示回放）；没有可播地址的通道只显示未接入。 */
+const platformCameras = computed(() => (videoSources.value || []).map((item) => ({
+    id: item.code || `src-${item.id}`,
+    label: item.name,
+    url: item.url || '',
+    type: 'mp4',
+    simulated: Boolean(item.simulated),
+    simulatedNote: item.simulated ? '同源演示回放，不是本站实时监控画面' : '',
+    sourceLabel: item.label || (item.url ? '演示回放（非现场实时）' : '未接入'),
+    channelStatus: item.status,
+})))
+const cameras = computed(() => [...(SITE_CONFIG.cameras ?? []), ...platformCameras.value])
+/** 只在有可播地址时才允许投影；合成/回放源会带 simulated 标记，三维里也要写清楚。 */
+const videoFusionUrl = computed(() => cameras.value.find((item) => typeof item?.url === 'string' && item.url.trim())?.url?.trim() || '')
+const videoFusionSimulated = computed(() => Boolean(cameras.value.find((item) => typeof item?.url === 'string' && item.url.trim())?.simulated))
 const rehearsal = reactive({ active: false, done: false, progress: 0, level: null, gate: null })
 let rehearsalTimer = null
+/** 洪水演进：断面数据来自平台，三维只负责叠地形与时间推进。 */
+const floodState = reactive({ visible: false, playing: false, loading: false, timeMin: 0, data: null, error: '' })
+let floodTimer = null
+/** 闸门控制沙盘：全程只改画面，不下发指令、不写库。 */
+const sandboxState = reactive({ active: false, playing: false, loading: false, index: 0, data: null, error: '' })
+let sandboxTimer = null
 const selectedObjectKey = ref('')
 const selectedObject = computed(() => objects.value.find((item) => `${item.kind}-${item.id}` === selectedObjectKey.value) || null)
 const timeline = reactive({
@@ -656,6 +700,7 @@ function applyTwinContext(context) {
     platformLevels.value = context.site || null
     platformDerived.value = context.derived || null
     videoGauge.value = Array.isArray(context.video_gauge) ? context.video_gauge : []
+    videoSources.value = Array.isArray(context.video_sources) ? context.video_sources : []
     inspection.value = context.inspection || null
     dispatchInfo.value = context.dispatch || null
     assimilation.value = context.assimilation || null
@@ -735,7 +780,7 @@ function applyTwinContext(context) {
 let platformRefreshing = false
 async function refreshPlatform() {
     // 推演期间暂停平台覆盖，否则每 10 秒会把推演水位改回实时值。
-    if (rehearsal.active) return
+    if (rehearsal.active || sandboxState.active) return
     if (!isPlatformReady() || platformRefreshing) return
     platformRefreshing = true
     try {
@@ -818,6 +863,7 @@ function startRehearsal() {
     const target = Number(order?.target_opening_pct)
     if (!Number.isFinite(target)) return
     stopRehearsal(true)
+    stopSandbox()
     timeline.active = false
     timeline.playing = false
     rehearsal.active = true
@@ -879,12 +925,165 @@ function stopRehearsal(silent = false) {
     }
 }
 
+/* ================= 洪水演进（平台模型 + 本地地形求交） ================= */
+const FLOOD_Z_START = SCENE.dam.zToe
+const FLOOD_Z_END = TERRAIN_BOUNDS.maxZ
+
+/** 把断面里程按演示场景比例压到 z 轴；三维里的距离是示意的，面板里仍显示真实里程。 */
+function floodSections(data) {
+    const sections = Array.isArray(data?.sections) ? data.sections : []
+    const reach = Number(data?.params?.length_m) || 5000
+    return sections.map((section) => {
+        const fraction = Math.max(0, Math.min(1, Number(section.distance_m) / reach))
+        return {
+            z: FLOOD_Z_START + fraction * (FLOOD_Z_END - FLOOD_Z_START),
+            depth: Number(section.peak_depth_m) || 0,
+            arrivalMin: Number(section.arrival_min) || 0,
+        }
+    })
+}
+const floodProp = computed(() => ({
+    visible: floodState.visible,
+    timeMin: floodState.timeMin,
+    sections: floodSections(floodState.data),
+}))
+function floodHorizon() {
+    const arrivals = (floodState.data?.sections || []).map((section) => Number(section.arrival_min) || 0)
+    return Math.max(10, Math.ceil(Math.max(0, ...arrivals) + 6))
+}
+async function startFlood(release) {
+    if (!platformMode.value || floodState.loading) return
+    floodState.loading = true
+    floodState.error = ''
+    try {
+        const data = await loadTwinFlood({ release, sections: 12, length: 5000 })
+        floodState.data = data
+        floodState.timeMin = 0
+        floodState.visible = Boolean(data.available)
+        floodState.playing = Boolean(data.available)
+        if (data.available) {
+            notice.value = `洪水演进 · 泄量 ${data.release_m3s} m³/s · 简化运动波推演，不用于转移安置`
+            startFloodTimer()
+        } else {
+            notice.value = `洪水演进不可用：${data.reason}`
+        }
+    } catch (error) {
+        floodState.error = error?.message || '洪水演进取数失败'
+        floodState.visible = false
+        floodState.playing = false
+    } finally {
+        floodState.loading = false
+    }
+}
+function startFloodTimer() {
+    if (floodTimer) clearInterval(floodTimer)
+    const horizon = floodHorizon()
+    floodTimer = setInterval(() => {
+        if (!floodState.playing) return
+        const next = floodState.timeMin + 0.8
+        if (next >= horizon) {
+            floodState.timeMin = horizon
+            floodState.playing = false
+            return
+        }
+        floodState.timeMin = Number(next.toFixed(2))
+    }, 120)
+}
+function toggleFloodPlay() {
+    if (!floodState.data?.available) return
+    if (!floodState.playing && floodState.timeMin >= floodHorizon() - 0.01) floodState.timeMin = 0
+    floodState.playing = !floodState.playing
+    startFloodTimer()
+}
+function seekFlood(value) {
+    floodState.timeMin = Math.max(0, Number(value) || 0)
+    floodState.playing = false
+}
+function stopFlood() {
+    if (floodTimer) clearInterval(floodTimer)
+    floodTimer = null
+    floodState.visible = false
+    floodState.playing = false
+    floodState.timeMin = 0
+}
+
+/* ================= 闸门控制沙盘 ================= */
+async function startSandbox(params) {
+    if (!platformMode.value || sandboxState.loading) return
+    stopRehearsal(true)
+    sandboxState.loading = true
+    sandboxState.error = ''
+    try {
+        const data = await loadTwinControlSandbox(params)
+        sandboxState.data = data
+        if (!data.configured) {
+            sandboxState.error = data.reason || '沙盘不可用'
+            sandboxState.active = false
+            sandboxState.playing = false
+            return
+        }
+        timeline.active = false
+        timeline.playing = false
+        sandboxState.active = true
+        sandboxState.playing = true
+        sandboxState.index = 0
+        applySandboxFrame(0)
+        startSandboxTimer()
+    } catch (error) {
+        sandboxState.error = error?.message || '沙盘取数失败'
+    } finally {
+        sandboxState.loading = false
+    }
+}
+function applySandboxFrame(index) {
+    const steps = sandboxState.data?.steps || []
+    if (!steps.length) return
+    const clamped = Math.max(0, Math.min(index, steps.length - 1))
+    const step = steps[clamped]
+    sandboxState.index = clamped
+    liveLevel.value = step.level_m
+    scenario.gate = step.opening_pct
+    hydro.value = { ...hydro.value, tailwater: tailwaterTarget(step.outflow_m3s) }
+    platformTone.value = toneForLevel(step.level_m, floodLimit.value)
+    platformUpdatedAt.value = `沙盘第 ${step.t_min} 分钟`
+    notice.value = `控制沙盘 · 第 ${step.t_min} 分钟 · 开度 ${step.opening_pct}% · 未下发指令`
+}
+function startSandboxTimer() {
+    if (sandboxTimer) clearInterval(sandboxTimer)
+    sandboxTimer = setInterval(() => {
+        if (!sandboxState.playing) return
+        const steps = sandboxState.data?.steps || []
+        if (sandboxState.index >= steps.length - 1) {
+            sandboxState.playing = false
+            return
+        }
+        applySandboxFrame(sandboxState.index + 1)
+    }, 150)
+}
+function toggleSandbox() {
+    if (!sandboxState.data?.configured) return
+    const steps = sandboxState.data.steps || []
+    if (!sandboxState.playing && sandboxState.index >= steps.length - 1) applySandboxFrame(0)
+    sandboxState.playing = !sandboxState.playing
+    sandboxState.active = true
+    startSandboxTimer()
+}
+function stopSandbox() {
+    if (sandboxTimer) clearInterval(sandboxTimer)
+    sandboxTimer = null
+    sandboxState.playing = false
+    sandboxState.active = false
+    sandboxState.index = 0
+    sandboxState.data = null
+    sandboxState.error = ''
+    if (platformMode.value) void refreshPlatform()
+}
+
 /**
  * 把当前画面压缩成一段文字交给平台助手：水库、水情、选中测点、时间帧、融合状态。
  * 只描述画面里已有的东西，不替用户补数据。
  */
-function openAssistant() {
-    if (typeof window === 'undefined' || window.parent === window) {
+function openAssistant() {    if (typeof window === 'undefined' || window.parent === window) {
         notice.value = '请在平台大屏内使用 AI 问数'
         return
     }
@@ -928,6 +1127,17 @@ function startPlatformAuth(payload) {
     timelineClock = 0
     platformContext.value = null
     scenarioData.value = null
+    videoSources.value = []
+    floodState.data = null
+    floodState.visible = false
+    floodState.playing = false
+    floodState.timeMin = 0
+    floodState.error = ''
+    sandboxState.data = null
+    sandboxState.active = false
+    sandboxState.playing = false
+    sandboxState.index = 0
+    sandboxState.error = ''
     twinModels.value = null
     twinMetadata.value = null
     twinAssets.value = []
@@ -1291,6 +1501,8 @@ onBeforeUnmount(() => {
     if (platformTimer) clearInterval(platformTimer)
     if (inundationTimer) clearInterval(inundationTimer)
     if (narrationTimer) clearInterval(narrationTimer)
+    if (floodTimer) clearInterval(floodTimer)
+    if (sandboxTimer) clearInterval(sandboxTimer)
     stopRehearsal(true)
     stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)

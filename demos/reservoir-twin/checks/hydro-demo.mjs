@@ -3,10 +3,13 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
 const url = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const [terrain, stations, simulation, hydro] = await Promise.all([
-  '../common/terrain.js', '../data/stations.js', '../data/simulation.js', '../common/hydroDemo.js',
+const [terrain, terrainField, stations, simulation, hydro] = await Promise.all([
+  '../common/terrain.js', '../common/terrainField.js', '../data/stations.js', '../data/simulation.js', '../common/hydroDemo.js',
 ].map((path) => readFile(new URL(path, import.meta.url), 'utf8')))
-const terrainUrl = url(terrain.replace("import * as THREE from 'three'", 'const THREE = { MathUtils: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)), lerp: (a, b, t) => a + (b - a) * t } }'))
+const terrainFieldUrl = url(terrainField)
+const terrainUrl = url(terrain
+  .replace("import * as THREE from 'three'", 'const THREE = { MathUtils: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)), lerp: (a, b, t) => a + (b - a) * t } }')
+  .replace("'./terrainField.js'", JSON.stringify(terrainFieldUrl)))
 const stationsUrl = url(stations.replace("'../common/terrain.js'", JSON.stringify(terrainUrl)))
 const simulationUrl = url(simulation.replace("'./stations.js'", JSON.stringify(stationsUrl)))
 const { volumeWan, totalDischarge, advanceWaterBalance, TAILWATER_DEFAULTS, tailwaterTarget, advanceTailwater } = await import(simulationUrl)

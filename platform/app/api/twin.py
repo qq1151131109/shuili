@@ -42,7 +42,7 @@ from ..models import (
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, forecast as forecast_service, rating, runoff
+from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -671,6 +671,43 @@ def _video_gauge(
     return payload
 
 
+def _video_sources(db: Session, site_id: int, stations: list[Station]) -> list[dict]:
+    """三维场景可用的视频来源。
+
+    只有登记了同源回放文件的通道才给出浏览器可播地址，并明确标成
+    simulated=True（演示回放，不是现场实时流）。GB28181/RTSP 实时流必须先由
+    网关转成 HLS/WebRTC 并登记播放地址，否则只显示“未接入”，不拿回放冒充直播。
+    """
+    channels = db.scalars(
+        select(VideoChannel).where(VideoChannel.site_id == site_id).order_by(VideoChannel.id)
+    ).all()
+    station_names = {station.id: station.name for station in stations}
+    payload: list[dict] = []
+    for channel in channels:
+        preview = (channel.preview_video_path or "").strip()
+        payload.append(
+            {
+                "id": channel.id,
+                "code": channel.code,
+                "name": channel.name,
+                "station_id": channel.station_id,
+                "station_name": station_names.get(channel.station_id),
+                "source_type": channel.source_type,
+                "status": channel.status,
+                "url": preview,
+                "url_kind": "demo-replay" if preview else "",
+                "simulated": bool(preview),
+                "label": "演示回放（非现场实时）" if preview else "未接入实时流",
+                "note": (
+                    "同源演示回放只用于验证视频墙、投影与识别链路，画面不是本站实时监控。"
+                    if preview
+                    else "通道已在台账登记，但没有可播放的浏览器地址；接入网关后再补。"
+                ),
+            }
+        )
+    return payload
+
+
 def _assets(db: Session, site_id: int) -> list[dict]:
     """工程资产台账（闸门、供电、通信、防雷、视频、白蚁等），供三维对象卡片引用。
 
@@ -1182,6 +1219,7 @@ def context(
         "models": _models(db, site, forecast),
         "metadata": _metadata(site, station_payloads),
         "video_gauge": _video_gauge(db, site.id, list(stations), station_payloads),
+        "video_sources": _video_sources(db, site.id, list(stations)),
         "inspection": _inspection_safe(db, site.id, list(points_rows)),
         "dispatch": _dispatch(db, site.id),
         "sites": _sites(db, user),
@@ -1200,3 +1238,43 @@ def scenarios(
     """三维端按需拉取情景对比，不放进 10 秒轮询的 /context。"""
     site = _load_site(db, user, site_id, request)
     return _scenarios(db, site, hours)
+
+
+@router.get("/flood")
+def flood(
+    site_id: int,
+    request: Request,
+    release_m3s: float | None = Query(default=None, ge=0, le=5000),
+    sections: int = Query(default=12, ge=2, le=40),
+    length_m: float = Query(default=5000, ge=500, le=30000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """下游洪水演进（简化运动波）：断面到达时间与峰值水深，供三维叠地形渲染。"""
+    site = _load_site(db, user, site_id, request)
+    return flood_service.build_flood(db, site, release_m3s=release_m3s, sections=sections, length_m=length_m)
+
+
+@router.get("/control/rehearse")
+def control_rehearse(
+    site_id: int,
+    request: Request,
+    target_level: float = Query(..., ge=0, le=1000),
+    duration_min: int = Query(default=60, ge=5, le=360),
+    opening_pct: float | None = Query(default=None, ge=0, le=100),
+    mode: str = Query(default="closed", pattern="^(closed|fixed)$"),
+    inflow_m3s: float | None = Query(default=None, ge=0, le=10000),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """闸门闭环控制沙盘：只推演，不生成指令、不下发、不写库。"""
+    site = _load_site(db, user, site_id, request)
+    return control_sandbox.rehearse(
+        db,
+        site,
+        target_level=target_level,
+        duration_min=duration_min,
+        opening_pct=opening_pct,
+        mode=mode,
+        inflow_m3s=inflow_m3s,
+    )

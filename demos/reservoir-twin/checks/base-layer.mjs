@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const source = await readFile(resolve(root, 'common/baseLayer.js'), 'utf8')
 const dataUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const { detectLevelKind, isBaseLayerConfigured, pickBaseLayerLevel, tilePayloadInfo } = await import(dataUrl)
+const { detectLevelKind, isBaseLayerConfigured, pickBaseLayerLevel, resolveBaseLayerEntry, tileCenterFromBox, tilePayloadInfo } = await import(dataUrl)
 
 assert.equal(isBaseLayerConfigured(null), false)
 assert.equal(isBaseLayerConfigured({ url: '' }), false)
@@ -75,5 +75,37 @@ assert.equal(detectLevelKind({ url: '/tiles/tileset.json' }), 'tileset')
 assert.equal(detectLevelKind({ url: '/models/dam.glb' }), 'glb')
 assert.equal(detectLevelKind({ url: '/models/dam.glb', kind: 'tileset' }), 'tileset')
 assert.equal(detectLevelKind({ url: '/models/terrain.3dtiles' }), 'unknown')
+assert.equal(detectLevelKind({ url: '/twin-assets/synthetic-valley.splat' }), '3dgs')
+assert.equal(detectLevelKind({ url: '/twin-assets/a.spz' }), '3dgs')
+assert.equal(detectLevelKind({ url: '/models/a.glb', kind: '3dgs' }), '3dgs', '显式 kind 优先')
 
-console.log('base-layer: 未配置拒绝加载、单文件/多级选层、空地址过滤、瓦片识别与 RTC 偏移、GLTFLoader 懒加载通过')
+// 底板选择：options + selected 决定用哪份；空前缀表示继续用示意地形
+const options = {
+    selected: '3dgs',
+    options: [
+        { id: '3dgs', kind: '3dgs', url: '/synthetic.splat', label: '合成 3DGS', simulated: true, replacesTerrain: true },
+        { id: 'tiles', kind: 'tileset', url: '/synthetic/tileset.json', label: '合成 3D Tiles', simulated: true, replacesTerrain: true },
+        { id: 'empty', url: '   ' },
+    ],
+}
+assert.equal(isBaseLayerConfigured(options), true)
+assert.equal(resolveBaseLayerEntry(options).url, '/synthetic.splat')
+assert.equal(resolveBaseLayerEntry({ ...options, selected: 'tiles' }).kind, 'tileset')
+assert.equal(resolveBaseLayerEntry({ ...options, selected: '' }), null, '空选择必须回到示意地形')
+assert.equal(resolveBaseLayerEntry({ ...options, selected: 'missing' }), null, '未知条目不能猜一个加载')
+assert.equal(isBaseLayerConfigured({ ...options, selected: '' }), false)
+const chosen = resolveBaseLayerEntry(options)
+assert.equal(chosen.simulated, true)
+assert.equal(chosen.replacesTerrain, true)
+// 旧口径（单文件/多级）仍然可用
+assert.equal(resolveBaseLayerEntry({ url: '/dam.glb', label: '大坝' }).url, '/dam.glb')
+
+// 逐瓦片中心：没有相机位置时退回 box 中心；带变换时按列主序 4×4 平移
+assert.deepEqual(tileCenterFromBox([1, 2, 3], null), [1, 2, 3])
+assert.deepEqual(tileCenterFromBox([1, 2, 3], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1]), [11, 22, 33])
+assert.equal(tileCenterFromBox(null), null)
+
+// 3DGS 必须懒加载：否则首屏会带上 2MB 的 Spark 运行时
+assert.match(source, /await import\('\.\.\/vendor\/spark\.module\.js'\)/)
+
+console.log('base-layer: 未配置拒绝加载、单文件/多级选层、options 选择、瓦片/3DGS 识别、RTC 偏移、逐瓦片中心、Spark 懒加载通过')

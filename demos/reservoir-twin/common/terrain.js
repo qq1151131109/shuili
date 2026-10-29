@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { TERRAIN_BOUNDS, hash, lerp, noise, smooth, terrainHeight, valleyCenter } from './terrainField.js'
+
+export { TERRAIN_BOUNDS, noise, valleyCenter, terrainHeight }
 
 export const SCENE = {
   datumElevation: 168,
@@ -7,45 +10,6 @@ export const SCENE = {
   reservoir: { name: '青山水库', crestElevation: 188, floodLimit: 185, normalPool: 183.5, deadLevel: 168, spillwayCrest: 185.6 },
   dam: { crestY: 32, spillCrestY: 28.16, gateSillY: 22.4, zStart: 58, zCrestEnd: 74, zToe: 96, halfLength: 170, spillHalfWidth: 26 },
   water: { lakeCenterZ: -461, lakeLength: 1038, lakeWidth: 850, riverCenterZ: 451, riverLength: 710, riverWidth: 210, riverY: -1.1 },
-}
-
-export const TERRAIN_BOUNDS = { minX: -900, maxX: 900, minZ: -1340, maxZ: 800 }
-const smooth = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
-const fract = (n) => n - Math.floor(n)
-function hash(x, z) { return fract(Math.sin(x * 127.1 + z * 311.7) * 43758.5453) }
-export function noise(x, z) {
-  const ix = Math.floor(x), iz = Math.floor(z)
-  const u = smooth(0, 1, x - ix), v = smooth(0, 1, z - iz)
-  return THREE.MathUtils.lerp(THREE.MathUtils.lerp(hash(ix, iz), hash(ix + 1, iz), u), THREE.MathUtils.lerp(hash(ix, iz + 1), hash(ix + 1, iz + 1), u), v)
-}
-export function valleyCenter(z) { return z < 40 ? Math.sin((z - 40) * 0.006) * 62 * smooth(40, 240, -z) : 0 }
-
-export function terrainHeight(x, z) {
-  if (z > 96) {
-    const center = Math.sin((z - 100) * 0.009) * 12
-    const d = Math.abs(x - center)
-    const river = -4.5 + Math.pow(d / (27 + 8 * noise(0, z * 0.015)), 1.9) * 5
-    const upland = 15 + noise(x * 0.009, z * 0.009) * 26 + Math.max(0, d - 155) * 0.12
-    const bed = THREE.MathUtils.lerp(Math.min(river, upland), river, 1 - smooth(100, 135, z))
-    const downstream = bed + (noise(x * 0.06, z * 0.06) - 0.5) * Math.min(2, d * 0.03)
-    const bank = THREE.MathUtils.lerp(terrainHeight(x, 96), downstream, smooth(96, 205, z))
-    return (z < 138 && Math.abs(x) < 34 ? Math.min(bank, -4) : bank) + smooth(650, 790, z) * 12
-  }
-  const center = valleyCenter(z)
-  const width = 163 + Math.sin(-z * 0.009) * 32 * smooth(20, 200, -z) + 35 * Math.exp(-(((z + 330) / 130) ** 2))
-  const d = Math.abs(x - center)
-  const side = Math.pow(d / width, 2.05)
-  const valley = -11 + 42 * side
-  const mountain = 45 + noise(x * 0.005, z * 0.004) * 140 + noise(x * 0.016, z * 0.012) * 25
-  let h = Math.min(valley, mountain)
-  const shoreDetail = (noise(x * 0.016, z * 0.016) - 0.5) * 15 + (noise(x * 0.06, z * 0.06) - 0.5) * 2
-  h += shoreDetail * smooth(0, 150, 58 - z)
-  // A low ridge closes the lake well inside the water mesh's upstream boundary.
-  h += smooth(680, 990, -z) * 105
-  h += 28 * Math.exp(-(((x + 245) / 115) ** 2 + ((z + 420) / 190) ** 2))
-  h += 42 * Math.exp(-(((x - 340) / 170) ** 2 + ((z + 620) / 170) ** 2))
-  if (z > 30) h = THREE.MathUtils.lerp(h, Math.min(h, -8 + 43 * Math.pow(Math.abs(x) / 170, 2.3)), smooth(30, 58, z))
-  return h
 }
 
 export const HEIGHT_TEXTURE_MIN = -64

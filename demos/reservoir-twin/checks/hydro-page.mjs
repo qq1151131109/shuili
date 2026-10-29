@@ -9,14 +9,18 @@ const Vue = require('vue')
 const compiler = require('@vue/compiler-sfc')
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const [pageSource, terrainSource, stationsSource, simulationSource, hydroSource, qualitySource, siteSource] = await Promise.all([
-    '../pages/reservoir.vue', '../common/terrain.js', '../data/stations.js', '../data/simulation.js',
+const [pageSource, terrainSource, terrainFieldSource, stationsSource, simulationSource, hydroSource, qualitySource, siteSource] = await Promise.all([
+    '../pages/reservoir.vue', '../common/terrain.js', '../common/terrainField.js', '../data/stations.js', '../data/simulation.js',
     '../common/hydroDemo.js', '../common/quality.js', '../data/site.js',
 ].map(read))
-const terrainUrl = moduleUrl(terrainSource.replace("import * as THREE from 'three'", 'const THREE = { MathUtils: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)), lerp: (a, b, t) => a + (b - a) * t } }'))
+const terrainFieldUrl = moduleUrl(terrainFieldSource)
+const terrainUrl = moduleUrl(terrainSource
+    .replace("import * as THREE from 'three'", 'const THREE = { MathUtils: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)), lerp: (a, b, t) => a + (b - a) * t } }')
+    .replace("'./terrainField.js'", JSON.stringify(terrainFieldUrl)))
 const stationsUrl = moduleUrl(stationsSource.replace("'../common/terrain.js'", JSON.stringify(terrainUrl)))
 const simulationUrl = moduleUrl(simulationSource.replace("'./stations.js'", JSON.stringify(stationsUrl)))
 const simulation = await import(simulationUrl)
+const terrainModule = await import(terrainUrl)
 const model = await import(moduleUrl(hydroSource.replace("'../data/simulation.js'", JSON.stringify(simulationUrl))))
 const { resolveQuality } = await import(moduleUrl(qualitySource))
 const { STATION_LIMITS } = await import(stationsUrl)
@@ -55,7 +59,9 @@ function createPage() {
     const windowStub = { devicePixelRatio: 1.5, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {}, location: { search: '' } }
     windowStub.parent = windowStub
     const context = {
-        ...simulation, ...model, STATION_LIMITS, SITE_CONFIG, resolveQuality,
+        ...simulation, ...model, ...terrainModule, STATION_LIMITS, SITE_CONFIG, resolveQuality,
+        loadTwinFlood: async () => ({ available: false, reason: '离线检查不取数' }),
+        loadTwinControlSandbox: async () => ({ configured: false, reason: '离线检查不取数' }),
         ref: Vue.ref, reactive: Vue.reactive, computed: Vue.computed, watch: Vue.watch,
         onMounted: (callback) => mounted.push(callback), onBeforeUnmount: (callback) => unmounted.push(callback),
         ACESFilmicToneMapping: 4, PCFSoftShadowMap: 2, SRGBColorSpace: 'srgb',

@@ -273,8 +273,12 @@ def create_app() -> FastAPI:
         response.headers.setdefault("Permissions-Policy", "camera=(self), geolocation=(self), microphone=()")
         response.headers.setdefault(
             "Content-Security-Policy",
+            # 3DGS 用本地 Spark 渲染器：它把排序放到 Blob Worker、用 WebAssembly 加速，
+            # 所以 script-src 需要 wasm-unsafe-eval、worker-src 需要 blob:。
+            # 这里没有放开 unsafe-eval，也没有引入任何远程源；离线包仍可自洽运行。
             "default-src 'self'; img-src 'self' data: blob:; "
-            "style-src 'self' 'unsafe-inline'; script-src 'self'; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; "
+            "worker-src 'self' blob:; "
             f"connect-src 'self'; frame-src 'self' {twin_origins}; "
             "object-src 'none'; base-uri 'self'; form-action 'self'",
         )

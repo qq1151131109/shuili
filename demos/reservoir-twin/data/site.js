@@ -22,9 +22,30 @@ export const SITE_CONFIG = {
         timezone: 'Asia/Shanghai',
     },
     cameras: [],
-    // 实景底板（倾斜摄影 / BIM / 3DGS 导出的 GLB）。留空时保持程序化示意地形，
-    // 不伪造测绘成果。模型需已按场景坐标配准；加载成功后在“分析工具”里标注来源。
+    // 实景底板。仓库自带两份合成资产（由示意地形采样生成），用于验证 3DGS 与
+    // 3D Tiles 读取链路；它们不是航拍/测绘成果，页面必须标注“合成”。
+    // selected 为空串时使用程序化示意地形；现场接入真实模型时把 options 换成自己的地址。
     baseLayer: {
+        selected: '3dgs',
+        options: [
+            {
+                id: '3dgs',
+                kind: '3dgs',
+                url: '/twin-assets/synthetic-valley.splat',
+                label: '合成 3DGS 底板（非航拍重建）',
+                simulated: true,
+                replacesTerrain: true,
+            },
+            {
+                id: 'tiles',
+                kind: 'tileset',
+                url: '/twin-assets/synthetic-terrain/tileset.json',
+                label: '合成 3D Tiles 底板（非测绘）',
+                simulated: true,
+                replacesTerrain: true,
+                sse: 16,
+            },
+        ],
         url: '',
         label: '',
         // 多级底板：按相机距离选层，没有配置时用上面的单文件 url。

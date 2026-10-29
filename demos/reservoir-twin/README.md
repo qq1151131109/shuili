@@ -9,13 +9,16 @@
 平台交付使用同源静态产物 `/twin-app/`，不需要单独启动 8100 开发服务：
 
 ```bash
-# 仓库根目录；产物写入 platform/app/static/twin/
+# 仓库根目录；先按示意地形生成合成底板资产，再打包到 platform/app/static/twin/
 make twin
-# 或
+# 等价于
+node demos/reservoir-twin/scripts/build-splat.mjs
+node demos/reservoir-twin/scripts/build-tiles.mjs
 node demos/reservoir-twin/scripts/build-app.mjs
 ```
 
-- 构建入口是 `app/index.html` + `app/main.js` + `app/vite.config.mjs`，只打包 Vue 3、Three.js、TresJS 和本插件源码；约 1.1MB，无 CDN、远程字体或运行时外链。
+- 构建入口是 `app/index.html` + `app/main.js` + `app/vite.config.mjs`，只打包 Vue 3、Three.js、TresJS 和本插件源码；主包约 1.2MB，3DGS 的 Spark 运行时单独成块（约 2.4MB，只在选 3DGS 底板时加载），无 CDN、远程字体或运行时外链。
+- 合成底板资产写入 `platform/app/static/twin-assets/`：`synthetic-valley.splat`（约 2.1MB，68,636 个高斯点）与 `synthetic-terrain/`（16 个 GLB 瓦片 + `tileset.json`，约 2.5MB）。生成脚本只用 `common/terrainField.js` 的确定性地形场，同一份地形永远得到同一个文件。
 - 依赖解析顺序：`TVT_NODE_MODULES` → `demos/reservoir-twin/app/node_modules` → 本机 TvT 基座 `reference/04-frontend3d/three-vue-tres/node_modules`。干净环境可在 `app/` 执行 `npm install`（`package.json` 已锁定版本）后再构建。
 - 平台内嵌地址是 `/twin-app/?embed=1`：隐藏插件页头和重复平台标识，使用平台工具栏的测点定位、场景视角、巡航/复位/全屏/新窗口，回放条压缩为底部紧凑条。
 - 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 5 分钟 scoped token，自动进入平台实时模式并显示“返回平台”；未登录时显示“演示数据”，不伪造实时。
@@ -117,7 +120,13 @@ weather: {
    sourceLabel: '客户视频网关' }]
 ```
 
-可选 `observedAt` 只填真实采集元数据时间，不以本地时钟冒充。支持 HTTP(S) MP4/WebM 和浏览器原生 HLS（例如 Safari）；RTSP 需网关转换，WebRTC 需另接专用播放器。类型支持不代表编码、权限、跨域或源服务已验证。点击打开才附加视频源，不自动播放；关闭、切换或卸载时停止并清除源。
+可选 `observedAt` 只填真实采集元数据时间，不以本地时钟冒充。支持 HTTP(S) MP4/WebM 和浏览器原生 HLS（例如 Safari）；RTSP 需网关转换，WebRTC 需另接专用播放器。类型支持不代表编码、权限、跨域或源服务已验证。点击打开才附加视频源，不自动播放；关闭、切换或卸载时停止并清除源。同源相对地址（如 `/video-gauge/demo-camera.mp4`）按当前页面解析。
+
+平台模式还会把 `/api/twin/context.video_sources` 合并进来：
+
+- 通道登记了 `preview_video_path` 才会给出可播地址，并固定标 `simulated=true`、`url_kind=demo-replay`；面板写“模拟/回放源 · 同源演示回放，不是本站实时监控画面”，视频墙对应通道显示“演示回放”。
+- 没有回放文件的通道显示“未接入”，点击只提示不播放，不拿回放冒充直播。
+- 坝面视频投影用的是同一份来源；未配置时“视频融合”按钮禁用。
 
 ## 平台水位过程、分带与业务对象
 
@@ -164,9 +173,17 @@ node demos/reservoir-twin/checks/hydro-demo.mjs
 node demos/reservoir-twin/checks/hydro-page.mjs
 node demos/reservoir-twin/checks/hydro-ui.mjs
 node demos/reservoir-twin/checks/timeline.mjs
+node demos/reservoir-twin/checks/base-layer.mjs
+node demos/reservoir-twin/checks/station-layout.mjs
+node demos/reservoir-twin/checks/generated-assets.mjs
+node demos/reservoir-twin/checks/twin-capabilities.mjs
 ```
 
+`generated-assets` 校验 `.splat` 的 32 字节结构、高斯点是否贴合地形与 GLB 瓦片的 accessor/索引/包围体；`twin-capabilities` 核对模拟视频源、合成底板、洪水演进与控制沙盘的接线，以及“非现场/不下发/不写库”的标注。合成资产已入库，跑检查前不需要先构建；改地形场后要重新执行 `node scripts/build-splat.mjs` 与 `node scripts/build-tiles.mjs`。
+
 `simulation`、`weather`、`timeline` 为独立 Node 检查；涉及 SFC/Three 的检查使用已有 TvT 基座依赖，不安装包或启动应用。几何检查使用Canvas桩，不代替渲染验收。已完成本轮桌面、390×844竖屏和844×390横屏浏览器复测，连续光照、水尺无遮挡、手机完整坝体、雨天雾色及夜灯证据见 `preview/continuous-daylight-2026-10-23/`。完整覆盖与限制见 [ACCEPTANCE.md](ACCEPTANCE.md)。`preview/field-test-2026-10-23/` 保留修复前问题，根目录旧图属于更早版本；尚无手机真机或真实天气／视频源验收。
+
+2026-10-30 凌晨在真实 Chromium（SwiftShader WebGL、1440×900）补了 3DGS/3D Tiles 底板切换、洪水演进、控制沙盘和模拟视频弹窗的截图验收：页面无报错，3DGS 面板显示 69k 高斯点、3D Tiles 显示 16 块瓦片，沙盘与演进数据均来自平台接口。
 
 ## 工程替换入口
 
@@ -184,7 +201,12 @@ node demos/reservoir-twin/checks/timeline.mjs
 | `common/hydroDemo.js`、`components/hud/HydroGaugeOverlay.vue` | 连续降雨／退水阶段、累计雨量、读尺趋势与峰值 |
 | `common/timeline.js`、`components/hud/WaterLevelPanel.vue` | 历史+预报帧序列、水位过程线（时间轴 + 阈值线 + 派生量）、业务时区解析 |
 | `common/geo.js`、`data/site.js` | 经纬度→场景配准、业务对象上图 |
-| `common/platformAdapter.js` | 平台上下文映射、数据可信度与派生量 |
+| `common/platformAdapter.js` | 平台上下文映射、数据可信度与派生量、洪水演进/控制沙盘取数 |
+| `common/terrainField.js` | 纯函数地形场（无 three 依赖），浏览器与资产脚本共用 |
+| `common/baseLayer.js`、`vendor/spark.module.js` | 底板选择（GLB/3D Tiles/3DGS）、瓦片细化、Spark 渲染入口 |
+| `common/stationLayout.js` | 平台测站按指标布点、贴地与坝坡吸附 |
+| `scripts/build-splat.mjs`、`scripts/build-tiles.mjs` | 从地形场生成合成 3DGS 与 3D Tiles 资产 |
+| `components/hud/FloodPanel.vue`、`SandboxPanel.vue` | 洪水演进与闸门控制沙盘面板 |
 | `data/simulation.js` | 简化库容／出流、水量平衡积分与模拟测值 |
 | `pages/reservoir.vue`、`components/hud/` | 页面状态、面板与视频入口 |
 
@@ -207,14 +229,18 @@ node demos/reservoir-twin/checks/timeline.mjs
 - **淹没推演**：用程序化地形的高程纹理做掩码水面，滑块调水位，“演进播放”从当前水位抬到坝顶。明确标注“按示意地形判定，非实测淹没边界”。
 - **渗流剖面**：把渗压测站按 z 排到下游坝坡上做插值虚线，标注“示意剖面，非实测渗流场”。
 - **泄流粒子**：闸门开度大于 0 时在下游泄槽出现流动粒子，仅作视觉表达。
-- **视频融合**：只有站址配置了视频流地址才可开启，投影面位置需现场标定；未配置时按钮禁用并说明原因。
+- **视频融合**：只有站址配置了视频流地址（含平台回放源）才可开启，投影面位置需现场标定；未配置时按钮禁用并说明原因。
+- **洪水演进**：`GET /api/twin/flood` 按当前泄流能力（或手工填写泄量）给出坝下 12 个断面的到达时间与峰值水深，三维用断面水深与本地高程求交，按到达时间推进洪峰前沿，面板同步列出里程、到达分钟和峰值水深。模型是简化运动波，断面参数为示意默认值，明确“不用于转移安置、预警发布或调度决策”。
+- **闸门控制沙盘**：`GET /api/twin/control/rehearse` 用库容曲线 + 水位—流量曲线 + 比例积分控制器逐分钟推演；可选目标水位、时长、闭环/定开度与入库流量，面板给出当前帧、推演峰值、入库/最大泄流、达标时刻和“开度已到 100% 仍涨水”一类饱和结论。服务端固定返回 `simulated=true / dispatched=false / command_id=null`，不写库、不下发，画面恢复实时后不保留推演值。
 
 ## 多库切换与实景底板
 
 - 平台账号可见多个水库时，HUD 头出现“水库”下拉框：内嵌页把选择发给父窗口换库并重新授权；独立页带 `?site_id=` 重载。不可见的水库不会出现在列表里。
-- `data/site.js` 的 `baseLayer` 可配置倾斜摄影/BIM/3DGS 导出的 GLB。为空时保持程序化示意地形，并在“分析工具”里明确写“未配置实景底板”；加载成功也只代表几何到位，不改变“位置需现场标定”的说明。
-- `baseLayer.levels` 支持多级底板：每级给 `{ url, maxDistance }`，按相机到坝体的距离换层，最粗一级兜底；GLTFLoader 走动态导入，未配置时不产生请求。
-- 底板也可以是 3D Tiles 1.1：`url` 指向 `tileset.json`（或 `kind: 'tileset'`），按 `geometricError` 与视距逐块加载，支持 b3dm/i3dm/glb；点云 `pnts` 与 3DGS 不在内置渲染范围，遇到时跳过并在状态里说明。
+- `data/site.js` 的 `baseLayer.options` 声明可选底板，`selected` 决定当前用哪一份；空串表示回到程序化示意地形。分析工具里有“底板”下拉框，可现场切换 3DGS / 3D Tiles / 示意地形。
+- 仓库自带两份合成底板，均标注 `simulated: true`：`synthetic-valley.splat`（合成 3DGS，非航拍重建）与 `synthetic-terrain/tileset.json`（合成 3D Tiles，非测绘）。它们来自同一张示意地形，切换只换“表面表达”，不改任何测值。
+- 3DGS 用 Spark 渲染：`common/baseLayer.js` 懒加载 `vendor/spark.module.js`，`ReservoirWorld` 负责把 `SparkRenderer` 挂到场景；合成底板会替代程序化地形显示，避免两套几何叠着闪面。Spark 的排序在 Blob Worker 与 WebAssembly 里跑，因此平台 CSP 增加 `script-src 'wasm-unsafe-eval'` 与 `worker-src 'self' blob:`；没有放开 `unsafe-eval`，也没有新增远程源。
+- 3D Tiles 1.1：`url` 指向 `tileset.json`（或 `kind: 'tileset'`），按瓦片包围体中心到相机的距离与 `geometricError × SSE` 逐块细化，支持 b3dm/i3dm/glb；点云 `pnts` 跳过并在状态里说明。`levels` 仍支持多级 GLB 按距离换层。
+- 现场接入真实倾斜摄影/BIM/3DGS 时，把 `options` 换成自己的地址并去掉 `simulated`，其余链路不变；位置仍需现场标定，加载成功不代表测绘精度。
 
 ## 大屏讲解
 

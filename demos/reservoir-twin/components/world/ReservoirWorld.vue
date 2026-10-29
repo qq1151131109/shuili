@@ -23,7 +23,7 @@ import { createLandscape } from '../../common/landscape'
 import { createWeatherEffects, environmentStyle } from '../../common/environment'
 import { createStationMarker } from './stations'
 import { createObjectMarker } from './objects'
-import { isBaseLayerConfigured, loadBaseLayer, pickBaseLayerLevel } from '../../common/baseLayer'
+import { loadBaseLayer, resolveBaseLayerEntry } from '../../common/baseLayer'
 import { boxCorners, fitPerspectiveView, stationViewBounds, suspendFlightDamping } from './camera.js'
 import { labelViewport, layoutStationLabel } from './labels.js'
 import { CRUISE_VIEWS, EMBEDDED_OVERVIEW_VIEW, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
@@ -49,6 +49,8 @@ const props = defineProps({
     baseLayer: { type: Object, default: () => ({}) },
     dem: { type: Object, default: () => ({}) },
     videoFusion: { type: Object, default: () => ({ enabled: false, url: '' }) },
+    // 洪水演进：断面到达时间与峰值水深，由平台 /api/twin/flood 给出。
+    flood: { type: Object, default: () => ({ visible: false, timeMin: 0, sections: [] }) },
 })
 const emit = defineEmits(['select', 'select-object', 'measure', 'elevation', 'base-layer', 'dem'])
 
@@ -699,6 +701,143 @@ function updateInundation() {
 }
 
 /**
+ * 洪水演进：断面水深来自平台简化运动波模型，这里只负责把“水深 + 到达时间”
+ * 叠到本地示意地形上求淹没范围。颜色越深表示水深越大，亮边是正在推进的洪峰前沿。
+ * 旱地上不画水，未到达前也不画，避免把整片河谷提前涂成淹没区。
+ */
+let floodMesh = null
+let floodUniforms = null
+const FLOOD_SECTIONS = 16
+
+function buildFloodLayer() {
+    if (floodMesh) return
+    const zStart = SCENE.dam.zToe
+    const zEnd = TERRAIN_BOUNDS.maxZ
+    const geometry = new THREE.PlaneGeometry(TERRAIN_BOUNDS.maxX - TERRAIN_BOUNDS.minX, zEnd - zStart, 1, 1)
+    geometry.rotateX(-Math.PI / 2)
+    floodUniforms = {
+        uTex: { value: getHeightTexture() },
+        uBounds: {
+            value: new THREE.Vector4(TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.minZ, TERRAIN_BOUNDS.maxX, TERRAIN_BOUNDS.maxZ),
+        },
+        uElevMin: { value: HEIGHT_TEXTURE_MIN },
+        uElevSpan: { value: HEIGHT_TEXTURE_SPAN },
+        uSectionZ: { value: new Float32Array(FLOOD_SECTIONS) },
+        uDepth: { value: new Float32Array(FLOOD_SECTIONS) },
+        uArrival: { value: new Float32Array(FLOOD_SECTIONS) },
+        uTimeMin: { value: 0 },
+        uShallow: { value: new THREE.Color('#5fc6e8') },
+        uDeep: { value: new THREE.Color('#1c5f8c') },
+        uFront: { value: new THREE.Color('#d8f6ff') },
+    }
+    const material = new THREE.ShaderMaterial({
+        uniforms: floodUniforms,
+        vertexShader: `
+            varying vec2 vXZ;
+            void main() {
+                vec4 world = modelMatrix * vec4(position, 1.0);
+                vXZ = world.xz;
+                gl_Position = projectionMatrix * viewMatrix * world;
+            }
+        `,
+        fragmentShader: `
+            uniform sampler2D uTex;
+            uniform vec4 uBounds;
+            uniform float uElevMin;
+            uniform float uElevSpan;
+            uniform float uSectionZ[${FLOOD_SECTIONS}];
+            uniform float uDepth[${FLOOD_SECTIONS}];
+            uniform float uArrival[${FLOOD_SECTIONS}];
+            uniform float uTimeMin;
+            uniform vec3 uShallow;
+            uniform vec3 uDeep;
+            uniform vec3 uFront;
+            varying vec2 vXZ;
+
+            float terrainY(vec2 uv) {
+                vec2 packed = texture2D(uTex, uv).rg;
+                float elevation = uElevMin + ((packed.r * 65280.0 + packed.g * 255.0) / 65535.0) * uElevSpan;
+                return (elevation - ${SCENE.datumElevation.toFixed(1)}) * 1.6;
+            }
+
+            void main() {
+                vec2 uv = vec2(
+                    (vXZ.x - uBounds.x) / (uBounds.z - uBounds.x),
+                    (vXZ.y - uBounds.y) / (uBounds.w - uBounds.y)
+                );
+                if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+                float depth = 0.0;
+                float arrival = 0.0;
+                for (int i = 0; i < ${FLOOD_SECTIONS - 1}; i++) {
+                    float z0 = uSectionZ[i];
+                    float z1 = uSectionZ[i + 1];
+                    if (vXZ.y >= z0 && vXZ.y <= z1) {
+                        float span = max(z1 - z0, 0.0001);
+                        float t = clamp((vXZ.y - z0) / span, 0.0, 1.0);
+                        depth = mix(uDepth[i], uDepth[i + 1], t);
+                        arrival = mix(uArrival[i], uArrival[i + 1], t);
+                    }
+                }
+                if (depth <= 0.01) discard;
+                // 以河心高程为水面基准：断面水深来自平台模型，横向淹没范围由本地高程决定。
+                float bedY = terrainY(vec2(0.5, uv.y));
+                float stageY = bedY + depth * 1.6;
+                float cellY = terrainY(uv);
+                if (cellY > stageY - 0.02) discard;
+                float wet = smoothstep(arrival, arrival + 1.5, uTimeMin);
+                if (wet <= 0.01) discard;
+                float localDepth = clamp((stageY - cellY) / 1.6, 0.0, depth);
+                vec3 color = mix(uShallow, uDeep, clamp(localDepth / max(depth, 0.2), 0.0, 1.0));
+                float front = 1.0 - clamp(abs(uTimeMin - arrival) / 1.8, 0.0, 1.0);
+                color = mix(color, uFront, front * 0.55);
+                gl_FragColor = vec4(color, (0.30 + 0.22 * clamp(localDepth / 2.0, 0.0, 1.0)) * wet);
+            }
+        `,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+    })
+    floodMesh = new THREE.Mesh(geometry, material)
+    floodMesh.name = 'flood-propagation-illustrative'
+    floodMesh.renderOrder = 7
+    floodMesh.visible = false
+    floodMesh.position.set(0, 0, (zStart + zEnd) / 2)
+    root.add(floodMesh)
+}
+
+function syncFloodSections() {
+    if (!floodUniforms) return
+    const sections = Array.isArray(props.flood?.sections) ? props.flood.sections : []
+    const zs = floodUniforms.uSectionZ.value
+    const depths = floodUniforms.uDepth.value
+    const arrivals = floodUniforms.uArrival.value
+    let lastZ = Number(sections[sections.length - 1]?.z) || TERRAIN_BOUNDS.maxZ
+    for (let i = 0; i < FLOOD_SECTIONS; i += 1) {
+        const item = sections[i]
+        if (item && Number.isFinite(Number(item.z))) {
+            zs[i] = Number(item.z)
+            depths[i] = Math.max(0, Number(item.depth) || 0)
+            arrivals[i] = Math.max(0, Number(item.arrivalMin) || 0)
+            lastZ = zs[i]
+        } else {
+            // 未用到的槽位收在最后一节之后、深度为 0，避免插值出一条长尾。
+            zs[i] = lastZ + 1 + i * 0.001
+            depths[i] = 0
+            arrivals[i] = 0
+        }
+    }
+    floodUniforms.uTimeMin.value = Number(props.flood?.timeMin) || 0
+}
+
+function updateFlood() {
+    if (!floodMesh) return
+    const on = Boolean(props.flood?.visible) && (props.flood?.sections || []).length > 1
+    floodMesh.visible = on
+    if (!on) return
+    syncFloodSections()
+}
+
+/**
  * DEM 高程底板：只在现场提供高程影像时启用，同时替换地形顶点、水面岸线判断和淹没遮罩；
  * 未配置时保持程序化示意地形，并明确告知淹没范围是示意。
  */
@@ -726,6 +865,11 @@ async function syncDem() {
             uniforms.uElevMin.value = dem.minElevation
             uniforms.uElevSpan.value = span
             inundationMesh.name = 'inundation-dem'
+        }
+        if (floodUniforms) {
+            floodUniforms.uTex.value = dem.texture
+            floodUniforms.uElevMin.value = dem.minElevation
+            floodUniforms.uElevSpan.value = span
         }
         emit('dem', {
             loaded: true,
@@ -854,31 +998,64 @@ let fusionPlane = null
 let fusionVideo = null
 
 /**
- * 实景底板：配置了 GLB 才加载，未配置就继续用示意地形并明确告知。
- * 配置了 levels 时按相机到坝体的距离选层，避免一次加载最高精度。
+ * 实景底板：按 selected 选 3DGS / 3D Tiles / GLB，未配置时继续用示意地形并明确告知。
+ * 合成底板会替代程序化地形显示（几何来自同一张高程，叠着画会闪面）。
  */
+let sparkRenderer = null
+async function ensureSparkRenderer() {
+    if (sparkRenderer) return sparkRenderer
+    const { SparkRenderer } = await import('../../vendor/spark.module.js')
+    const instance = renderer?.instance
+    if (!instance) throw new Error('渲染器未就绪，无法启用 3DGS')
+    sparkRenderer = new SparkRenderer({ renderer: instance })
+    sparkRenderer.name = 'spark-renderer'
+    root.add(sparkRenderer)
+    return sparkRenderer
+}
+
+function setTerrainReplaced(replaced) {
+    if (terrain) terrain.visible = !replaced
+    if (landscape) landscape.visible = !replaced
+}
+
+function disposeBaseLayer() {
+    if (!baseLayerGroup) return
+    baseLayerGroup.userData.splatMesh?.dispose?.()
+    disposeNode(baseLayerGroup)
+    root.remove(baseLayerGroup)
+    baseLayerGroup = null
+}
+
 async function syncBaseLayer(distance = 0) {
     const config = props.baseLayer || {}
-    if (!isBaseLayerConfigured(config)) {
-        emit('base-layer', { loaded: false, label: config.label || '', reason: '未配置实景底板，当前为程序化示意地形' })
+    const entry = resolveBaseLayerEntry(config, distance)
+    if (!entry) {
+        if (baseLayerGroup) disposeBaseLayer()
+        setTerrainReplaced(false)
+        emit('base-layer', { loaded: false, label: config.label || '', reason: '未选择实景底板，当前为程序化示意地形' })
         return
     }
-    const level = pickBaseLayerLevel(config, distance)
-    if (!level) return
-    if (baseLayerGroup?.userData?.baseLayerUrl === level.url) return
+    if (baseLayerGroup?.userData?.baseLayerUrl === entry.url) return
     try {
-        const scene = await loadBaseLayer(config, distance)
+        if (entry.kind === '3dgs' || entry.kind === 'splat') await ensureSparkRenderer()
+        const cam = activeCamera()
+        const scene = await loadBaseLayer(config, distance, { cameraPosition: cam?.position || null })
         if (!scene) throw new Error('模型中没有可用场景')
-        if (baseLayerGroup) {
-            disposeNode(baseLayerGroup)
-            root.remove(baseLayerGroup)
-        }
+        disposeBaseLayer()
         baseLayerGroup = scene
         baseLayerGroup.name = 'base-layer'
         root.add(baseLayerGroup)
-        const label = scene.userData.baseLayerLabel || config.label || level.url
+        setTerrainReplaced(Boolean(scene.userData.replacesTerrain))
+        const label = scene.userData.baseLayerLabel || entry.label || entry.url
         const kind = scene.userData.baseLayerKind || 'glb'
-        emit('base-layer', { loaded: true, kind, label })
+        emit('base-layer', {
+            loaded: true,
+            kind,
+            label,
+            simulated: Boolean(scene.userData.baseLayerSimulated),
+            replacesTerrain: Boolean(scene.userData.replacesTerrain),
+            splats: scene.userData.splatCount || undefined,
+        })
         if (scene.userData.tilesReady) {
             scene.userData.tilesReady
                 .then((stats) => {
@@ -887,6 +1064,8 @@ async function syncBaseLayer(distance = 0) {
                         loaded: true,
                         kind: '3d-tiles',
                         label,
+                        simulated: Boolean(scene.userData.baseLayerSimulated),
+                        replacesTerrain: Boolean(scene.userData.replacesTerrain),
                         tiles: stats.tiles,
                         failed: stats.failed,
                         skipped: stats.skipped,
@@ -896,7 +1075,10 @@ async function syncBaseLayer(distance = 0) {
                 .catch(() => {})
         }
     } catch (error) {
-        emit('base-layer', { loaded: false, label: config.label || '', reason: `实景底板加载失败：${error?.message || error}` })
+        // 加载失败就退回示意地形，绝不留下半张底板冒充实景。
+        disposeBaseLayer()
+        setTerrainReplaced(false)
+        emit('base-layer', { loaded: false, label: entry.label || '', reason: `底板加载失败：${error?.message || error}` })
     }
 }
 
@@ -1304,6 +1486,7 @@ onMounted(async () => {
     buildLevelBands()
     buildObjects()
     buildInundation()
+    buildFloodLayer()
     syncDem()
     buildFlowParticles()
     buildSeepage()
@@ -1458,6 +1641,7 @@ watch(() => props.tools, () => {
 watch(() => props.seepage, buildSeepage, { deep: true })
 watch(() => props.track, buildTrack, { deep: true })
 watch(() => props.baseLayer, syncBaseLayer, { deep: true })
+watch(() => props.flood, updateFlood, { deep: true })
 watch(() => props.videoFusion, syncVideoFusion, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
 watch(() => props.resetNonce, () => overview(1.6))
@@ -1492,6 +1676,9 @@ onBeforeUnmount(() => {
     // Tres 可能已递归释放并移除 root 子节点；通过保留引用释放 Water 私有资源。
     lakeMesh?.userData.disposeWater?.()
     riverMesh?.userData.disposeWater?.()
+    baseLayerGroup?.userData?.splatMesh?.dispose?.()
+    sparkRenderer?.dispose?.()
+    sparkRenderer = null
     scene.value.fog = previousFog
     const textures = new Set(), materials = new Set(), geometries = new Set()
     root.traverse((object) => {

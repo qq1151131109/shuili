@@ -1,0 +1,16 @@
+{
+  "format": "3D Tiles 1.1",
+  "generator": "shuili synthetic terrain exporter v1",
+  "tiles": 16,
+  "grid_per_tile": 64,
+  "bytes": 2615352,
+  "bounds": {
+    "minX": -900,
+    "maxX": 900,
+    "minZ": -1340,
+    "maxZ": 800
+  },
+  "label": "合成 3D Tiles 底板（非测绘）",
+  "simulated": true,
+  "license": "本项目自生成，可随离线包分发"
+}

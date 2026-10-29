@@ -1,0 +1,18 @@
+{
+  "format": "antimatter15-splat",
+  "generator": "shuili synthetic terrain sampler v1",
+  "kind": "3dgs",
+  "count": 68636,
+  "bounds": {
+    "minX": -900,
+    "maxX": 900,
+    "minZ": -1340,
+    "maxZ": 800
+  },
+  "generated_from": "demos/reservoir-twin/common/terrainField.js",
+  "label": "合成 3DGS 底板（非航拍重建）",
+  "simulated": true,
+  "replaces_terrain": true,
+  "note": "按示意地形高程采样生成的高斯点云，不是无人机航拍或倾斜摄影成果，位置与比例仅用于演示。",
+  "license": "本项目自生成，可随离线包分发"
+}

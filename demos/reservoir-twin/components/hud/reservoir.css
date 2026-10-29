@@ -503,3 +503,42 @@
 .rt-narration { position: absolute; top: calc(var(--rt-hud-top) + 10px); left: 50%; transform: translateX(-50%); width: min(640px, calc(100% - 560px)); padding: 12px 16px; display: flex; gap: 12px; align-items: flex-start; border: 1px solid rgba(131, 191, 174, 0.35); border-radius: 10px; background: rgba(9, 26, 34, 0.92); color: #dff2ec; z-index: 3; box-shadow: 0 10px 28px rgba(4, 12, 19, 0.35); }
 .rt-narration-step { flex: none; font-size: 10px; letter-spacing: 0.08em; color: var(--rt-accent); }
 .rt-narration p { margin: 0 !important; font-size: 13px; line-height: 1.7; }
+
+/* 洪水演进 / 闸门控制沙盘 */
+.rt-flood, .rt-sandbox { padding: 0; }
+.rt-flood > summary, .rt-sandbox > summary { cursor: pointer; list-style: none; }
+.rt-flood > summary::-webkit-details-marker, .rt-sandbox > summary::-webkit-details-marker { display: none; }
+.rt-flood-body, .rt-sandbox-body { padding: 11px 14px; display: grid; gap: 9px; }
+.rt-sandbox-actions, .rt-sandbox-form { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: flex-end; }
+.rt-field { display: grid; gap: 3px; font-size: 9px; color: var(--rt-muted); }
+.rt-field input, .rt-field select { min-height: 30px; padding: 4px 8px; color: var(--rt-text); background: #152c3a; border: 1px solid var(--rt-line); border-radius: 6px; font-size: 11px; }
+.rt-field input { width: 92px; }
+.rt-field span { font-size: 9px; color: var(--rt-muted); }
+.rt-flood-time { display: flex; align-items: center; gap: 8px; font-size: 9px; color: var(--rt-muted); }
+.rt-flood-time input { flex: 1; }
+.rt-flood-row { display: flex; gap: 8px; }
+.rt-flood-row .rt-field { flex: 1; }
+.rt-flood-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rt-flood-summary, .rt-sandbox-summary { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 0; font-size: 10px; }
+.rt-flood-summary > div, .rt-sandbox-summary > div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.rt-flood-summary dt, .rt-sandbox-summary dt { flex: none; color: var(--rt-muted); font-size: 9px; }
+.rt-flood-summary dd, .rt-sandbox-summary dd { margin: 0; text-align: right; color: var(--rt-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rt-sandbox-summary > div.rt-summary-wide { display: grid; gap: 2px; }
+.rt-sandbox-summary > div.rt-summary-wide dd { text-align: left; }
+.rt-flood-summary dd small { display: block; font-size: 9px; color: var(--rt-muted); }
+.rt-flood-summary dd[data-tone='warn'], .rt-flood-table td[data-tone='warn'] { color: #ddbc86; }
+.rt-flood-table { width: 100%; border-collapse: collapse; font-size: 9px; }
+.rt-flood-table th, .rt-flood-table td { padding: 3px 4px; text-align: right; border-bottom: 1px solid rgba(179, 206, 207, 0.08); }
+.rt-flood-table th:first-child, .rt-flood-table td:first-child { text-align: left; }
+.rt-flood-table th { color: var(--rt-muted); font-weight: 500; }
+.rt-flood-table tr[data-arrived='true'] td { color: #b5ddcf; }
+.rt-flood-warnings { margin: 0; padding-left: 14px; display: grid; gap: 3px; font-size: 9px; line-height: 1.6; color: #ddbc86; }
+.rt-flood-note, .rt-sandbox-note { font-size: 9px; line-height: 1.6; color: var(--rt-muted); }
+.rt-flood-status, .rt-sandbox-status { font-size: 10px; color: var(--rt-muted); }
+.rt-flood-error, .rt-sandbox-error { font-size: 10px; line-height: 1.6; color: #e0a0a0; }
+.rt-sandbox-chart { width: 100%; height: 64px; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(179, 206, 207, 0.1); border-radius: 6px; }
+.rt-sandbox-legend { font-size: 9px; color: var(--rt-muted); }
+.rt-sandbox-legend b[data-tone='level'] { color: #5fe3ff; font-weight: 500; }
+.rt-sandbox-legend b[data-tone='gate'] { color: #ffd166; font-weight: 500; }
+.rt-tool-slider select { min-height: 30px; padding: 3px 8px; color: var(--rt-text); background: #152c3a; border: 1px solid var(--rt-line); border-radius: 6px; font-size: 10px; }
+.rt-camera-sim { padding: 5px 8px; border-radius: 6px; font-size: 10px; line-height: 1.5; color: #f0d3a0; background: rgba(221, 188, 134, 0.12); border: 1px solid rgba(221, 188, 134, 0.35); }

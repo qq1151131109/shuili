@@ -47,9 +47,19 @@
             <p v-if="tools.seepageOn" class="rt-tool-hint">按渗压测点插值的示意剖面，非实测渗流场。</p>
             <p v-if="tools.trackOn" class="rt-tool-hint">近 48 小时巡检记录按台账坐标示意配准，不是实测 GPS 原始轨迹。</p>
             <p v-if="!videoUrl" class="rt-tool-hint">未配置视频源，无法投影；接入网关后在站址配置补流地址。</p>
+            <p v-else-if="tools.videoFusionOn && videoSimulated" class="rt-tool-hint" data-testid="video-calibration-status">投影源为演示回放，画面不是本站实时监控；位置按示意贴面处理。</p>
             <p v-else-if="tools.videoFusionOn && videoCalibrated" class="rt-tool-hint" data-testid="video-calibration-status">已四角标定，贴面按现场控制点配准。</p>
             <p v-else-if="tools.videoFusionOn" class="rt-tool-hint" data-testid="video-calibration-status">视频投影位置未标定，当前为示意贴面。</p>
             <p class="rt-tool-hint" data-testid="base-layer-status">实景底板：{{ baseLayerText }}</p>
+            <div class="rt-tool-row">
+                <label class="rt-tool-slider">底板
+                    <select :value="baseLayerSelected" data-testid="base-layer-select" aria-label="选择实景底板" @change="$emit('select-base-layer', $event.target.value)">
+                        <option value="">程序化示意地形</option>
+                        <option v-for="option in baseLayerOptions" :key="option.id" :value="option.id">{{ option.label }}</option>
+                    </select>
+                </label>
+                <span v-if="baseLayerSimulated" class="rt-small-badge" data-tone="warn">合成资产</span>
+            </div>
             <p class="rt-tool-hint" data-testid="dem-status">DEM 高程：{{ demText }}</p>
             <details class="rt-tool-sub" data-testid="model-registry">
                 <summary>模型与数据来源（{{ modelList.length }}）</summary>
@@ -83,25 +93,35 @@ const props = defineProps({
     elevation: { type: Number, default: null },
     videoUrl: { type: String, default: '' },
     videoCalibrated: { type: Boolean, default: false },
+    videoSimulated: { type: Boolean, default: false },
     baseLayer: { type: Object, default: null },
+    baseLayerOptions: { type: Array, default: () => [] },
+    baseLayerSelected: { type: String, default: '' },
     dem: { type: Object, default: null },
     models: { type: Object, default: null },
     metadata: { type: Object, default: null },
     assets: { type: Array, default: () => [] },
     inundationPlaying: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:tools', 'clear-measure', 'play-inundation'])
+const emit = defineEmits(['update:tools', 'clear-measure', 'play-inundation', 'select-base-layer'])
 const open = ref(false)
 
 const activeCount = computed(() => ['sliceOn', 'measureOn', 'elevationOn', 'inundationOn', 'seepageOn', 'flowOn', 'videoFusionOn', 'trackOn']
     .filter((key) => props.tools[key]).length)
+const baseLayerSimulated = computed(() => Boolean(props.baseLayer?.simulated))
 const baseLayerText = computed(() => {
     if (!props.baseLayer) return '未检测'
     if (props.baseLayer.loaded) {
-        const kind = props.baseLayer.kind === '3d-tiles' ? '3D Tiles' : 'GLB'
+        const kind = props.baseLayer.kind === '3d-tiles'
+            ? '3D Tiles'
+            : props.baseLayer.kind === '3dgs'
+                ? '3DGS'
+                : 'GLB'
         const tiles = Number.isFinite(props.baseLayer.tiles) ? ` · ${props.baseLayer.tiles} 块瓦片` : ''
+        const splats = Number.isFinite(props.baseLayer.splats) ? ` · ${Math.round(props.baseLayer.splats / 1000)}k 高斯点` : ''
         const failed = props.baseLayer.failed ? ` · ${props.baseLayer.failed} 块失败` : ''
-        return `已加载 ${kind} · ${props.baseLayer.label || ''}${tiles}${failed}`.trim()
+        const tag = props.baseLayer.simulated ? '（合成资产，非现场实景）' : ''
+        return `已加载 ${kind}${tag} · ${props.baseLayer.label || ''}${tiles}${splats}${failed}`.trim()
     }
     return props.baseLayer.reason || '未配置，当前为示意地形'
 })

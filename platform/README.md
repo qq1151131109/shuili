@@ -148,7 +148,8 @@ scripts/build_console.sh
 make twin
 ```
 
-- 构建入口在 `demos/reservoir-twin/app/`，Vite 只打包 Vue 3 + Three.js + TresJS 和水库场景，约 1.1MB（gzip JS 323KB）；静态资源无 CDN/远程字体。
+- 构建入口在 `demos/reservoir-twin/app/`，Vite 只打包 Vue 3 + Three.js + TresJS 和水库场景，主包约 1.2MB；3DGS 的 Spark 运行时单独成块并懒加载。`make twin` 还会用示意地形生成两份合成底板资产（`static/twin-assets/`：3DGS 点云与 16 块 3D Tiles 瓦片），均为本项目自生成、可随离线包分发。静态资源无 CDN/远程字体。
+- 三维端可在“分析工具 → 底板”切换 3DGS / 3D Tiles / 示意地形，状态里写明“合成资产，非现场实景”；现场接入真实倾斜摄影/BIM 时只换配置。
 - 平台页通过 `postMessage` 完成握手：三维应用发 `ros:twin-ready`，父窗口回 `ros:auth`（5 分钟 scoped token）；父窗口还可发 `ros:focus`（定位测点）和 `ros:view`（总览/上游水尺/下游水尺/巡航/复位），三维应用回 `ros:twin-state`（平台模式、站点、当前测点、巡航、数据时间、错误）。
 - 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 scoped token，自动进入平台实时模式，并显示“返回平台”；未登录时明确显示“演示数据”，不冒充实时。
 - 平台内嵌页提供定位测点、场景视角、巡航/复位、全屏、新窗口和深链接 `#/twin?station=<三维测点>`；一张图测点卡可直接跳转到对应三维测点。
@@ -156,6 +157,8 @@ make twin
 - 焦点在三维画布时 Esc 由三维应用转出 `ros:exit-screen`，大屏仍可用 Esc 退出。
 - 全屏大屏 `#/twin-screen` 只有三维画面：不加载控制台侧栏/顶栏，也没有额外的窗口标题栏。水库名、平台状态、时间与天气、「返回后台」都在场景自带的 HUD 头里（`?screen=1` 触发），Esc 同效；从控制台点进来时退出回原页，登录后默认落在这里时退出回控制台首页（巡检员 `/inspection`，其余 `/overview`）。定位测点用左侧测点列表，切库回后台操作，全屏用浏览器 F11。内嵌页的「大屏模式」按钮会带上当前测点跳转。两个入口共用 `pages/twin/useTwinSession.ts` 的 token 与握手逻辑。
 - 三维地形/坝体/水尺为程序化示意，不是真实测绘成果；未接 DEM/倾斜摄影/BIM。闸门、坝后渗流量等未接入点位继续标注“示意（平台暂无数据）”。
+- 新增两个只读推演接口：`GET /api/twin/flood`（简化运动波洪水演进：断面到达时间与峰值水深）与 `GET /api/twin/control/rehearse`（闸门控制沙盘：库容曲线 + 水位—流量曲线 + 比例积分控制）。沙盘固定返回 `simulated=true`、`dispatched=false`、`command_id=null`，不写库、不下发。
+- 视频来源走 `context.video_sources`：只有登记了同源回放文件的通道才可播，且固定标 `simulated=true`（演示回放，非现场实时）；没有回放文件的通道显示“未接入”。
 - 开发调试仍可在 TvT 基座运行 `npx cross-env FES_ENV=predev fes dev --port 8100`；修改 `demos/reservoir-twin/` 后执行 `make twin` 更新平台产物。
 
 ## 部署与安全
