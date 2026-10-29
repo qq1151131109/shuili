@@ -27,13 +27,16 @@ const groups: NavGroup[] = [
   { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, subtitle: '未来会怎样', children: [
     { path: '/forecast', name: '水情预报' }, { path: '/forecast/capacity', name: '纳雨能力' },
     { path: '/forecast/inversion', name: '正反演分析' }, { path: '/forecast/watch', name: '监测预报预警' },
+    { path: '/forecast/dambreak', name: '溃坝影响' },
   ]},
   { name: '调度运用', key: 'dispatch', icon: <ThunderboltOutlined />, subtitle: '怎么办', children: [
     { path: '/dispatch', name: '防汛调度' }, { path: '/supply', name: '兴利调度' },
   ]},
   { name: '安全与应急', key: 'safety', icon: <SafetyCertificateOutlined />, subtitle: '坝况与突发', children: [
     { path: '/emergency', name: '应急响应' }, { path: '/safety-archive', name: '大坝安全档案' },
+    { path: '/dangerous', name: '病险水库' }, { path: '/decommission', name: '降等报废' },
     { path: '/risk', name: '风险防控' }, { path: '/dike', name: '堤防运管' },
+    { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' },
   ]},
   { name: '管护运维', key: 'devices', icon: <ClusterOutlined />, subtitle: '设备与养护', children: [
     { path: '/operations', name: '运维工单' }, { path: '/devices', name: '设备监控' }, { path: '/devices/stations', name: '测站与接入' }, { path: '/devices/video', name: '视频通道' },
@@ -44,16 +47,11 @@ const groups: NavGroup[] = [
     { path: '/management', name: '管理台账' }, { path: '/reports', name: '报表中心' }, { path: '/knowledge', name: '知识库' },
   ]},
   { name: '督查考核', key: 'supervision', icon: <AuditOutlined />, subtitle: '对上口径', children: [
+    { path: '/assessment', name: '考核评价' }, { path: '/supervision', name: '运行管理督查' },
     { path: '/matrix', name: '运行管理矩阵' }, { path: '/registry', name: '水库名录' },
   ]},
   { name: '态势展现', key: 'visual', icon: <AppstoreOutlined />, subtitle: '一屏总揽', children: [
     { path: '/gis', name: '一张图' }, { path: '/twin', name: '数字孪生' }, { path: '/multi-site', name: '多库总览' },
-  ]},
-  { name: '建设中', key: 'wip', icon: <ToolOutlined />, subtitle: '规划接入', children: [
-    { path: '/monitoring/termite', name: '白蚁危害监测', wip: true }, { path: '/monitoring/intrusion', name: '入侵检测告警', wip: true },
-    { path: '/forecast/dambreak', name: '溃坝影响', wip: true }, { path: '/dangerous', name: '病险水库', wip: true },
-    { path: '/decommission', name: '降等报废', wip: true }, { path: '/supervision', name: '运行管理督查', wip: true },
-    { path: '/assessment', name: '考核评价', wip: true },
   ]},
   { name: '系统管理', key: 'system', icon: <SettingOutlined />, children: [
     { path: '/settings', name: '系统设置', roles: ['admin', 'manager'] },

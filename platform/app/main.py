@@ -35,10 +35,13 @@ from .models import Alarm, Station
 
 from .api import (
     alarms,
+    assessment,
     assistant,
     audit,
     auth,
     core,
+    dam_safety,
+    dambreak,
     dike,
     dispatch,
     duty,
@@ -47,6 +50,7 @@ from .api import (
     gis,
     ingest,
     inspections,
+    intrusion,
     knowledge,
     management,
     matrix,
@@ -57,8 +61,10 @@ from .api import (
     risk,
     safety,
     stations,
+    supervision,
     supply,
     system,
+    termite,
     twin,
     video_gauge,
 )
@@ -300,6 +306,12 @@ def create_app() -> FastAPI:
         system.router,
         gis.router,
         safety.router,
+        assessment.router,
+        supervision.router,
+        dam_safety.router,
+        termite.router,
+        intrusion.router,
+        dambreak.router,
     ):
         app.include_router(router)
 

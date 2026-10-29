@@ -1,7 +1,7 @@
 # 端到端平台实施状态（0.3.0）
 
 - **更新日期**：2026-10-29
-- **目标**：把能力地图中的 37 项做到可交付水平；不依赖硬件的部分全部落地
+- **目标**：把能力地图中的 42 项做到可交付水平；不依赖硬件的部分全部落地
 - **当前结论**：**功能级已具备交付/演示/部署条件；安全会话、配置闭环与部署链路已复验**；真实设备、视频、等保、信创、专业洪水模型仍为外部依赖。本文件只记录已验证事实，不把计划当完成。
 
 ---
@@ -32,6 +32,9 @@
 | 工情与库容（2026-10-28） | 闸门启闭操作票（申请/批准/执行/取消，执行结果人工填写，不按遥测补造）；水位—库容曲线录入与演示概化；纳雨能力、入库反推、目标水位反推使用库容曲线；视频复核确认后写入 `measurements`（`source=video`，样例/模拟与未率定标定标为可疑，不进入过程线） | `models.GateOperation`、`api/operations.py`、`api/video_gauge.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/forecast/ForecastExtensions.tsx`；`tests/test_capacity.py`、`tests/test_gate_operations.py`、`tests/test_video_sync.py`；迁移 `f8a9b0c1d2e3` |
 | 调度与值班闭环（2026-10-29） | 按“监测→预报→预警→调度决策→闸门操作→记录复盘→报表”补齐：调度计划（年度/汛期/兴利/应急、特征水位、最大下泄）、调度指令（拟令/下达/回令/关闭/取消，可关联操作票）、操作票迁入调度运用；值班安排、交接班、叫应台账与叫应率（按人工应答口径，发送成功不计应答）；知识库/管理台账附件上传 | `models.DispatchPlan/DispatchOrder/DutyShift/CalloutRecord`、`api/dispatch.py`、`api/duty.py`、`pages/dispatch/*`、`pages/duty/*`、迁移 `c9d0e1f2a3b4`；`tests/test_dispatch.py`、`tests/test_duty.py`、`tests/test_attachments.py`；桌面 1440×900 浏览器实测 |
 | 闸门运行与运行记录（2026-10-29） | 按 SL/T 722—2020 与物业化考核口径补齐：多闸孔（`gate_no`）+ 启闭顺序提示；开度/荷重/启闭状态/限位/备用电源指标；启闭状态无传感器时按最近两次开度变化推算并标注来源；操作票新增票号、监护人、操作历时、上下游水位与流态、设备状况、异常与措施、检查清单、签字、执行时刻遥测开度对账（只展示不改写）；按月操作票台账、单票打印与月台账打印/CSV；工情体检（数据停更、票超时、对账偏差、资产检查、汛前试运行）；闸门接近全开与启闭机荷重超限两条阈值规则；不下发远程启闭控制 | `models.GateOperation`/`Station.gate_no`/`models.AlarmRule`、`services/gate_ops.py`、`api/operations.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/dispatch/GateOperationPanel.tsx`、`pages/dispatch/GatePrintSheet.tsx`、迁移 `c1d2e3f4a5b6`；`tests/test_gate_operations.py`、`pages/monitoring/gate-format.test.ts`；桌面 1280×900 浏览器实测 |
+| 考核评价闭环（2026-10-29） | 「督查考核」组从只有矩阵和名录补齐到有考核出口：9 项平台内置指标（到报率、预警响应、预警闭环、巡检完成、隐患闭环、工单按时、值班交接、操作票合规、档案人工评分），权重可改、可停用、可新增人工指标；分项带样本量与依据，展开可追到缺报站点、未确认预警、逾期任务与工单；无样本项不计入总分并按已计权重折算，人工项必须填依据；多库排名只计数据覆盖 ≥70% 的水库，其余标「数据不足」且不给归一化总分；期间结果可存档留痕，不随后续数据变化；CSV 导出 | `models.AssessmentIndicator/AssessmentManualScore/AssessmentRun`、`services/assessment.py`、`api/assessment.py`、`pages/assessment/AssessmentPage.tsx`、迁移 `b5c6d7e8f9a0`；`tests/test_assessment.py`（11 项）；桌面 1440/1280 浏览器实测 |
+| 专题模块收口（2026-10-29） | 「建设中」里最后一个分组全部落地：运行管理督查（任务＋问题清单＋整改＋销号，逾期提示）、病险水库（认定结论、限制运用措施、整改销号，认定必须写限制运用）、降等报废（申请→技术认定→批复→生效，批复必须有文号与日期；不改动水库名录）、白蚁危害监测（监测桩/诱饵站台账＋人工检查记录＋转防治工单，设备未接入明确标注）、入侵检测告警（视频平台按设备密钥推送 source=vms 或人工上报 source=manual，两者分开标注，平台不生成模拟告警）、溃坝影响（下游对象台账＋地坪高程与正常蓄水位静态比较，明确不计算淹没范围/水深/到达时间） | `models.SupervisionTask/SupervisionIssue/DamDefectRecord/DecommissionRequest/TermitePoint/TermiteCheck/IntrusionEvent/DamBreakTarget`、`api/supervision.py`、`api/dam_safety.py`、`api/termite.py`、`api/intrusion.py`、`api/dambreak.py`、`pages/supervision/`、`pages/dam-condition/`、`pages/termite/`、`pages/intrusion/`、`pages/dambreak/`、迁移 `c6d7e8f9a0b1`；`tests/test_appendix_modules.py`；桌面 1440 浏览器实测 |
+| 演示数据与导航（2026-10-29） | `make demo-data` 追加专题演示数据（督查 2 次/问题 3 项含 1 项逾期、白蚁 6 点 3 条检查、入侵人工上报 1 条、溃坝下游对象 6 个；兄弟水库病险整改中与在办降等）；「建设中」分组与空壳页组件一并移除，6 个模块按业务并入安全与应急、预报预警、督查考核 | `scripts/seed_appendix_demo.py`、`Makefile`、`layouts/AppLayout.tsx`；组件 `components/ModulePlaceholder.tsx` 删除 |
 | 应急响应闭环（2026-10-29） | 预案/演练资料从管理台账与知识库汇总并核对原件；响应事件启动、更新措施、结束与复盘留痕；进行中响应数进入总览值班结论；平台不自动启动或终止响应 | `models.EmergencyEvent`、`api/emergency.py`、`pages/emergency/EmergencyPage.tsx`、迁移 `d0e1f2a3b4c5`；`tests/test_emergency.py`；桌面 1440×900 浏览器实测 |
 | 值班一页纸（2026-10-29） | 水情简报升级为值班一页纸：在原有水情、雨情、预报、纳雨能力、预警基础上，增加值班叫应与未应答名单、生效调度计划与执行中指令、应急响应与预案/演练原件缺口、巡检待办与未闭环隐患；页面移到值班台，旧 `/forecast/briefing` 深链保留；支持 Word 归档 | `services/reports/briefing.py`、`services/reports/templates.py`、`services/reports/briefing_docx.py`、`services/emergency.py`、`pages/forecast/BriefingPage.tsx`、`layouts/AppLayout.tsx`；`tests/test_hydrology_reporting.py`、`tests/test_emergency.py`；浏览器实测 9 个章节、A4 单页与 DOCX 导出 |
 | 逐功能复核收口（2026-10-29） | 按主线逐项复核并修复：库容曲线范围外按端点斜率外推（不再把汛限以上水位拉回曲线顶点）、出库不虚构最小下泄、闸门开度缺失/过期提示；全平台在线率统一为“状态 + 最近上报 ≤ 2×采样间隔”；值班单站只能一个在岗班次；演示刷新按实测自动回收失效预警；放水完成率只统计五类供水、弃水单列，客户端时间统一按业务时区落库；预警关闭记录关闭人；调度计划生效必须有批准单位/日期并可上传批复；隐患可登记责任人/期限/整改措施/凭证并转管护工单，销号前必须填写整改措施；维护工单支持改派/取消并限制重复验收；纳雨能力与一页纸共用率定径流系数；应急预案/演练资料状态与附件一致；危险源必填可能性/后果并支持经纬度、编辑与闭环；新增运行台账 Excel（调度/闸门/放水/应急）、测站 CSV 批量导入、系统能力中文化、预报人工修正（≤3 m 且有修正人/时间）与雨量多方案对比；预警页可直接登记叫应/启动响应；资产检查不再自动把故障改回正常 | `services/station_status.py`、`services/capacity.py`、`services/rating.py`、`services/flow.py`、`services/reports/ledger.py`、`api/dispatch.py`、`api/inspections.py`、`api/operations.py`、`api/forecast.py`、`api/duty.py`、`api/supply.py`、`scripts/refresh_demo.py`、迁移 `a3b4c5d6e7f8`；`tests/test_review_closure.py`、`tests/test_migrations.py`；桌面 1440×900 浏览器实测 |
@@ -42,7 +45,7 @@
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
 | 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 304.5KB、总览累计 381.9KB gzip | 浏览器 Resource Timing + gzip 实测 |
 | PostgreSQL 与大数据 | 4 worker × 50 并发、100k 点/60 秒持续写入；1 年 × 100 站 876,100 点与 49 份报表；10 万要素 Leaflet 容量 | [性能报告](2026-10-28-PostgreSQL与大规模数据性能报告.md)、`evidence/performance/*.json` |
-| 工程化 | 248 项后端测试、85% 覆盖率（2026-10-29 实测）、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
+| 工程化 | 322 项后端测试、85% 覆盖率（2026-10-29 实测）、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
 
 仍未完成的是外部依赖：真实 RTU/GB28181 现场/省级字段映射、30 天误报统计、72h 浸泡、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。PostgreSQL 4×50、10 万要素容量与 1 年报表整编已完成短时基准，不等同生产 SLA。
 
@@ -60,6 +63,8 @@
 | 物业化管护 | `MaintenanceOrder`、`/api/ops/maintenance`；维修/保洁清淤/割草/值守/白蚁防治，开始/验收/评分/费用 |
 | 档案与安全鉴定 | `SafetyAppraisal`、`/api/ops/appraisals`；注册登记、安全鉴定、安全认定、除险加固、档案 |
 | 运维体检 | `GET /api/ops/summary`；资产/工单/鉴定/测站/巡检/隐患汇总，0–100 健康分与问题清单 |
+| 专题模块 | 督查问题闭环、病险认定与限制运用、降等报废流程、白蚁监测与防治工单、入侵告警接入与处置、溃坝下游对象静态判读（见 `docs/tech/2026-10-29-专题模块收口与口径.md`） |
+| 运行管理考核 | `app/services/assessment.py`、`/api/assessment/*`；指标模板与权重、自动取数与人工评分、多库排名、期间快照、CSV；页面 `/assessment` |
 | 流量推算 | `DischargeCurve`、`/api/ops/discharge`；坝前水位-出库流量曲线，未率定明确警告 |
 | 闸门开度 | 多闸孔测点 `QS-GATE-01/02/03`（metric=gate，`gate_no` 1/2/3）与 `QS-GATE-01-L`（metric=gate_load）；`/api/ops/gate`（多孔状态+新鲜度）、`/gate/sequence-hint`、`/gate/ledger`、`/gate/health`；闸门运行页与总览展示 |
 | 简化洪水预报 | `app/services/forecast.py`、`/api/forecast/reservoir`；水量平衡 + 预报/情景面雨量 + 库容曲线；超汛限/坝顶警告；`/api/forecast/rainfall` 导入预报、`/rainfall/fetch` 拉取 Open-Meteo 免费源；`/weather` 返回气象模式当前要素；`/api/forecast/warning` 生成预报预警；有 `flow` 测站时优先用实测出库 |
@@ -91,11 +96,11 @@
 | 工程化交付 | `deploy/Dockerfile`、`docker-compose.yml`（PostgreSQL）、`nginx.conf`；`scripts/backup.sh`、`restore.sh`、`build_offline_package.sh`；`docs/tech/DEPLOYMENT.md` |
 | 安全修复（本轮） | SL651 BCD 真实帧、跨库写入拦截、空站点范围=无权、报表 autoescape、附件下载鉴权、CSP、默认密钥拒绝启动、回填不改变当前报警、acked 恢复、孪生 5 分钟 scoped token |
 | 后台任务租约 | `service_leases` 表 + `services/leases.py`；多实例部署时升级叫应/省报只有持租约实例执行；测站超时自动置 offline |
-| 数据库迁移 | 17 个版本（初始 `e28aebe024e3` 至预报参数与率定 `e1f2a3b4c5d6`）；共 50 张业务表；SQLite/PostgreSQL 兼容 |
+| 数据库迁移 | 19 个版本（初始 `e28aebe024e3` 至专题模块 `c6d7e8f9a0b1`）；共 65 张业务表；SQLite/PostgreSQL 兼容 |
 
-**测试结果：248 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-29 实测）；前端 `tsc --noEmit`、ESLint、Vitest 通过。
+**测试结果：322 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-29 实测）；前端 `tsc --noEmit`、ESLint、Vitest 通过。
 **性能基线**：Apple M4 / SQLite 单进程，100k 点 5.25 s（19,043 点/秒）；启用四类高级规则后 50k 点 4.34 s（11,527 点/秒）；2 分钟持续写入 199 万点零错误，p95 约 245 ms。详见 `docs/tech/PERFORMANCE.md`，不构成生产容量承诺。
-**迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 50 张业务表；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
+**迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 65 张业务表；`b5c6d7e8f9a0`、`c6d7e8f9a0b1` 均已做 downgrade/upgrade 往返验证；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
 **离线包验证**：`scripts/build_offline_package.sh` 生成 268 KB 源码包（含迁移/测试/部署脚本/`.env.example`）；`WITH_WHEELS=1` 需联网构建。
 **备份验证**：`scripts/backup.sh` 生成数据库 + uploads 压缩包，内容含 `platform.db` 与巡检照片。
 
@@ -126,6 +131,7 @@
 - **平台巡检/SLA**：管护页显示 2 项巡检计划（逾期 1）、2 条巡检记录；合同 SLA 目标 4 小时，回填演示响应后平均 20 分钟、达标率 100%。
 - **一张图增强（2026-10-28 第二轮）**：1280×720 首屏地图 632×363px、KPI 与地图全部可见；26 个对象不聚合，预警站常驻标注“上游水位站 185.12 m”；测点详情卡显示 23.5h 过程线、汛限 185.00m 与 3 条未闭环告警；搜索“视频”命中 1 条视频点并写入 `?kind=camera&id=7`；关闭视频点并筛选“预警关注”后可见对象 8→2，重置恢复 8；测距 992m、测面 1.49 公顷、框选 1 个对象、全屏成功；注入剔除样本后 KPI“数据异常 1·质量 1”，读数回退到 98.7kPa 并注明原因；注入未闭环隐患后 KPI/工具栏显示 1 项；已关闭危险源不计入未闭环（6/7）。390×844 无横向溢出，地图 339×400，页头说明收起、图例默认收起。
 - **数字孪生一体化（2026-10-28）**：`make twin` 产出 `platform/app/static/twin/`（1.1MB，gzip JS 323KB），平台 `/twin` 改为同源 `/twin-app/?embed=1`，不再依赖 8100 开发服务。1280×720 场景 994×453px，平台工具栏完成测点定位/场景视角/巡航/复位/全屏/新窗口；深链 `#/twin?station=rain` 直接打开雨量站详情；一张图测点卡给出 `#/twin?station=level`；直接打开 `/twin-app/?site_id=1` 自动进入平台实时并显示“返回平台”；390×844 无横向溢出。Playwright 实测 0 控制台错误、0 外部请求；后端 166、前端 97、孪生页回归 15/15 通过。证据见 `docs/tech/evidence/twin/`。
+- **考核评价（2026-10-29）**：演示库 30 天窗口总分 79.3（合格），9 项全部计入：到报率 98.0%、预警响应 20%（5 条中 1 条 60 分钟内确认）、预警闭环 100%、巡检完成 93.1%（29 个任务完成 27）、隐患闭环 100%、工单按时 62.5%（8 个完成 5）、值班交接 96.7%（30 天缺 1 天）、操作票合规 100%、档案人工评分 3.5/5；展开行可看到缺报站点与未确认预警；人工评分后总分随之变化；保存本期结果写入快照，后续数据变化不影响已存档；多库排名中两座演示水库计入权重不足 70%，标“数据不足”且不给分；导出 CSV 成功；1440/1280 无横向溢出、0 控制台错误。
 - **浏览器 E2E（0.3.0）**：`scripts/e2e_smoke.py` 自行启动临时库服务，登录后依次打开总览/一张图/风险/堤防/管护/预报/预警/报表，全部出现预期内容；新增一条“变化率”规则成功并刷新列表；`/api/metrics` 返回 200 且含 HTTP 指标；控制台 0 错误（此前 favicon 404 已修复）。
 - **预警规则页（0.3.0）**：开发库补 4 条高级规则后共 9 条；1280×720 下阈值/变化率/趋势/外推/复合五类正常展示，新增弹窗完整可见，表头“9 条”与“新增规则”按钮对齐，无横向溢出。
 - **安全/移动端复测（修复后）**：16 页桌面巡检无脚本错误、无横向溢出；匿名访问 `/uploads/...` 返回 401，登录 Cookie 访问返回 200；断网刷新保留 token 并提示“登录状态已保留”；390×844 下账户按钮可见、卡片单列、预警表在面板内横向滚动；孪生 iframe 正常加载且 CSP 下无控制台错误。
@@ -156,9 +162,9 @@
 | 3 | 流量监测 | 🟡 | 坝前水位-流量曲线推算、未率定警告、工情页展示 | 流速仪/电磁/堰槽实测率定 |
 | 4 | 渗流渗压 | 🟡 | 接入/预警/汇总报表 | 测压管/渗压计硬件、浸润线、相关图 |
 | 5 | 变形监测 | 🟡 | 接入/预警/汇总报表 | GNSS/人工水准、位移矢量、精度评定 |
-| 6 | 视频监控 | ❌ | 仅资产登记（SP-01），无播放 | WVP+ZLMediaKit、GB28181、云台、录像 |
+| 6 | 视频监控 | ❌ | 通道台账与离线预览；入侵告警具备接入通道（设备密钥推送＋人工上报）与处置，但视频智能分析与实时直播未接入 | WVP+ZLMediaKit、GB28181、云台、录像、智能分析 |
 | 7 | 工情监测 | 🟡 | 多闸孔开度/荷重/启闭状态（无传感器时按开度变化推算并标注）、工情体检、按月运行操作台账与单票打印、启闭操作票含监护与签字、闸门越限与荷重超限规则、资产台账、流量推算 | 真实启闭机电气量、限位与备用电源传感器、闸门振动区参数、远程启闭控制（当前明确不做） |
-| 8 | 白蚁等害堤动物 | 🟡 | 资产分类、管护工单、危险源类别 | 监测桩/饵站硬件与防治合作 |
+| 8 | 白蚁等害堤动物 | 🟡 | 监测桩/诱饵站台账、人工检查记录、危害等级、转防治工单、未接入标注 | 监测桩/饵站硬件与自动采集、防治合作 |
 | 9 | 供电/通信/防雷/土建 | 🟡 | 资产台账、检查计划、故障状态 | 真实监测与施工合作 |
 | 10 | RTU/采集终端 | 🟡 | SL651 HTTP/TCP、切帧、去重、批量接入、唯一索引、100k 点短时基准 | 真实 RTU 联调、72h 浸泡、北斗链路 |
 | 11 | 通信 | 🟡 | HTTP/TCP、设备补传、移动端离线队列 | 北斗短报文、专线、网关侧离线队列 |
@@ -184,12 +190,19 @@
 | 31 | 物业化管护 | ✅ | 维修/保洁/割草/值守/白蚁工单、验收评分、费用 | 与物业单位结算/考核制度对接 |
 | 32 | 运维服务 | ✅ | 健康分、资产检查、工单逾期、鉴定/证书/合同到期、备件低库存、平台巡检计划与记录、SLA 响应时长与达标率 | 真实 SLA 履约数据随合同运行积累 |
 | 33 | 大坝安全鉴定 | ❌ | 仅登记鉴定结论 | 合作鉴定机构 |
-| 34 | 白蚁防治 | ❌ | 仅资产/工单/危险源记录 | 防治合作与药物合规 |
+| 34 | 白蚁防治 | 🟡 | 检查发现危害可一键生成防治工单，进入运维页闭环；用药记录随工单说明留痕 | 专业防治合作与药物合规 |
 | 35 | 培训/预案/演练 | 🟡 | 管理台账 + 知识库可登记；矩阵统计 | 正式培训教材、演练脚本与记录 |
 | 36 | 调度运用与值班交接 | ✅ | 调度计划、指令拟令→下达→回令→关闭/取消留痕、闸门操作票（先批准后执行）；值班安排/交接班、叫应台账与叫应率（人工应答口径）；见 §0 调度与值班闭环 | 与正式调度规程/上级调度指令单对接、闸门自动化联动 |
 | 37 | 应急响应 | ✅ | 预案/演练资料汇总与原件核对、缺口清单；响应事件启动→更新措施→结束→复盘留痕；进行中响应进入总览值班结论；见 §0 应急响应闭环 | 正式预案/演练原件归档、与上级应急平台对接 |
 
-**统计**：功能闭环 ✅ 16 项；部分 🟡 16 项；未开始/外部依赖 ❌ 5 项（视频监控、视频平台、等保信创、大坝安全鉴定、白蚁防治）；专业洪水模型列为部分，需合作替换。
+| 38 | 运行管理考核评价 | ✅ | 9 项平台内置指标自动取分 + 人工评分 + 权重可配 + 分项下钻 + 多库排名 + 期间快照 | 本地考核办法细则与主管部门复核流程（可自行改模板） |
+
+| 39 | 运行管理督查 | ✅ | 督查任务（上级/专项/自查/汛前）、问题清单（类别/等级/责任人/期限）、整改与销号留痕、逾期提示 | 与上级督查系统对接、正式通报文书模板 |
+| 40 | 病险水库与降等报废 | ✅ | 病险认定（类别/病害类别/结论/认定单位与文号/限制运用/整改销号）；降等报废申请→批复→生效留痕 | 主管部门认定数据接口、名录自动变更（当前明确不做） |
+| 41 | 入侵检测告警 | 🟡 | 事件接入（设备密钥推送）/人工上报、知悉与关闭、抓拍链接；未接入明确标注 | 视频智能分析算法与 WVP 联调 |
+| 42 | 溃坝影响分析 | 🟡 | 下游对象台账（类型/距离/高程/人口）＋高程与正常蓄水位静态比较、距离分区、边界说明 | 溃坝洪水演进专业模型与实测地形 |
+
+**统计**：功能闭环 ✅ 19 项；部分 🟡 18 项；未开始/外部依赖 ❌ 5 项（视频监控、视频平台、等保信创、大坝安全鉴定、白蚁防治）；专业洪水模型列为部分，需合作替换。
 **商用判断**：软件功能、部署、迁移、备份、安全基线已具备交付条件；政府投标仍缺等保测评、信创适配、软著/ISO、第三方检测与真实案例，不能宣称“全部商用资质就绪”。
 
 ---
@@ -197,7 +210,7 @@
 ## 4. 里程碑
 
 ### M1 P0 底座（已完成）
-M1 时 17 项测试；当前 248 项，覆盖率 85%。
+M1 时 17 项测试；当前 322 项，覆盖率 85%。
 
 ### M2 感知与视频（软件完成，硬件待接）
 - [x] SL651 HTTP/TCP、切帧、去重、压测

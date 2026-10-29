@@ -1737,3 +1737,402 @@ class EcologicalFlowSettingIn(BaseModel):
     approval_no: str = Field(default="", max_length=128)
     approved_on: date | None = None
     note: str = Field(default="", max_length=500)
+
+
+# ---------- assessment ----------
+class AssessmentIndicatorCreate(BaseModel):
+    site_id: int
+    code: str = Field(min_length=2, max_length=48, pattern=r"^[a-z][a-z0-9_]*$")
+    name: str = Field(min_length=1, max_length=64)
+    category: str = Field(default="档案制度", max_length=16)
+    weight: float = Field(default=5.0, ge=0, le=100)
+    method: str = Field(default="manual", pattern="^(auto|manual)$")
+    source_key: str = Field(default="manual", max_length=32)
+    description: str = Field(default="", max_length=2000)
+    enabled: bool = True
+    sort_order: int = Field(default=100, ge=0, le=999)
+
+
+class AssessmentIndicatorUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    category: str | None = Field(default=None, max_length=16)
+    weight: float | None = Field(default=None, ge=0, le=100)
+    description: str | None = Field(default=None, max_length=2000)
+    enabled: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=999)
+
+
+class AssessmentIndicatorOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    name: str
+    category: str
+    weight: float
+    method: str
+    source_key: str
+    description: str
+    enabled: bool
+    sort_order: int
+
+
+class AssessmentManualScoreIn(BaseModel):
+    site_id: int
+    code: str = Field(min_length=2, max_length=48)
+    period_start: date
+    period_end: date
+    score: float = Field(ge=0, le=100)
+    note: str = Field(default="", max_length=2000)
+
+
+class AssessmentManualScoreOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    period_start: date
+    period_end: date
+    score: float
+    weight: float
+    note: str
+    scored_by: str
+    scored_at: datetime
+
+
+class AssessmentRunIn(BaseModel):
+    site_id: int
+    period_start: date
+    period_end: date
+    note: str = Field(default="", max_length=2000)
+
+
+class AssessmentRunOut(ORMModel):
+    id: int
+    site_id: int
+    period_start: date
+    period_end: date
+    total_score: float
+    grade: str
+    included_weight: float
+    item_count: int
+    detail: list[Any]
+    note: str
+    created_by: str
+    created_at: datetime
+
+
+# ---------- supervision ----------
+class SupervisionTaskCreate(BaseModel):
+    site_id: int
+    title: str = Field(min_length=1, max_length=200)
+    kind: str = Field(default="self", pattern="^(superior|special|self|flood)$")
+    source: str = Field(default="", max_length=64)
+    leader: str = Field(default="", max_length=64)
+    members: str = Field(default="", max_length=255)
+    planned_on: date | None = None
+    started_on: date | None = None
+    ended_on: date | None = None
+    status: str = Field(default="planned", pattern="^(planned|in_progress|closed)$")
+    summary: str = Field(default="", max_length=4000)
+
+
+class SupervisionTaskUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: str | None = Field(default=None, pattern="^(superior|special|self|flood)$")
+    source: str | None = Field(default=None, max_length=64)
+    leader: str | None = Field(default=None, max_length=64)
+    members: str | None = Field(default=None, max_length=255)
+    planned_on: date | None = None
+    started_on: date | None = None
+    ended_on: date | None = None
+    status: str | None = Field(default=None, pattern="^(planned|in_progress|closed)$")
+    summary: str | None = Field(default=None, max_length=4000)
+
+
+class SupervisionTaskOut(ORMModel):
+    id: int
+    site_id: int
+    title: str
+    kind: str
+    source: str
+    leader: str
+    members: str
+    planned_on: date | None
+    started_on: date | None
+    ended_on: date | None
+    status: str
+    summary: str
+    created_by: str
+    created_at: datetime
+
+
+class SupervisionIssueCreate(BaseModel):
+    site_id: int
+    task_id: int | None = None
+    title: str = Field(min_length=1, max_length=200)
+    category: str = Field(default="engineering", pattern="^(engineering|equipment|management|archive|safety)$")
+    severity: str = Field(default="medium", pattern="^(major|medium|minor)$")
+    description: str = Field(default="", max_length=4000)
+    responsible: str = Field(default="", max_length=64)
+    due_on: date | None = None
+    rectification: str = Field(default="", max_length=4000)
+
+
+class SupervisionIssueUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    category: str | None = Field(default=None, pattern="^(engineering|equipment|management|archive|safety)$")
+    severity: str | None = Field(default=None, pattern="^(major|medium|minor)$")
+    description: str | None = Field(default=None, max_length=4000)
+    responsible: str | None = Field(default=None, max_length=64)
+    due_on: date | None = None
+    status: str | None = Field(default=None, pattern="^(open|rectifying|closed)$")
+    rectification: str | None = Field(default=None, max_length=4000)
+
+
+class SupervisionIssueClose(BaseModel):
+    rectification: str = Field(default="", max_length=4000)
+    evidence_url: str = Field(default="", max_length=255)
+    evidence_name: str = Field(default="", max_length=255)
+
+
+class SupervisionIssueOut(ORMModel):
+    id: int
+    site_id: int
+    task_id: int | None
+    title: str
+    category: str
+    severity: str
+    description: str
+    status: str
+    responsible: str
+    due_on: date | None
+    rectification: str
+    evidence_url: str
+    evidence_name: str
+    closed_by: str
+    closed_at: datetime | None
+    created_at: datetime
+
+
+# ---------- dam defect / decommission ----------
+class DamDefectCreate(BaseModel):
+    site_id: int
+    level: str = Field(default="class3", pattern="^(class1|class2|class3)$")
+    identified_on: date | None = None
+    defect_types: list[str] = Field(default_factory=list)
+    conclusion: str = Field(default="", max_length=4000)
+    authority: str = Field(default="", max_length=128)
+    document_no: str = Field(default="", max_length=128)
+    restriction: str = Field(default="", max_length=4000)
+    status: str = Field(default="identified", pattern="^(identified|rectifying|closed)$")
+    plan: str = Field(default="", max_length=4000)
+    closed_on: date | None = None
+    note: str = Field(default="", max_length=4000)
+
+
+class DamDefectUpdate(BaseModel):
+    level: str | None = Field(default=None, pattern="^(class1|class2|class3)$")
+    identified_on: date | None = None
+    defect_types: list[str] | None = None
+    conclusion: str | None = Field(default=None, max_length=4000)
+    authority: str | None = Field(default=None, max_length=128)
+    document_no: str | None = Field(default=None, max_length=128)
+    restriction: str | None = Field(default=None, max_length=4000)
+    status: str | None = Field(default=None, pattern="^(identified|rectifying|closed)$")
+    plan: str | None = Field(default=None, max_length=4000)
+    closed_on: date | None = None
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class DamDefectOut(ORMModel):
+    id: int
+    site_id: int
+    level: str
+    identified_on: date | None
+    defect_types: list[str]
+    conclusion: str
+    authority: str
+    document_no: str
+    restriction: str
+    status: str
+    plan: str
+    closed_on: date | None
+    note: str
+    created_by: str
+    created_at: datetime
+
+
+class DecommissionCreate(BaseModel):
+    site_id: int
+    kind: str = Field(default="downgrade", pattern="^(downgrade|scrap)$")
+    reason: str = Field(default="", max_length=4000)
+    technical_conclusion: str = Field(default="", max_length=4000)
+    authority: str = Field(default="", max_length=128)
+    approval_no: str = Field(default="", max_length=128)
+    approved_on: date | None = None
+    status: str = Field(default="draft", pattern="^(draft|submitted|approved|rejected|effective)$")
+    effective_on: date | None = None
+    file_url: str = Field(default="", max_length=255)
+    file_name: str = Field(default="", max_length=255)
+    note: str = Field(default="", max_length=4000)
+
+
+class DecommissionUpdate(BaseModel):
+    kind: str | None = Field(default=None, pattern="^(downgrade|scrap)$")
+    reason: str | None = Field(default=None, max_length=4000)
+    technical_conclusion: str | None = Field(default=None, max_length=4000)
+    authority: str | None = Field(default=None, max_length=128)
+    approval_no: str | None = Field(default=None, max_length=128)
+    approved_on: date | None = None
+    status: str | None = Field(default=None, pattern="^(draft|submitted|approved|rejected|effective)$")
+    effective_on: date | None = None
+    file_url: str | None = Field(default=None, max_length=255)
+    file_name: str | None = Field(default=None, max_length=255)
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class DecommissionOut(ORMModel):
+    id: int
+    site_id: int
+    kind: str
+    reason: str
+    technical_conclusion: str
+    authority: str
+    approval_no: str
+    approved_on: date | None
+    status: str
+    effective_on: date | None
+    file_url: str
+    file_name: str
+    note: str
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------- termite ----------
+class TermitePointCreate(BaseModel):
+    site_id: int
+    code: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=128)
+    kind: str = Field(default="pile", pattern="^(pile|bait)$")
+    location: str = Field(default="", max_length=255)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    installed_on: date | None = None
+    status: str = Field(default="normal", pattern="^(normal|attention|damaged|offline)$")
+    hazard_level: str = Field(default="none", pattern="^(none|light|moderate|severe)$")
+    note: str = Field(default="", max_length=4000)
+
+
+class TermitePointUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    kind: str | None = Field(default=None, pattern="^(pile|bait)$")
+    location: str | None = Field(default=None, max_length=255)
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    installed_on: date | None = None
+    status: str | None = Field(default=None, pattern="^(normal|attention|damaged|offline)$")
+    hazard_level: str | None = Field(default=None, pattern="^(none|light|moderate|severe)$")
+    note: str | None = Field(default=None, max_length=4000)
+
+
+class TermitePointOut(ORMModel):
+    id: int
+    site_id: int
+    code: str
+    name: str
+    kind: str
+    location: str
+    lon: float | None
+    lat: float | None
+    installed_on: date | None
+    status: str
+    hazard_level: str
+    last_checked_on: date | None
+    note: str
+    created_at: datetime
+
+
+class TermiteCheckCreate(BaseModel):
+    site_id: int
+    point_id: int
+    checked_on: date
+    result: str = Field(default="normal", pattern="^(normal|termite|damaged)$")
+    severity: str = Field(default="none", pattern="^(none|light|moderate|severe)$")
+    action: str = Field(default="", max_length=4000)
+    note: str = Field(default="", max_length=4000)
+    photo_url: str = Field(default="", max_length=255)
+    create_order: bool = False
+
+
+class TermiteCheckOut(ORMModel):
+    id: int
+    site_id: int
+    point_id: int
+    checked_on: date
+    result: str
+    severity: str
+    action: str
+    note: str
+    photo_url: str
+    recorded_by: str
+    created_at: datetime
+
+
+# ---------- intrusion ----------
+class IntrusionEventCreate(BaseModel):
+    site_id: int
+    channel_id: int | None = None
+    event_type: str = Field(default="intrusion", pattern="^(intrusion|cross_line|loiter|other)$")
+    occurred_at: datetime | None = None
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    snapshot_url: str = Field(default="", max_length=255)
+    note: str = Field(default="", max_length=4000)
+
+
+class IntrusionEventAction(BaseModel):
+    status: str = Field(pattern="^(acked|closed)$")
+    note: str = Field(default="", max_length=4000)
+
+
+class IntrusionEventOut(ORMModel):
+    id: int
+    site_id: int
+    channel_id: int | None
+    event_type: str
+    occurred_at: datetime
+    confidence: float | None
+    snapshot_url: str
+    status: str
+    source: str
+    handled_by: str
+    handled_at: datetime | None
+    note: str
+    created_at: datetime
+
+
+# ---------- dam break targets ----------
+class DamBreakTargetCreate(BaseModel):
+    site_id: int
+    name: str = Field(min_length=1, max_length=128)
+    kind: str = Field(default="village", pattern="^(village|school|hospital|factory|road|bridge|farmland)$")
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    population: int | None = Field(default=None, ge=0, le=1_000_000)
+    distance_km: float | None = Field(default=None, ge=0, le=500)
+    ground_elevation: float | None = Field(default=None, ge=-500, le=9000)
+    note: str = Field(default="", max_length=4000)
+
+
+class DamBreakTargetOut(ORMModel):
+    id: int
+    site_id: int
+    name: str
+    kind: str
+    lon: float | None
+    lat: float | None
+    population: int | None
+    distance_km: float | None
+    ground_elevation: float | None
+    note: str
+    created_at: datetime

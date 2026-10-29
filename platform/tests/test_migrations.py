@@ -73,6 +73,17 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
         "supply_plans",
         "release_records",
         "ecological_flow_settings",
+        "assessment_indicators",
+        "assessment_manual_scores",
+        "assessment_runs",
+        "supervision_tasks",
+        "supervision_issues",
+        "dam_defect_records",
+        "decommission_requests",
+        "termite_points",
+        "termite_checks",
+        "intrusion_events",
+        "dam_break_targets",
     } <= tables
     columns = {
         row[1]
@@ -153,3 +164,11 @@ def test_alembic_upgrade_head_creates_schema(tmp_path):
     assert {"measure_method", "evidence_url", "evidence_name"} <= release_columns
     eco_columns = {row[1] for row in connection.execute("pragma table_info(ecological_flow_settings)")}
     assert {"approval_no", "approved_on", "file_url", "file_name"} <= eco_columns
+    indicator_columns = {row[1] for row in connection.execute("pragma table_info(assessment_indicators)")}
+    assert {"site_id", "code", "weight", "method", "source_key", "enabled"} <= indicator_columns
+    run_columns = {row[1] for row in connection.execute("pragma table_info(assessment_runs)")}
+    assert {"total_score", "grade", "included_weight", "detail"} <= run_columns
+    defect_columns = {row[1] for row in connection.execute("pragma table_info(dam_defect_records)")}
+    assert {"level", "defect_types", "authority", "restriction", "status"} <= defect_columns
+    intrusion_columns = {row[1] for row in connection.execute("pragma table_info(intrusion_events)")}
+    assert {"channel_id", "event_type", "confidence", "source", "handled_at"} <= intrusion_columns

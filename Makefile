@@ -17,7 +17,7 @@ help:
 	@echo "  make lint       前端 ESLint"
 	@echo "  make test       运行后端 pytest"
 	@echo "  make test-frontend 运行前端 Vitest"
-	@echo "  make demo-data  刷新演示库的水位/雨量/在线状态（仅演示）"
+	@echo "  make demo-data  重建演示库最近 30 天观测、运行记录与专题演示数据（仅演示）"
 	@echo "  make demo-multi-site 增加 2 座演示水库，用于多库总览（仅演示）"
 	@echo "  make demo       启动网页演示 demos/web-demo（8795）"
 	@echo "  make gauge      启动水尺识别 Demo（8765）"
@@ -58,6 +58,7 @@ test-frontend:
 
 demo-data:
 	cd platform && $(PY) scripts/refresh_demo.py
+	cd platform && $(PY) scripts/seed_appendix_demo.py
 
 demo-multi-site:
 	cd platform && $(PY) scripts/seed_multi_site_demo.py

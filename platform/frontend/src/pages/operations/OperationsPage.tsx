@@ -8,7 +8,7 @@ import { PageHeader } from '../../components/PageChrome';
 import { QrModal } from '../../components/QrModal';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
-import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display';
+import { enumLabel, fieldLabel, formatBusinessTime, formatValue } from '../../utils/display';
 import type { Asset, AssetEvent } from '../../types/api';
 
 const eventTypes = [
@@ -236,7 +236,7 @@ export function OperationsPage() {
             <Col flex="auto"><Typography.Title level={3}>运维健康分</Typography.Title><Typography.Text type="secondary">状态：{text(data.health_level)} · 待处理事项 {data.issues?.length || 0} 项</Typography.Text><ul>{(data.issues || []).slice(0, 4).map((item: string) => <li key={item}>{item}</li>)}</ul></Col>
           </Row>
         </Card>
-        <Row gutter={[16, 16]} className="section-row">{kpis.map((key) => <Col xs={12} xl={4} key={key}><Card><Statistic title={text(key)} value={data[key]?.total ?? data[key]?.pending ?? 0} /></Card></Col>)}</Row>
+        <Row gutter={[16, 16]} className="section-row">{kpis.map((key) => <Col xs={12} xl={4} key={key}><Card><Statistic title={fieldLabel(key)} value={data[key]?.total ?? data[key]?.pending ?? 0} /></Card></Col>)}</Row>
         <Tabs
           className="section-row"
           items={[

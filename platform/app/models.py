@@ -1304,3 +1304,245 @@ class EcologicalFlowSetting(Base):
     file_name: Mapped[str] = mapped_column(String(255), default="")
     note: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class AssessmentIndicator(Base):
+    """考核指标与权重：每座水库首次进入考核页时按平台默认模板生成一份，可各自调整。
+
+    method=auto 的指标只能使用 services/assessment.py 里已实现的取数口径（source_key），
+    method=manual 的指标由人工评分并填写依据，平台不代替判断。
+    """
+
+    __tablename__ = "assessment_indicators"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_assessment_indicator_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(48))
+    name: Mapped[str] = mapped_column(String(64))
+    category: Mapped[str] = mapped_column(String(16), default="监测预警")
+    weight: Mapped[float] = mapped_column(Float, default=0.0)
+    method: Mapped[str] = mapped_column(String(8), default="auto")  # auto/manual
+    source_key: Mapped[str] = mapped_column(String(32), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class AssessmentManualScore(Base):
+    """人工评分：同一水库、同一指标、同一期间只保留一条，改分留痕在 updated_by/updated_at。"""
+
+    __tablename__ = "assessment_manual_scores"
+    __table_args__ = (
+        UniqueConstraint("site_id", "code", "period_start", "period_end", name="uq_assessment_manual_period"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(48), index=True)
+    period_start: Mapped[date] = mapped_column(Date, index=True)
+    period_end: Mapped[date] = mapped_column(Date, index=True)
+    score: Mapped[float] = mapped_column(Float, default=0.0)
+    weight: Mapped[float] = mapped_column(Float, default=0.0)
+    note: Mapped[str] = mapped_column(Text, default="")
+    scored_by: Mapped[str] = mapped_column(String(64), default="")
+    scored_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class AssessmentRun(Base):
+    """考核结果快照：保存当时的指标明细，后续数据变化不改写已归档结果。"""
+
+    __tablename__ = "assessment_runs"
+    __table_args__ = (Index("ix_assessment_run_site_period", "site_id", "period_end"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    total_score: Mapped[float] = mapped_column(Float, default=0.0)
+    grade: Mapped[str] = mapped_column(String(16), default="")
+    included_weight: Mapped[float] = mapped_column(Float, default=0.0)
+    item_count: Mapped[int] = mapped_column(Integer, default=0)
+    detail: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class SupervisionTask(Base):
+    """运行管理督查任务：上级检查、专项督查或自查，一次任务下挂问题清单。"""
+
+    __tablename__ = "supervision_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(16), default="self")  # superior/special/self/flood
+    source: Mapped[str] = mapped_column(String(64), default="")  # 组织督查的单位
+    leader: Mapped[str] = mapped_column(String(64), default="")
+    members: Mapped[str] = mapped_column(String(255), default="")
+    planned_on: Mapped[date | None] = mapped_column(Date)
+    started_on: Mapped[date | None] = mapped_column(Date)
+    ended_on: Mapped[date | None] = mapped_column(Date, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="planned", index=True)  # planned/in_progress/closed
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class SupervisionIssue(Base):
+    """督查发现问题：登记→整改→复核销号，未闭环与逾期进入考核与一页纸。"""
+
+    __tablename__ = "supervision_issues"
+    __table_args__ = (Index("ix_supervision_issue_site_status", "site_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("supervision_tasks.id"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[str] = mapped_column(String(16), default="engineering")  # engineering/equipment/management/archive/safety
+    severity: Mapped[str] = mapped_column(String(16), default="medium")  # major/medium/minor
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # open/rectifying/closed
+    responsible: Mapped[str] = mapped_column(String(64), default="")
+    due_on: Mapped[date | None] = mapped_column(Date)
+    rectification: Mapped[str] = mapped_column(Text, default="")
+    evidence_url: Mapped[str] = mapped_column(String(255), default="")
+    evidence_name: Mapped[str] = mapped_column(String(255), default="")
+    closed_by: Mapped[str] = mapped_column(String(64), default="")
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DamDefectRecord(Base):
+    """病险水库认定与整改：认定结论、限制运用措施、整改与销号。
+
+    平台只登记主管部门认定结果，不自行判定病险等级。
+    """
+
+    __tablename__ = "dam_defect_records"
+    __table_args__ = (Index("ix_dam_defect_site_status", "site_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    level: Mapped[str] = mapped_column(String(16), default="class3")  # class1/class2/class3
+    identified_on: Mapped[date | None] = mapped_column(Date, index=True)
+    defect_types: Mapped[list[str]] = mapped_column(JSON, default=list)  # flood/structure/seepage/metal/other
+    conclusion: Mapped[str] = mapped_column(Text, default="")
+    authority: Mapped[str] = mapped_column(String(128), default="")  # 认定单位
+    document_no: Mapped[str] = mapped_column(String(128), default="")
+    restriction: Mapped[str] = mapped_column(Text, default="")  # 限制运用措施
+    status: Mapped[str] = mapped_column(String(16), default="identified", index=True)  # identified/rectifying/closed
+    plan: Mapped[str] = mapped_column(Text, default="")
+    closed_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DecommissionRequest(Base):
+    """降等报废：申请、技术认定、主管部门批复与生效。平台不自动改水库名录。"""
+
+    __tablename__ = "decommission_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="downgrade")  # downgrade/scrap
+    reason: Mapped[str] = mapped_column(Text, default="")
+    technical_conclusion: Mapped[str] = mapped_column(Text, default="")
+    authority: Mapped[str] = mapped_column(String(128), default="")
+    approval_no: Mapped[str] = mapped_column(String(128), default="")
+    approved_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft/submitted/approved/rejected/effective
+    effective_on: Mapped[date | None] = mapped_column(Date)
+    file_url: Mapped[str] = mapped_column(String(255), default="")
+    file_name: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class TermitePoint(Base):
+    """白蚁监测桩/诱杀装置台账：设备数据未接入时，检查记录由人工登记。"""
+
+    __tablename__ = "termite_points"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_termite_point_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16), default="pile")  # pile/bait
+    location: Mapped[str] = mapped_column(String(255), default="")
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    installed_on: Mapped[date | None] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="normal", index=True)  # normal/attention/damaged/offline
+    hazard_level: Mapped[str] = mapped_column(String(16), default="none")  # none/light/moderate/severe
+    last_checked_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class TermiteCheck(Base):
+    """白蚁检查记录：发现危害后可转管护工单进行防治。"""
+
+    __tablename__ = "termite_checks"
+    __table_args__ = (Index("ix_termite_check_site_time", "site_id", "checked_on"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    point_id: Mapped[int] = mapped_column(ForeignKey("termite_points.id"), index=True)
+    checked_on: Mapped[date] = mapped_column(Date, index=True)
+    result: Mapped[str] = mapped_column(String(16), default="normal")  # normal/termite/damaged
+    severity: Mapped[str] = mapped_column(String(16), default="none")  # none/light/moderate/severe
+    action: Mapped[str] = mapped_column(Text, default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    photo_url: Mapped[str] = mapped_column(String(255), default="")
+    recorded_by: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class IntrusionEvent(Base):
+    """入侵检测告警：视频智能分析结果接入，或现场人工上报。
+
+    source=vms 表示由视频平台推送；未接入视频智能分析时页面只显示未接入，
+    人工上报的记录标 source=manual，不冒充设备告警。
+    """
+
+    __tablename__ = "intrusion_events"
+    __table_args__ = (Index("ix_intrusion_site_time", "site_id", "occurred_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    channel_id: Mapped[int | None] = mapped_column(ForeignKey("video_channels.id"), index=True)
+    event_type: Mapped[str] = mapped_column(String(16), default="intrusion")  # intrusion/cross_line/loiter/other
+    occurred_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    snapshot_url: Mapped[str] = mapped_column(String(255), default="")
+    status: Mapped[str] = mapped_column(String(16), default="open", index=True)  # open/acked/closed
+    source: Mapped[str] = mapped_column(String(16), default="vms")  # vms/manual
+    handled_by: Mapped[str] = mapped_column(String(64), default="")
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DamBreakTarget(Base):
+    """溃坝下游影响对象台账：只登记对象位置、高程与人口，不做洪水演进计算。"""
+
+    __tablename__ = "dam_break_targets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16), default="village")  # village/school/hospital/factory/road/bridge/farmland
+    lon: Mapped[float | None] = mapped_column(Float)
+    lat: Mapped[float | None] = mapped_column(Float)
+    population: Mapped[int | None] = mapped_column(Integer)
+    distance_km: Mapped[float | None] = mapped_column(Float)
+    ground_elevation: Mapped[float | None] = mapped_column(Float)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)

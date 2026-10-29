@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api, exportCsv } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
-import { ModulePlaceholder } from '../../components/ModulePlaceholder';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display';
@@ -707,43 +706,6 @@ export function WeatherPage() {
     </div>
   );
 }
-
-export function TermitePage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '白蚁危害监测',
-        summary: '白蚁监测桩、诱杀装置与检查记录；当前只有资产台账，没有监测数据。',
-        status: '未接入',
-        items: [
-          { name: '白蚁监测桩状态', source: '白蚁监测设备', status: '未接入' },
-          { name: '诱杀装置与用药记录', source: '现场防治记录', status: '未录入' },
-          { name: '危害等级与处理', source: '安全监测 / 巡检', status: '未配置' },
-        ],
-        related: [{ label: '安全监测', path: '/monitoring/safety' }, { label: '设备运行监控', path: '/devices' }],
-      }}
-    />
-  );
-}
-
-export function IntrusionPage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '入侵检测告警',
-        summary: '摄像机智能分析的人员闯入、越界与徘徊告警；当前视频只做水位识别，未接入智能分析。',
-        status: '未接入',
-        items: [
-          { name: '人员闯入 / 越界告警', source: '视频智能分析', status: '未接入' },
-          { name: '告警抓拍与录像片段', source: '视频平台 / 录像存储', status: '未接入' },
-          { name: '告警联动与处置', source: '预警 / 值班处置', status: '未配置' },
-        ],
-        related: [{ label: '视频水尺', path: '/video-gauge' }, { label: '预警', path: '/alarms' }],
-      }}
-    />
-  );
-}
-
 
 export function QualityPage() {
   const { siteId } = useSite();

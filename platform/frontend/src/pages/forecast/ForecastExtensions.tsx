@@ -5,7 +5,6 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
-import { ModulePlaceholder } from '../../components/ModulePlaceholder';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime, formatValue } from '../../utils/display';
 
@@ -363,23 +362,5 @@ export function ForecastWatchPage() {
       {!forecast.data?.configured && forecast.data?.warning && <Alert className="section-row" type="warning" showIcon message="暂无可用于联合研判的预报" description={forecast.data.warning} />}
       <Typography.Paragraph type="secondary" className="boundary-note">实况预警来自平台规则引擎；预报预警由预报面雨量驱动，只有在触及汛限/坝顶时生成。两类预警都进入统一预警列表并留痕。</Typography.Paragraph>
     </div>
-  );
-}
-
-export function DamBreakPage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '溃坝影响分析',
-        summary: '溃坝洪水演进与下游影响范围；需要溃坝模型和下游影响区数据，当前未接入。',
-        status: '未接入',
-        items: [
-          { name: '溃坝洪水演进模型', source: '专业模型', status: '未接入' },
-          { name: '下游影响区（村庄、道路、人口）', source: '一张图 / 外部数据', status: '未录入' },
-          { name: '溃坝影响范围与到达时间', source: '模型计算', status: '待建设' },
-        ],
-        related: [{ label: '一张图', path: '/gis' }, { label: '水情预报', path: '/forecast' }],
-      }}
-    />
   );
 }

@@ -6,7 +6,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
-import { ModulePlaceholder } from '../../components/ModulePlaceholder';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal, Site } from '../../types/api';
@@ -503,77 +502,5 @@ export function SafetyArchivePage({ tab = 'appraisal' }: { tab?: 'appraisal' | '
         ]}
       />
     </div>
-  );
-}
-
-export function DangerousPage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '病险水库',
-        summary: '病险认定、核查结论与整改销号；当前没有病险认定记录。',
-        status: '未配置',
-        items: [
-          { name: '病险认定与核查结论', source: '安全鉴定 / 主管部门认定', status: '未录入' },
-          { name: '限制运用措施', source: '调度方案 / 防汛预案', status: '未配置' },
-          { name: '整改与销号', source: '除险加固项目', status: '未接入' },
-        ],
-        related: [{ label: '安全鉴定', path: '/appraisal' }, { label: '除险加固', path: '/reinforcement' }],
-      }}
-    />
-  );
-}
-
-export function DecommissionPage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '降等报废',
-        summary: '降等、报废的申请、批复与销号；当前未接入主管部门流程。',
-        status: '未接入',
-        items: [
-          { name: '降等报废申请', source: '水管单位 / 主管部门', status: '未接入' },
-          { name: '技术认定与批复', source: '主管部门', status: '未接入' },
-          { name: '销号与名录变更', source: '水库名录', status: '未接入' },
-        ],
-        related: [{ label: '水库名录', path: '/registry' }, { label: '安全鉴定', path: '/appraisal' }],
-      }}
-    />
-  );
-}
-
-export function SupervisionPage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '运行管理督查',
-        summary: '督查任务、问题清单与整改反馈；当前没有督查任务数据。',
-        status: '未配置',
-        items: [
-          { name: '督查任务与检查表', source: '运行管理矩阵 / 上级下达', status: '未配置' },
-          { name: '问题清单与整改', source: '现场检查', status: '未接入' },
-          { name: '整改复核与销号', source: '水管单位', status: '未接入' },
-        ],
-        related: [{ label: '运行管理矩阵', path: '/matrix' }, { label: '巡检', path: '/inspection' }],
-      }}
-    />
-  );
-}
-
-export function AssessmentPage() {
-  return (
-    <ModulePlaceholder
-      spec={{
-        title: '考核评价',
-        summary: '运行管理考核指标、评分与结果；当前未配置考核指标。',
-        status: '未配置',
-        items: [
-          { name: '考核指标与评分细则', source: '省级 / 市级考核办法', status: '未配置' },
-          { name: '自评与复核', source: '水管单位 / 主管部门', status: '未接入' },
-          { name: '考核结果与排名', source: '主管部门', status: '未接入' },
-        ],
-        related: [{ label: '运行管理矩阵', path: '/matrix' }, { label: '运行管理督查', path: '/supervision' }],
-      }}
-    />
   );
 }
