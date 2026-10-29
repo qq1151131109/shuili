@@ -939,6 +939,47 @@ class PlatformCheckPlanCreate(BaseModel):
     note: str = ""
 
 
+class MaintenancePlanIn(BaseModel):
+    site_id: int
+    title: str = Field(min_length=1, max_length=128)
+    category: str = Field(default="other", max_length=32)
+    cycle: str = Field(default="monthly", pattern="^(daily|weekly|monthly|quarterly|yearly)$")
+    standard: str = Field(default="", max_length=2000)
+    assignee: str = Field(default="", max_length=64)
+    next_due_at: datetime | None = None
+    enabled: bool = True
+    note: str = Field(default="", max_length=1000)
+
+
+class MaintenancePlanUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=128)
+    category: str | None = Field(default=None, max_length=32)
+    cycle: str | None = Field(default=None, pattern="^(daily|weekly|monthly|quarterly|yearly)$")
+    standard: str | None = Field(default=None, max_length=2000)
+    assignee: str | None = Field(default=None, max_length=64)
+    next_due_at: datetime | None = None
+    enabled: bool | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class MaintenancePlanOut(BaseModel):
+    id: int
+    site_id: int
+    title: str
+    category: str
+    cycle: str
+    standard: str
+    assignee: str
+    next_due_at: datetime
+    last_generated_at: datetime | None
+    enabled: bool
+    note: str
+    created_at: datetime
+    overdue_days: int = 0
+    due_now: bool = False
+    generated_count: int = 0
+
+
 class PlatformCheckPlanOut(ORMModel):
     id: int
     site_id: int
@@ -1558,6 +1599,7 @@ class DispatchOrderCreate(BaseModel):
     basis: str = Field(default="", max_length=1000)
     target_level: float | None = None
     target_opening_pct: float | None = Field(default=None, ge=0, le=100)
+    downstream_notice_required: bool = False
 
 
 class DispatchOrderAction(BaseModel):
@@ -1577,6 +1619,7 @@ class DispatchOrderOut(ORMModel):
     basis: str
     target_level: float | None
     target_opening_pct: float | None
+    downstream_notice_required: bool = False
     status: str
     drafted_by: str
     issued_by: str
@@ -1588,6 +1631,34 @@ class DispatchOrderOut(ORMModel):
     feedback: str
     created_at: datetime
     updated_at: datetime
+
+
+class DispatchNoticeIn(BaseModel):
+    """下游通知登记：不自动发送，只登记管理单位实际完成的叫应。"""
+
+    target_id: int | None = None
+    target_name: str = Field(default="", max_length=128)
+    channel: str = Field(default="phone", pattern="^(phone|sms|voice|wecom|broadcast|other)$")
+    contact: str = Field(default="", max_length=64)
+    notified_at: datetime | None = None
+    acknowledged: bool = False
+    note: str = Field(default="", max_length=1000)
+
+
+class DispatchNoticeOut(ORMModel):
+    id: int
+    site_id: int
+    order_id: int
+    target_id: int | None
+    target_name: str
+    channel: str
+    contact: str
+    notified_at: datetime
+    notified_by: str
+    acknowledged: bool
+    acknowledged_at: datetime | None
+    note: str
+    created_at: datetime
 
 
 # ---------- 值班交接与叫应 ----------

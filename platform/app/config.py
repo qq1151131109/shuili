@@ -97,6 +97,9 @@ class Settings:
     # 演示库心跳：按采样间隔补齐演示站点观测，避免演示 20 分钟后全部判离线。
     # 生产库（SEED_DEMO=0）默认为 0，不启动。
     demo_heartbeat_minutes: int = _int("DEMO_HEARTBEAT_MINUTES", 5 if _bool("SEED_DEMO", True) else 0)
+    # 周期养护：计划到期自动生成养护工单；生产也默认开启（只生成工单，不发通知）
+    maintenance_job_enabled: bool = _bool("MAINTENANCE_JOB_ENABLED", True)
+    maintenance_job_interval_minutes: int = _int("MAINTENANCE_JOB_INTERVAL_MINUTES", 60)
     weather_auto_fetch: bool = _bool("WEATHER_AUTO_FETCH", True)
     forecast_auto_warning: bool = _bool("FORECAST_AUTO_WARNING", True)
     # 通用语音网关：未配置时只记录“未配置”，不伪造拨打成功

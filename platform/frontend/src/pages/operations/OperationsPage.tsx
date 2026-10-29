@@ -68,6 +68,24 @@ interface DischargeCurve {
   note: string;
 }
 
+type MaintenancePlan = {
+  id: number;
+  title: string;
+  category: string;
+  cycle: string;
+  standard: string;
+  assignee: string;
+  next_due_at: string;
+  last_generated_at: string | null;
+  enabled: boolean;
+  note: string;
+  overdue_days: number;
+  due_now: boolean;
+  generated_count: number;
+};
+
+const PLAN_CYCLES: Record<string, string> = { daily: '每日', weekly: '每周', monthly: '每月', quarterly: '每季度', yearly: '每年' };
+
 export function OperationsPage() {
   const { siteId, stations } = useSite();
   const { user } = useAuth();
@@ -78,6 +96,7 @@ export function OperationsPage() {
   const [partOpen, setPartOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
   const [curveOpen, setCurveOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
   const [maintenance, setMaintenance] = useState<any>();
   const [assigning, setAssigning] = useState<any>();
   const [runningCheck, setRunningCheck] = useState<any>();
@@ -96,6 +115,7 @@ export function OperationsPage() {
   const [partForm] = Form.useForm();
   const [contractForm] = Form.useForm();
   const [curveForm] = Form.useForm();
+  const [planForm] = Form.useForm();
   const [editingCheck, setEditingCheck] = useState<any>(null);
   const [editingContract, setEditingContract] = useState<ServiceContract | null>(null);
   const [runHistoryFor, setRunHistoryFor] = useState<any>(null);
@@ -111,6 +131,7 @@ export function OperationsPage() {
   const discharge = useQuery({ queryKey: ['ops-discharge', siteId], queryFn: () => api<any>(`/api/ops/discharge?site_id=${siteId}`), enabled: Boolean(siteId) });
   const gate = useQuery({ queryKey: ['ops-gate', siteId], queryFn: () => api<any>(`/api/ops/gate?site_id=${siteId}`), enabled: Boolean(siteId) });
   const checkRuns = useQuery({ queryKey: ['ops-check-runs', siteId], queryFn: () => api<any[]>(`/api/ops/platform-check-runs?site_id=${siteId}&limit=100`), enabled: Boolean(siteId) });
+  const plans = useQuery({ queryKey: ['ops-maintenance-plans', siteId], queryFn: () => api<MaintenancePlan[]>(`/api/ops/maintenance-plans?site_id=${siteId}`), enabled: Boolean(siteId) });
   const canEdit = user?.role === 'admin' || user?.role === 'manager';
   const canRequest = canEdit || user?.role === 'inspector';
 
@@ -125,7 +146,47 @@ export function OperationsPage() {
       qc.invalidateQueries({ queryKey: ['ops-contracts', siteId] }),
       qc.invalidateQueries({ queryKey: ['ops-curves', siteId] }),
       qc.invalidateQueries({ queryKey: ['ops-discharge', siteId] }),
+      qc.invalidateQueries({ queryKey: ['ops-maintenance-plans', siteId] }),
     ]);
+  }
+
+  async function savePlan(values: any) {
+    try {
+      await api('/api/ops/maintenance-plans', {
+        method: 'POST',
+        body: jsonBody({
+          site_id: siteId,
+          ...values,
+          next_due_at: values.next_due_at ? (values.next_due_at as dayjs.Dayjs).toISOString() : null,
+        }),
+      });
+      message.success('周期养护计划已登记');
+      setPlanOpen(false);
+      planForm.resetFields();
+      await qc.invalidateQueries({ queryKey: ['ops-maintenance-plans', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存失败');
+    }
+  }
+
+  async function runPlan(row: MaintenancePlan) {
+    try {
+      const result = await api<{ created: number }>(`/api/ops/maintenance-plans/${row.id}/run`, { method: 'POST' });
+      message.success(result.created ? `已生成 ${result.created} 张养护工单` : '该周期工单已存在，未重复生成');
+      await refresh();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '生成失败');
+    }
+  }
+
+  async function togglePlan(row: MaintenancePlan) {
+    try {
+      await api(`/api/ops/maintenance-plans/${row.id}`, { method: 'PATCH', body: jsonBody({ enabled: !row.enabled }) });
+      message.success(row.enabled ? '计划已停用' : '计划已启用');
+      await qc.invalidateQueries({ queryKey: ['ops-maintenance-plans', siteId] });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '更新失败');
+    }
   }
 
   function openAsset(row?: Asset) {
@@ -398,6 +459,72 @@ export function OperationsPage() {
                 </Card>
               </Space>,
             },
+            {
+              key: 'plans',
+              label: `周期养护 ${plans.data?.length || 0}`,
+              children: (
+                <Card
+                  title="周期养护计划"
+                  loading={plans.isLoading}
+                  extra={canEdit && <Button icon={<PlusOutlined />} onClick={() => { planForm.resetFields(); setPlanOpen(true); }}>新增计划</Button>}
+                >
+                  <Alert
+                    className="section-row"
+                    type="info"
+                    showIcon
+                    message="到期自动生成养护工单"
+                    description="割草、清淤、闸门年度保养、汛前试运行等按规程重复的工作登记为计划；到期由后台生成待办工单，仍需现场响应、完成与验收。同一计划同一周期只生成一张工单。"
+                  />
+                  <Table<MaintenancePlan>
+                    rowKey="id"
+                    size="small"
+                    dataSource={plans.data || []}
+                    pagination={false}
+                    scroll={{ x: 980 }}
+                    locale={{ emptyText: '尚未登记周期养护计划' }}
+                    columns={[
+                      { title: '计划', dataIndex: 'title', ellipsis: true },
+                      { title: '类别', dataIndex: 'category', width: 90, render: (value: string) => text(value) },
+                      { title: '周期', dataIndex: 'cycle', width: 80, render: (value: string) => PLAN_CYCLES[value] || value },
+                      { title: '责任人', dataIndex: 'assignee', width: 100, render: (value: string) => value || '—' },
+                      {
+                        title: '下次到期',
+                        dataIndex: 'next_due_at',
+                        width: 168,
+                        render: (value: string, row) => (
+                          <Space size={4} wrap>
+                            <span>{formatBusinessTime(value)}</span>
+                            {row.due_now && <Tag color="error">已到期{row.overdue_days ? ` ${row.overdue_days} 天` : ''}</Tag>}
+                          </Space>
+                        ),
+                      },
+                      { title: '已生成工单', dataIndex: 'generated_count', width: 100 },
+                      { title: '启用', dataIndex: 'enabled', width: 70, render: (value: boolean) => <Tag color={value ? 'success' : 'default'}>{value ? '启用' : '停用'}</Tag> },
+                      ...(canEdit
+                        ? [{
+                            title: '操作',
+                            width: 170,
+                            render: (_v: unknown, row: MaintenancePlan) => (
+                              <Space size={2}>
+                                <Button type="link" size="small" onClick={() => void runPlan(row)}>立即生成</Button>
+                                <Button type="link" size="small" onClick={() => void togglePlan(row)}>{row.enabled ? '停用' : '启用'}</Button>
+                              </Space>
+                            ),
+                          }]
+                        : []),
+                    ]}
+                    expandable={{
+                      expandedRowRender: (row) => (
+                        <Space direction="vertical" size={2}>
+                          <Typography.Text type="secondary">作业标准 / 时限：{row.standard || '未填写'}</Typography.Text>
+                          <Typography.Text type="secondary">{row.last_generated_at ? `上次生成 ${formatBusinessTime(row.last_generated_at)}` : '尚未生成过工单'}{row.note ? ` · ${row.note}` : ''}</Typography.Text>
+                        </Space>
+                      ),
+                    }}
+                  />
+                </Card>
+              ),
+            },
           ]}
         />
       </>}
@@ -529,6 +656,22 @@ export function OperationsPage() {
           <Row gutter={12}><Col span={12}><Form.Item name="min_level" label="适用下限"><InputNumber step={0.01} style={{ width: '100%' }} /></Form.Item></Col><Col span={12}><Form.Item name="max_level" label="适用上限"><InputNumber step={0.01} style={{ width: '100%' }} /></Form.Item></Col></Row>
           <Form.Item name="calibrated" label="已率定" valuePropName="checked"><Switch /></Form.Item>
           <Form.Item name="note" label="率定说明"><Input.TextArea rows={2} /></Form.Item>
+        </Form>
+      </Modal>
+      <Modal title="新增周期养护计划" open={planOpen} onCancel={() => setPlanOpen(false)} onOk={() => void planForm.submit()} okText="保存" width={680} destroyOnClose>
+        <Form form={planForm} layout="vertical" onFinish={savePlan} initialValues={{ category: 'mow', cycle: 'quarterly', enabled: true, next_due_at: dayjs() }}>
+          <Form.Item name="title" label="计划名称" rules={[{ required: true, message: '请填写计划名称' }]}><Input placeholder="例如：坝坡割草、溢洪道清淤、闸门年度保养、汛前试运行" maxLength={128} /></Form.Item>
+          <Row gutter={12}>
+            <Col span={8}><Form.Item name="category" label="类别"><Select options={['repair', 'clean', 'mow', 'duty', 'termite', 'inspection', 'other'].map((value) => ({ value, label: text(value) }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="cycle" label="周期"><Select options={Object.entries(PLAN_CYCLES).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={8}><Form.Item name="assignee" label="责任人"><Input placeholder="养护队 / 值班员" maxLength={64} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="standard" label="作业标准 / 时限"><Input.TextArea rows={3} maxLength={2000} placeholder="例如：草高控制在 20 cm 以下，每季度至少 1 次；排水沟淤泥 3 天内清理" /></Form.Item>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="next_due_at" label="首次到期时间" rules={[{ required: true, message: '请选择首次到期时间' }]}><DatePicker showTime style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="enabled" label="启用" valuePropName="checked"><Switch checkedChildren="启用" unCheckedChildren="停用" /></Form.Item></Col>
+          </Row>
+          <Form.Item name="note" label="备注"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>
         </Form>
       </Modal>
     </div>

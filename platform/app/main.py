@@ -75,7 +75,7 @@ from .security import decode_token, ensure_site_access, user_from_scoped_token, 
 from .seed import seed_if_empty
 from .services.ingest import mark_stale_stations
 from .services.audit import AuditMiddleware
-from .services import alarm_engine, demo_heartbeat, forecast_jobs, leases, observability, station_status
+from .services import alarm_engine, demo_heartbeat, forecast_jobs, leases, maintenance_plan, observability, station_status
 from .services import reporting as reporting_service
 
 
@@ -154,6 +154,32 @@ async def _demo_heartbeat_loop() -> None:
         await asyncio.sleep(max(60, settings.demo_heartbeat_minutes * 60))
 
 
+async def _maintenance_due_loop() -> None:
+    """周期养护：到期计划生成养护工单。只生成工单，不代替现场作业与验收。"""
+    await asyncio.sleep(15)
+
+    def _tick() -> int:
+        with SessionLocal() as db:
+            created = maintenance_plan.generate_due(db)
+            # 即使本次没有新建（已生成过该周期），到期时间的推进也要提交
+            db.commit()
+            return created
+
+    while True:
+        try:
+            with SessionLocal() as db:
+                if leases.acquire(
+                    db,
+                    "maintenance_due",
+                    WORKER_ID,
+                    ttl_seconds=max(300, settings.maintenance_job_interval_minutes * 60),
+                ):
+                    await asyncio.to_thread(_tick)
+        except Exception:
+            logger.exception("周期养护工单生成失败")
+        await asyncio.sleep(max(300, settings.maintenance_job_interval_minutes * 60))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.use_alembic:
@@ -180,8 +206,11 @@ async def lifespan(app: FastAPI):
     heartbeat_task = (
         asyncio.create_task(_demo_heartbeat_loop()) if settings.demo_heartbeat_minutes > 0 else None
     )
+    maintenance_task = (
+        asyncio.create_task(_maintenance_due_loop()) if settings.maintenance_job_enabled else None
+    )
     yield
-    for task in (report_task, escalation_task, forecast_task, heartbeat_task):
+    for task in (report_task, escalation_task, forecast_task, heartbeat_task, maintenance_task):
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):

@@ -12,10 +12,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..config import platform_now
+from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import DispatchOrder, DispatchPlan, GateOperation, Site, User
+from ..models import DamBreakTarget, DispatchNotice, DispatchOrder, DispatchPlan, GateOperation, Site, User
 from ..schemas import (
+    DispatchNoticeIn,
+    DispatchNoticeOut,
     DispatchOrderAction,
     DispatchOrderClose,
     DispatchOrderCreate,
@@ -218,6 +220,7 @@ def create_order(
         basis=payload.basis,
         target_level=payload.target_level,
         target_opening_pct=payload.target_opening_pct,
+        downstream_notice_required=payload.downstream_notice_required,
         status="draft",
         drafted_by=user.full_name or user.username,
         created_at=now,
@@ -315,6 +318,70 @@ def cancel_order(
     db.commit()
     db.refresh(order)
     return order
+
+
+@router.get("/orders/{order_id}/notices", response_model=list[DispatchNoticeOut])
+def list_notices(
+    order_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[DispatchNoticeOut]:
+    """下游通知记录：督查与事故调查时按指令查「通知了谁、几点、对方是否确认」。"""
+    order = _order_or_404(db, order_id, user)
+    rows = db.scalars(
+        select(DispatchNotice)
+        .where(DispatchNotice.order_id == order.id)
+        .order_by(DispatchNotice.notified_at)
+    ).all()
+    return [DispatchNoticeOut.model_validate(row) for row in rows]
+
+
+@router.post("/orders/{order_id}/notices", response_model=DispatchNoticeOut, status_code=201)
+def create_notice(
+    order_id: int,
+    payload: DispatchNoticeIn,
+    user: User = Depends(require_roles("admin", "manager", "inspector")),
+    db: Session = Depends(get_db),
+):
+    """登记一次下游通知。
+
+    平台不自动发送：现实中的电话、广播、上门通知完成后在此补登，因此允许在指令
+    任何状态（含已关闭）补登，便于事后追溯；通知时间不能晚于当前时间。
+    """
+    order = _order_or_404(db, order_id, user)
+    target_id = payload.target_id
+    target_name = payload.target_name.strip()
+    if target_id is not None:
+        target = db.get(DamBreakTarget, target_id)
+        if target is None or target.site_id != order.site_id:
+            raise HTTPException(status_code=422, detail="下游对象不存在或不属于该水库")
+        target_name = target_name or target.name
+    if not target_name:
+        raise HTTPException(status_code=422, detail="请选择下游对象或填写通知对象名称")
+
+    notified_at = to_platform_naive(payload.notified_at) or platform_now()
+    if notified_at > platform_now() + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="通知时间不能晚于当前时间")
+
+    now = platform_now()
+    notice = DispatchNotice(
+        site_id=order.site_id,
+        order_id=order.id,
+        target_id=target_id,
+        target_name=target_name,
+        channel=payload.channel,
+        contact=payload.contact,
+        notified_at=notified_at,
+        notified_by=user.full_name or user.username,
+        acknowledged=payload.acknowledged,
+        acknowledged_at=notified_at if payload.acknowledged else None,
+        note=payload.note,
+        created_at=now,
+    )
+    db.add(notice)
+    db.commit()
+    db.refresh(notice)
+    return DispatchNoticeOut.model_validate(notice)
 
 
 @router.get("/summary")

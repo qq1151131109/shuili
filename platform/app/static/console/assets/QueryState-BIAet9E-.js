@@ -1,1 +1,0 @@
-import{j as n}from"./react-CbaQxfVq.js";import{T as o,B as t}from"./index-CaDZxZRw.js";function s(r){return r.error instanceof Error?r.error.message:"请求失败，请稍后重试"}function l({label:r,query:e}){return e.isError?n.jsxs(o.Text,{type:"danger",children:[r,"加载失败：",s(e)," ",n.jsx(t,{type:"link",size:"small",onClick:()=>void e.refetch(),children:"重试"})]}):null}export{l as Q};

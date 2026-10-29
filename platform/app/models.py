@@ -576,6 +576,10 @@ class MaintenanceOrder(Base):
     """物业化管护工单：维修/保洁/割草/值守/白蚁防治，含验收评分。"""
 
     __tablename__ = "maintenance_orders"
+    __table_args__ = (
+        # 周期养护计划同一周期只生成一张工单，重复调度不会重复派单
+        Index("uq_maintenance_order_plan_period", "plan_id", "period_key", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
@@ -591,7 +595,33 @@ class MaintenanceOrder(Base):
     score: Mapped[int | None] = mapped_column(Integer)
     cost: Mapped[float | None] = mapped_column(Float)
     acceptance_note: Mapped[str] = mapped_column(Text, default="")
+    # 由周期计划自动生成时留痕：哪条计划、哪个周期，便于核对「该做的是否做了」
+    plan_id: Mapped[int | None] = mapped_column(ForeignKey("maintenance_plans.id"), index=True)
+    period_key: Mapped[str] = mapped_column(String(32), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+
+
+class MaintenancePlan(Base):
+    """周期性养护计划：按规程重复的割草、清淤、闸门保养、汛前试运行等。
+
+    计划到期由后台生成养护工单；工单仍需响应、完成与验收，平台不代替现场作业。
+    """
+
+    __tablename__ = "maintenance_plans"
+    __table_args__ = (Index("ix_maintenance_plan_site_due", "site_id", "next_due_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    title: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(32), default="other", index=True)
+    cycle: Mapped[str] = mapped_column(String(16), default="monthly")  # daily/weekly/monthly/quarterly/yearly
+    standard: Mapped[str] = mapped_column(Text, default="")
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    next_due_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    last_generated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
 class PlatformCheckPlan(Base):
@@ -1163,6 +1193,8 @@ class DispatchOrder(Base):
     basis: Mapped[str] = mapped_column(Text, default="")
     target_level: Mapped[float | None] = mapped_column(Float)
     target_opening_pct: Mapped[float | None] = mapped_column(Float)
+    # 需通知下游：开闸前必须通知沿河对象并留痕，否则不允许建操作票
+    downstream_notice_required: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)  # draft/issued/acknowledged/closed/cancelled
     drafted_by: Mapped[str] = mapped_column(String(64), default="")
     issued_by: Mapped[str] = mapped_column(String(64), default="")
@@ -1174,6 +1206,32 @@ class DispatchOrder(Base):
     feedback: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DispatchNotice(Base):
+    """调度指令的下游通知留痕。
+
+    开闸前通知下游是属地责任事项：平台只登记谁在什么时间、用什么方式通知了
+    哪个对象、对方是否确认，不代替属地政府组织转移，也不自动发送通知。
+    """
+
+    __tablename__ = "dispatch_notices"
+    __table_args__ = (Index("ix_dispatch_notice_order", "order_id", "notified_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("dispatch_orders.id"), index=True)
+    # 关联下游对象台账时留痕；对象不在台账时可只填名称
+    target_id: Mapped[int | None] = mapped_column(ForeignKey("dam_break_targets.id"), index=True)
+    target_name: Mapped[str] = mapped_column(String(128))
+    channel: Mapped[str] = mapped_column(String(16), default="phone")  # phone/sms/voice/wecom/broadcast/other
+    contact: Mapped[str] = mapped_column(String(64), default="")
+    notified_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+    notified_by: Mapped[str] = mapped_column(String(64), default="")
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
 class DutyShift(Base):

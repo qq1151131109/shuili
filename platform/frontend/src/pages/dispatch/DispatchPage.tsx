@@ -1,5 +1,5 @@
 import { EditOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -40,6 +40,7 @@ type Order = {
   basis: string;
   target_level: number | null;
   target_opening_pct: number | null;
+  downstream_notice_required: boolean;
   status: string;
   drafted_by: string;
   issued_by: string;
@@ -59,6 +60,30 @@ type Summary = {
   closed_30d: number;
   linked_operations: number;
   note: string;
+};
+
+type DownstreamNotice = {
+  id: number;
+  target_id: number | null;
+  target_name: string;
+  channel: string;
+  contact: string;
+  notified_at: string;
+  notified_by: string;
+  acknowledged: boolean;
+  acknowledged_at: string | null;
+  note: string;
+};
+
+type DownstreamTarget = { id: number; name: string; kind: string; distance_km: number | null; population: number | null };
+
+const NOTICE_CHANNELS: Record<string, string> = {
+  phone: '电话',
+  sms: '短信',
+  voice: '语音外呼',
+  wecom: '企业微信',
+  broadcast: '广播/大喇叭',
+  other: '其他',
 };
 
 const PLAN_TYPES: Record<string, string> = { annual: '年度计划', flood: '汛期计划', benefit: '兴利计划', emergency: '应急调度' };
@@ -101,6 +126,8 @@ export function DispatchPage() {
   const [orderForm] = Form.useForm();
   const [closeForm] = Form.useForm();
   const [ticketForm] = Form.useForm();
+  const [noticeForm] = Form.useForm();
+  const [noticeOrder, setNoticeOrder] = useState<Order | null>(null);
 
   const summary = useQuery({ queryKey: ['dispatch-summary', siteId], queryFn: () => api<Summary>(`/api/dispatch/summary?site_id=${siteId}`), enabled: Boolean(siteId) });
   const gates = useQuery({
@@ -112,6 +139,16 @@ export function DispatchPage() {
   const plans = useQuery({ queryKey: ['dispatch-plans', siteId], queryFn: () => api<Plan[]>(`/api/dispatch/plans?site_id=${siteId}`), enabled: Boolean(siteId) });
   const orders = useQuery({ queryKey: ['dispatch-orders', siteId], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
   const activeOrders = useQuery({ queryKey: ['dispatch-orders', siteId, 'active'], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&status=issued,acknowledged&limit=500`), enabled: Boolean(siteId) });
+  const downstreamTargets = useQuery({
+    queryKey: ['dam-break-targets', siteId],
+    queryFn: () => api<DownstreamTarget[]>(`/api/dam-break/targets?site_id=${siteId}`),
+    enabled: Boolean(siteId) && Boolean(noticeOrder),
+  });
+  const notices = useQuery({
+    queryKey: ['dispatch-notices', noticeOrder?.id],
+    queryFn: () => api<DownstreamNotice[]>(`/api/dispatch/orders/${noticeOrder!.id}/notices`),
+    enabled: Boolean(noticeOrder),
+  });
 
   async function refresh() {
     await Promise.all([
@@ -209,6 +246,19 @@ export function DispatchPage() {
       await refresh();
     },
     onError: (error) => message.error(error instanceof Error ? error.message : '开票失败'),
+  });
+
+  const createNotice = useMutation({
+    mutationFn: (values: Record<string, unknown>) => api(`/api/dispatch/orders/${noticeOrder?.id}/notices`, {
+      method: 'POST',
+      body: jsonBody(values),
+    }),
+    onSuccess: async () => {
+      message.success('下游通知已登记');
+      noticeForm.resetFields();
+      await qc.invalidateQueries({ queryKey: ['dispatch-notices', noticeOrder?.id] });
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '登记失败'),
   });
 
   const planRows = plans.data || [];
@@ -329,6 +379,13 @@ export function DispatchPage() {
                     { title: '目标', width: 180, render: (_v, row) => [row.target_level != null ? `${formatValue(row.target_level)} m` : '', row.target_opening_pct != null ? `开度 ${formatValue(row.target_opening_pct, 1)}%` : ''].filter(Boolean).join(' / ') || '—' },
                     { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={ORDER_STATUS[value]?.color}>{ORDER_STATUS[value]?.text || value}</Tag> },
                     {
+                      title: '下游通知',
+                      width: 110,
+                      render: (_v, row) => (row.downstream_notice_required
+                        ? <Tag color="warning">需通知下游</Tag>
+                        : <Typography.Text type="secondary">—</Typography.Text>),
+                    },
+                    {
                       title: '下达 / 回令',
                       width: 176,
                       render: (_v, row) => (
@@ -344,6 +401,7 @@ export function DispatchPage() {
                       title: '操作', width: 220, render: (_v, row) => (
                         <Space size={2} wrap>
                           <Button type="link" size="small" onClick={() => setViewingOrder(row)}>只读查看</Button>
+                          {canAck && <Button type="link" size="small" onClick={() => { noticeForm.resetFields(); setNoticeOrder(row); }}>{row.downstream_notice_required ? '下游通知' : '通知登记'}</Button>}
                           {canManage && row.status === 'draft' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'issue', {}, '指令已下达')}>下达</Button>}
                           {canAck && row.status === 'issued' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'acknowledge', {}, '回令已登记')}>回令</Button>}
                           {canManage && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { closeForm.resetFields(); setClosing(row); }}>关闭</Button>}
@@ -429,7 +487,85 @@ export function DispatchPage() {
             <Col span={12}><Form.Item name="target_opening_pct" label="目标开度（%）"><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.5} /></Form.Item></Col>
           </Row>
           <Form.Item name="basis" label="调度依据"><Input.TextArea rows={2} placeholder="年度计划、会商结论或上级指令文号；不要把预报结果写成确定性依据" /></Form.Item>
+          <Form.Item
+            name="downstream_notice_required"
+            label="开闸前需通知下游"
+            valuePropName="checked"
+            initialValue={false}
+            extra="勾选后，没有登记下游通知记录就不能建开闸/调整操作票；关闸不受限制。"
+          >
+            <Switch checkedChildren="需要" unCheckedChildren="不需要" />
+          </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        title="下游通知登记"
+        open={Boolean(noticeOrder)}
+        onCancel={() => setNoticeOrder(null)}
+        footer={<Space><Button onClick={() => setNoticeOrder(null)}>关闭</Button><Button type="primary" loading={createNotice.isPending} onClick={() => void noticeForm.submit()}>登记通知</Button></Space>}
+        width={760}
+      >
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 8 }}>
+          {noticeOrder ? `${noticeOrder.order_no} · ${noticeOrder.title}` : ''}
+        </Typography.Paragraph>
+        {noticeOrder?.downstream_notice_required && (notices.data?.length || 0) === 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="该指令要求开闸前通知下游"
+            description="尚未登记任何通知记录，此时不能建开闸/调整操作票。平台不自动发送通知：电话、广播、上门通知完成后在此补登。"
+          />
+        )}
+        <Form form={noticeForm} layout="vertical" onFinish={(values) => createNotice.mutate(values)}>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="target_id" label="下游对象（台账）">
+                <Select
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  placeholder="从下游对象台账选择，或只填右侧名称"
+                  options={(downstreamTargets.data || []).map((item) => ({
+                    value: item.id,
+                    label: `${item.name}${item.distance_km != null ? `（距坝 ${item.distance_km} km${item.population ? ` · ${item.population} 人` : ''}）` : ''}`,
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="target_name" label="通知对象名称"><Input placeholder="如：沿河村村委会；选了台账可留空" maxLength={128} /></Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="channel" label="通知方式" initialValue="phone" rules={[{ required: true }]}>
+                <Select options={Object.entries(NOTICE_CHANNELS).map(([value, label]) => ({ value, label }))} />
+              </Form.Item>
+            </Col>
+            <Col span={8}><Form.Item name="contact" label="接收人 / 电话"><Input placeholder="值班电话或接收人" maxLength={64} /></Form.Item></Col>
+            <Col span={5}><Form.Item name="acknowledged" label="对方确认" valuePropName="checked" initialValue={false}><Switch checkedChildren="已确认" unCheckedChildren="未确认" /></Form.Item></Col>
+            <Col span={5}><Form.Item name="notified_at" label="通知时间"><DatePicker showTime style={{ width: '100%' }} disabledDate={(date) => date.isAfter(dayjs(), 'day')} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="note" label="通知内容 / 反馈"><Input.TextArea rows={2} maxLength={1000} placeholder="如：已告知加大流量放水，请沿河各村注意安全，村主任确认收到" /></Form.Item>
+        </Form>
+        <Typography.Text type="secondary">已登记通知</Typography.Text>
+        <Table<DownstreamNotice>
+          style={{ marginTop: 8 }}
+          size="small"
+          rowKey="id"
+          loading={notices.isLoading}
+          dataSource={notices.data || []}
+          pagination={false}
+          locale={{ emptyText: '还没有通知记录' }}
+          columns={[
+            { title: '通知时间', dataIndex: 'notified_at', width: 150, render: (value: string) => formatBusinessTime(value) },
+            { title: '对象', dataIndex: 'target_name' },
+            { title: '方式', dataIndex: 'channel', width: 90, render: (value: string) => NOTICE_CHANNELS[value] || value },
+            { title: '接收人', dataIndex: 'contact', width: 120, render: (value: string) => value || '—' },
+            { title: '确认', dataIndex: 'acknowledged', width: 80, render: (value: boolean) => (value ? <Tag color="success">已确认</Tag> : <Tag color="warning">未确认</Tag>) },
+            { title: '登记人', dataIndex: 'notified_by', width: 90 },
+          ]}
+        />
       </Modal>
 
       <Modal title="关闭调度指令" open={Boolean(closing)} onCancel={() => setClosing(null)} onOk={() => void closeForm.submit()} okText="关闭并留存" confirmLoading={closeOrder.isPending} destroyOnClose>

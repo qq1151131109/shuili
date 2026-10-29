@@ -6,7 +6,7 @@ import uuid
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
@@ -15,11 +15,13 @@ from ..models import (
     Asset,
     AssetEvent,
     DischargeCurve,
+    DispatchNotice,
     DispatchOrder,
     GateOperation,
     Hazard,
     InspectionTask,
     MaintenanceOrder,
+    MaintenancePlan,
     Measurement,
     PlatformCheckPlan,
     PlatformCheckRun,
@@ -48,6 +50,9 @@ from ..schemas import (
     MaintenanceComplete,
     MaintenanceOrderCreate,
     MaintenanceOrderOut,
+    MaintenancePlanIn,
+    MaintenancePlanOut,
+    MaintenancePlanUpdate,
     PlatformCheckPlanCreate,
     PlatformCheckPlanOut,
     PlatformCheckRunIn,
@@ -61,7 +66,7 @@ from ..schemas import (
     SparePartOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
-from ..services import gate_ops
+from ..services import gate_ops, maintenance_plan
 from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api/ops", tags=["operations"])
@@ -651,6 +656,115 @@ def update_contract(
     return ServiceContractOut.model_validate(contract)
 
 
+def _plan_payload(db: Session, plan: MaintenancePlan) -> dict:
+    preview = maintenance_plan.due_preview(plan)
+    generated = db.scalar(
+        select(func.count())
+        .select_from(MaintenanceOrder)
+        .where(MaintenanceOrder.plan_id == plan.id)
+    ) or 0
+    return {
+        "id": plan.id,
+        "site_id": plan.site_id,
+        "title": plan.title,
+        "category": plan.category,
+        "cycle": plan.cycle,
+        "standard": plan.standard,
+        "assignee": plan.assignee,
+        "next_due_at": plan.next_due_at,
+        "last_generated_at": plan.last_generated_at,
+        "enabled": plan.enabled,
+        "note": plan.note,
+        "created_at": plan.created_at,
+        "overdue_days": preview["overdue_days"],
+        "due_now": preview["due_now"],
+        "generated_count": generated,
+    }
+
+
+@router.get("/maintenance-plans", response_model=list[MaintenancePlanOut])
+def list_maintenance_plans(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """周期养护计划：割草、清淤、闸门保养、汛前试运行等到期自动生成工单。"""
+    ensure_site_access(user, site_id)
+    rows = db.scalars(
+        select(MaintenancePlan)
+        .where(MaintenancePlan.site_id == site_id)
+        .order_by(MaintenancePlan.next_due_at)
+    ).all()
+    return [_plan_payload(db, plan) for plan in rows]
+
+
+@router.post("/maintenance-plans", response_model=MaintenancePlanOut, status_code=201)
+def create_maintenance_plan(
+    payload: MaintenancePlanIn,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    ensure_site_access(user, payload.site_id)
+    if payload.category not in maintenance_plan.CATEGORIES:
+        raise HTTPException(status_code=422, detail="养护类别不合法")
+    plan = MaintenancePlan(
+        site_id=payload.site_id,
+        title=payload.title.strip(),
+        category=payload.category,
+        cycle=payload.cycle,
+        standard=payload.standard,
+        assignee=payload.assignee,
+        next_due_at=to_platform_naive(payload.next_due_at) or platform_now(),
+        enabled=payload.enabled,
+        note=payload.note,
+        created_at=platform_now(),
+    )
+    db.add(plan)
+    db.commit()
+    db.refresh(plan)
+    return _plan_payload(db, plan)
+
+
+@router.patch("/maintenance-plans/{plan_id}", response_model=MaintenancePlanOut)
+def update_maintenance_plan(
+    plan_id: int,
+    payload: MaintenancePlanUpdate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    plan = db.get(MaintenancePlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="养护计划不存在")
+    ensure_site_access(user, plan.site_id)
+    data = payload.model_dump(exclude_unset=True)
+    if "category" in data and data["category"] not in maintenance_plan.CATEGORIES:
+        raise HTTPException(status_code=422, detail="养护类别不合法")
+    if "title" in data and not (data["title"] or "").strip():
+        raise HTTPException(status_code=422, detail="请填写计划名称")
+    if "next_due_at" in data:
+        data["next_due_at"] = to_platform_naive(data["next_due_at"]) or plan.next_due_at
+    apply_patch(plan, data)
+    db.commit()
+    db.refresh(plan)
+    return _plan_payload(db, plan)
+
+
+@router.post("/maintenance-plans/{plan_id}/run")
+def run_maintenance_plan(
+    plan_id: int,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """立即按到期时间生成工单（用于补齐演示数据或人工催办），不改计划周期。"""
+    plan = db.get(MaintenancePlan, plan_id)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="养护计划不存在")
+    ensure_site_access(user, plan.site_id)
+    created = maintenance_plan.generate_due(db, site_id=plan.site_id)
+    db.commit()
+    return {"created": created, "plan_id": plan.id, "next_due_at": plan.next_due_at.isoformat()}
+
+
 @router.get("/platform-checks", response_model=list[PlatformCheckPlanOut])
 def list_platform_checks(
     site_id: int,
@@ -984,6 +1098,18 @@ def create_gate_operation(
             raise HTTPException(status_code=422, detail="调度指令不存在或不属于该水库")
         if order.status not in {"issued", "acknowledged"}:
             raise HTTPException(status_code=409, detail="只有已下达的调度指令可以关联操作票")
+        # 开闸/调整开度前必须先完成下游通知并留痕；关闸不需要。
+        if order.downstream_notice_required and payload.operation_type in {"open", "adjust"}:
+            notice_count = db.scalar(
+                select(func.count())
+                .select_from(DispatchNotice)
+                .where(DispatchNotice.order_id == order.id)
+            ) or 0
+            if notice_count == 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="该指令要求开闸前通知下游：请先在调度指令下登记下游通知记录，再建操作票",
+                )
     now = platform_now()
     before_value, before_ts = _gate_opening(db, station)
     record = GateOperation(
