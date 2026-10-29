@@ -362,7 +362,9 @@ function updateSpeed(event) {
     if (Number.isFinite(value)) emit('update:speed', value)
 }
 
+// Number(null) 与 Number('') 都是 0，未登记汛限会被当成 0 m，误报“超汛限”。
 function numberOrNull(value) {
+    if (value === null || value === undefined || value === '') return null
     const number = Number(value)
     return Number.isFinite(number) ? number : null
 }

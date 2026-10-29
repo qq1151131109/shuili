@@ -63,7 +63,7 @@
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
         />
-        <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? RESERVOIR.floodLimit) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
+        <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
         <StationDetail
