@@ -416,8 +416,9 @@
     .rt-root .rt-stations-toggle { min-height: 44px; }
 }
 
-/* 平台模式没有情景条，环境面板不能按情景条高度留白，改为贴右下角与水位面板同排。 */
-.rt-root.rt-platform .rt-environment { bottom: 30px; width: auto; }
+/* 平台模式不提供场景布景面板：时间由时间轴驱动、天气跟随站址、画质按像素预算自动，
+   这块只剩演示调参用途，留在演示模式即可，避免大屏角落多一个孤立的设置入口。 */
+.rt-root.rt-platform .rt-environment { display: none; }
 /* 平台模式底部面板：水位过程与时间轴合成一块，面板可收起。 */
 .rt-bottom-stack { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 5; width: min(660px, calc(100% - 40px)); display: flex; flex-direction: column; gap: 8px; }
 .rt-root.rt-embedded .rt-bottom-stack { left: 12px; right: 244px; bottom: 10px; width: auto; transform: none; }
