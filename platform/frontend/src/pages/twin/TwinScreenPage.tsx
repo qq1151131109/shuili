@@ -5,12 +5,24 @@ import { useCallback, useEffect, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
+import { consoleHomePath } from '../../auth/homeRoute';
 import { useSite } from '../../sites/SiteProvider';
+import type { Role } from '../../types/api';
 import { normalizeTwinStation } from './stationMap';
 import { useTwinSession } from './useTwinSession';
 
 const TWIN_PATH = '/twin-app/';
 type TwinMeta = { twin_app?: boolean };
+
+/**
+ * 退出大屏的落点：进来时带了 back（控制台入口/内嵌页大屏模式）就回那一页，
+ * 登录后默认落在这里则回控制台首页。不能用 history.length 猜：
+ * 浏览器历史里常有站外条目，navigate(-1) 会直接跳出应用。
+ */
+function backTarget(state: unknown, role: Role | undefined): string {
+  const back = (state as { back?: unknown } | null)?.back;
+  return typeof back === 'string' && back.startsWith('/') ? back : consoleHomePath(role);
+}
 
 /** 整屏三维：除了加载/失败覆盖层，不再渲染任何控制台外壳。 */
 function TwinScreenShell({ onExit, children }: { onExit: () => void; children: ReactNode }) {
@@ -32,11 +44,10 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
   const initialStation = normalizeTwinStation(searchParams.get('station'));
   const { frameRef, mounted, status, error, documentLoaded, attempt, retry, sendFocus, onFrameLoad } = useTwinSession(siteId, initialStation);
 
-  // 从后台任意页进入时退回原页；直接打开大屏链接时回后台首页，避免退出后停在空白历史。
+  // 进来时带了 back 就回那一页；登录默认落在这里则回控制台首页。
   const exit = useCallback(() => {
-    if (location.key && location.key !== 'default' && window.history.length > 1) navigate(-1);
-    else navigate(user?.role === 'inspector' ? '/inspection' : '/overview', { replace: true });
-  }, [location.key, navigate, user?.role]);
+    navigate(backTarget(location.state, user?.role), { replace: true });
+  }, [location.state, navigate, user?.role]);
 
   useEffect(() => {
     const onKeydown = (event: KeyboardEvent) => {
@@ -105,10 +116,12 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
 }
 
 export function TwinScreenPage() {
+  const { user } = useAuth();
   const { siteId } = useSite();
   const navigate = useNavigate();
+  const location = useLocation();
   const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<TwinMeta>('/api/meta'), staleTime: 300_000 });
-  const back = () => navigate('/overview');
+  const back = () => navigate(backTarget(location.state, user?.role), { replace: true });
 
   if (!siteId) {
     return <TwinScreenShell onExit={back}><Empty description="请先选择有权限的水库" /></TwinScreenShell>;

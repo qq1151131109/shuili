@@ -113,6 +113,12 @@ async def run_browser(base_url: str) -> dict:
         await page.goto(base_url, wait_until="domcontentloaded")
         await page.locator('input[type="password"]').fill("admin123")
         await page.locator('form button[type="submit"]').click()
+        # 登录后的默认入口是三维大屏，控制台要显式打开控制台路由。
+        await page.wait_for_selector(".twin-screen", timeout=20000)
+        if "#/twin-screen" not in page.url:
+            raise AssertionError(f"登录后未默认进入大屏：{page.url}")
+        result["default_landing"] = "twin-screen"
+        await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
         await page.wait_for_selector(".console-header", timeout=20000)
 
         for view, marker in VIEWS.items():
@@ -129,7 +135,7 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("会商视图未渲染")
         result["meeting"] = True
 
-        # 顶栏常驻入口直接进全屏大屏，大屏必须有返回后台的标题栏。
+        # 顶栏常驻入口直接进全屏大屏，整屏只有三维画面。
         await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
         await page.wait_for_timeout(600)
         entry = page.locator('[data-testid="twin-entry"]')
@@ -145,6 +151,11 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("大屏未挂载三维 iframe")
         if await page.locator(".console-sider, .console-header").count():
             raise AssertionError("大屏仍渲染了控制台外壳")
+        # 大屏的「返回后台」回到控制台，不留在三维里。
+        await page.keyboard.press("Escape")
+        await page.wait_for_selector(".console-header", timeout=10000)
+        if "#/overview" not in page.url:
+            raise AssertionError(f"大屏退出后未回控制台：{page.url}")
         result["twin_screen"] = True
 
         metrics = await page.request.get(f"{base_url}/api/metrics")

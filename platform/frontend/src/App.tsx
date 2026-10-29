@@ -1,8 +1,11 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Result } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './api/client';
 import { LoginPage } from './auth/LoginPage';
 import { useAuth } from './auth/AuthProvider';
+import { consoleHomePath } from './auth/homeRoute';
 import { useSite } from './sites/SiteProvider';
 import { AppLayout } from './layouts/AppLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -57,6 +60,21 @@ const DutyPage = lazy(() => import('./pages/duty/DutyPage').then((m) => ({ defau
 const EmergencyPage = lazy(() => import('./pages/emergency/EmergencyPage').then((m) => ({ default: m.EmergencyPage })));
 const SupplyPage = lazy(() => import('./pages/supply/SupplyPage').then((m) => ({ default: m.SupplyPage })));
 const PortfolioPage = lazy(() => import('./pages/portfolio/PortfolioPage').then((m) => ({ default: m.PortfolioPage })));
+type AppMeta = { twin_app?: boolean };
+
+/**
+ * 登录后的默认入口是三维大屏。没有可用水库或本包没带 /twin-app/ 产物时回控制台首页，
+ * 免得默认入口落在一个点不动就会死住的提示页上。
+ */
+function LandingRedirect() {
+  const { user } = useAuth();
+  const { siteId } = useSite();
+  const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<AppMeta>('/api/meta'), staleTime: 300_000 });
+  if (meta.isLoading) return <div className="boot-screen">正在进入三维大屏…</div>;
+  const canUseTwin = Boolean(siteId) && meta.data?.twin_app !== false;
+  return <Navigate to={canUseTwin ? '/twin-screen' : consoleHomePath(user?.role)} replace />;
+}
+
 function ProtectedRoutes() {
   const { user, loading } = useAuth();
   const { loading: sitesLoading } = useSite();
@@ -64,15 +82,16 @@ function ProtectedRoutes() {
   const location = useLocation();
   if (loading || sitesLoading) return <div className="boot-screen">正在恢复平台会话…</div>;
   if (!user) return <LoginPage />;
+  // `/` 是登录后的默认入口，默认进全屏三维；控制台从大屏的「返回后台」或控制台路由进。
+  if (location.pathname === '/') return <LandingRedirect />;
   if (location.pathname === '/meeting') return <ErrorBoundary><Suspense fallback={<div className="boot-screen">正在加载会商视图…</div>}><MeetingPage /></Suspense></ErrorBoundary>;
-  // 数字孪生大屏同样脱离控制台外壳，整屏只留一条返回后台的标题栏。
+  // 数字孪生大屏脱离控制台外壳：整屏只有三维画面，返回后台在场景自带的 HUD 头里。
   if (location.pathname === '/twin-screen') return <ErrorBoundary><Suspense fallback={<div className="boot-screen">正在加载三维大屏…</div>}><TwinScreenPage /></Suspense></ErrorBoundary>;
   return (
     <AppLayout pathname={location.pathname} onNavigate={navigate}>
       <ErrorBoundary>
         <Suspense fallback={<div className="boot-screen">正在加载模块…</div>}>
           <Routes>
-            <Route path="/" element={<Navigate to={user?.role === 'inspector' ? '/inspection' : '/overview'} replace />} />
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/alarms" element={<AlarmsPage />} />
             <Route path="/duty" element={<DutyPage />} />

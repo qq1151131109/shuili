@@ -1,5 +1,14 @@
 # 水库插件验证记录
 
+## 登录后默认进大屏，退出按来路回页（2026-10-29）
+
+登录后的默认入口改成三维大屏：`#/` 由 `LandingRedirect` 判定，有可用水库且 `/api/meta.twin_app !== false` 就 `replace` 到 `#/twin-screen`，否则回控制台首页（巡检员 `/inspection`，其余 `/overview`）。控制台路由与深链不受影响。
+
+- 顺带修掉上一版退出的隐患：原来按 `location.key !== 'default' && window.history.length > 1` 判断“有没有上一页”，可 `window.history.length` 把站外条目也算进来。真实浏览器从 `about:blank` 或任何外部页进来时 `length > 1`，`navigate(-1)` 会直接跳出应用（Playwright 实测退到空白页，控制台根本回不来）。
+- 现在入口显式带 `state.back`：顶栏「数字孪生」传当前控制台路径，内嵌页「大屏模式」传 `#/twin?station=…`；退出统一 `navigate(state.back ?? 控制台首页, { replace: true })`。角色口径收进 `auth/homeRoute.ts`，`TwinScreenPage` 的提示页也用它。
+- 实测（1440×900，真浏览器 + 临时 SQLite）：登录默认落 `#/twin-screen`、无控制台外壳、挂载三维 iframe；从 `#/monitoring/rain` 进大屏点 HUD「返回后台」回 `#/monitoring/rain`（不再一律回总览）；内嵌页 `#/twin?station=level` → 大屏 → Esc 回 `#/twin?station=level`；巡检员默认进大屏、Esc 回 `#/inspection`；拦截 `/api/meta` 成 `twin_app:false` 与 `/api/sites` 成 `[]` 时都回 `#/overview`。0 控制台错误。
+- 回归：`scripts/e2e_smoke.py` 增加“登录后默认落在大屏”与“Esc 回控制台”两步断言；前端 128 项、后端 306 项、`npm run typecheck`/`build` 通过。
+
 ## 平台模式去掉右下角场景设置入口（2026-10-29）
 
 大屏右下角那块「场景 · 跟随当前 · 设置」只剩设置用途，而四项设置里：场景时间在平台模式会被时间轴帧驱动覆盖（想看夜晚直接拖时间轴即可）、天气跟随站址、画质按像素预算自动、曝光按昼夜自动。留着只是角落里的一个孤立入口。

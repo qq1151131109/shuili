@@ -2,7 +2,7 @@ import { AimOutlined, CompassOutlined, DesktopOutlined, DownOutlined, ExportOutl
 import { Alert, Button, Card, Dropdown, Empty, Result, Select, Space, Spin, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useSite } from '../../sites/SiteProvider';
 import { normalizeTwinStation, TWIN_STATION_OPTIONS } from './stationMap';
@@ -20,6 +20,7 @@ const VIEW_OPTIONS = [
 function TwinSession({ siteId }: { siteId: number }) {
   const { site } = useSite();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialStation = normalizeTwinStation(searchParams.get('station'));
   const stageRef = useRef<HTMLDivElement>(null);
@@ -60,8 +61,9 @@ function TwinSession({ siteId }: { siteId: number }) {
   }
 
   function openScreen() {
-    // 大屏沿用当前定位测点，深链在两种入口之间保持一致。
-    navigate(selectedId ? `/twin-screen?station=${encodeURIComponent(selectedId)}` : '/twin-screen');
+    // 大屏沿用当前定位测点，深链在两种入口之间保持一致；退出大屏要回到这个内嵌页。
+    const target = selectedId ? `/twin-screen?station=${encodeURIComponent(selectedId)}` : '/twin-screen';
+    navigate(target, { state: { back: `${location.pathname}${location.search}` } });
   }
 
   async function toggleFullscreen() {

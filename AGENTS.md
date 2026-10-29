@@ -18,7 +18,7 @@
 ## 平台后台前端
 
 - 新后台使用 React + TypeScript + Vite + Ant Design 5 + ECharts + React Leaflet，源码位于 `platform/frontend/`；首屏不要引入 ECharts/ProComponents，总览使用零依赖 SVG 过程线。
-- 构建产物发布到 `platform/app/static/console/`；React 控制台是唯一入口 `/`，旧 SPA 已移除。PWA 由 React 入口注册，离线壳缓存 `/`，业务数据始终走实时 API。
+- 构建产物发布到 `platform/app/static/console/`；登录后默认入口是 `/`，直接进全屏三维大屏 `#/twin-screen`，控制台首页是 `#/overview`（巡检员 `/inspection`）；没有可用水库或本包未带三维产物时 `/` 回退到控制台首页。旧 SPA 已移除。PWA 由 React 入口注册，离线壳缓存 `/`，业务数据始终走实时 API。
 - 页面组件按 `layouts/`、`pages/`、`components/`、`api/`、`auth/`、`sites/`、`types/` 和 `theme/` 分层；业务页面不得直接拼接全局 HTML 或复用旧式 `innerHTML` 渲染器。
 - 所有业务数据必须通过 FastAPI API 获取；不得在 React 页面伪造实时水情、预警或监测数据。未接入、示意、无数据和请求失败必须分别表达。
 - 保留现有 JWT Bearer、`ros_upload` HttpOnly 附件 Cookie、水库可见范围、RBAC、Asia/Shanghai 业务时间和 `/api` 错误语义。401 清理 React 会话，站点切换必须清理站点级查询缓存。
