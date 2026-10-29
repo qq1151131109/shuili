@@ -21,7 +21,7 @@ from ..schemas import (
     TimeseriesPoint,
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
-from ..services import areal, station_status
+from ..services import areal, capacity, station_status
 from ..services.alarm_engine import alarm_stats
 from ..services.metrics import label_for, unit_for
 from ..services.patch import apply_patch
@@ -527,6 +527,76 @@ def areal_rainfall(
     """面雨量估算：算术平均或格网近似泰森多边形，并返回降雨空间分布网格。"""
     ensure_site_access(user, site_id)
     return areal.estimate(db, site_id, hours, method=method, windows=(1, 3, 24), with_grid=True)
+
+
+@router.get("/dashboard/storage")
+def storage_status(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """当前蓄量、蓄满率与剩余调蓄；缺库容曲线或缺水位时只报原因，不用概化值冒充曲线成果。"""
+    site = db.get(Site, site_id)
+    if site is None:
+        raise HTTPException(status_code=404, detail="水库不存在")
+    ensure_site_access(user, site_id)
+    latest = _latest_measurement(db, site_id, ["water_level", "water_level_up"], None)
+    current_level = float(latest["value"]) if latest else None
+    curve = capacity.curve_for_site(db, site.id)
+    payload: dict = {
+        "available": False,
+        "site_id": site.id,
+        "current_level": current_level,
+        "current_level_ts": latest["ts"] if latest else None,
+        "current_level_station": latest["station_name"] if latest else None,
+        "flood_limit_level": site.flood_limit_level,
+        "total_capacity_wan_m3": site.total_capacity,
+        "curve_available": curve is not None,
+        "curve_calibrated": bool(curve.calibrated) if curve is not None else None,
+        "current_storage_wan_m3": None,
+        "flood_storage_wan_m3": None,
+        "remaining_storage_wan_m3": None,
+        "normal_storage_wan_m3": None,
+        "fill_ratio_pct": None,
+        "fill_ratio_reference": None,
+        "over_flood_limit_m": None,
+        "reason": None,
+        "warning": None,
+        "note": "蓄量按已录入库容曲线插值；未率定曲线只用于估算，不作为调度依据。",
+    }
+    if curve is None:
+        payload["reason"] = "未录入库容曲线，蓄量与蓄满率不可用"
+        return payload
+    if current_level is None:
+        payload["reason"] = "暂无有效水位观测，无法按库容曲线换算蓄量"
+        return payload
+    storage = capacity.storage_at(curve, current_level)
+    if storage is None:
+        payload["reason"] = "库容曲线有效点不足，无法换算蓄量"
+        return payload
+    payload["available"] = True
+    payload["current_storage_wan_m3"] = round(storage, 1)
+    normal_storage = (
+        capacity.storage_at(curve, site.normal_level) if site.normal_level is not None else None
+    )
+    payload["normal_storage_wan_m3"] = round(normal_storage, 1) if normal_storage is not None else None
+    if normal_storage is not None and normal_storage > 0:
+        reference, reference_label = normal_storage, "正常蓄水位对应库容"
+    elif site.total_capacity and site.total_capacity > 0:
+        reference, reference_label = site.total_capacity, "总库容"
+    else:
+        reference, reference_label = None, None
+    if reference:
+        payload["fill_ratio_pct"] = round(max(0.0, storage / reference * 100), 1)
+        payload["fill_ratio_reference"] = reference_label
+    if site.flood_limit_level is not None:
+        payload["over_flood_limit_m"] = round(current_level - site.flood_limit_level, 2)
+        flood_storage = capacity.storage_at(curve, site.flood_limit_level)
+        if flood_storage is not None:
+            payload["flood_storage_wan_m3"] = round(flood_storage, 1)
+            payload["remaining_storage_wan_m3"] = round(max(0.0, flood_storage - storage), 1)
+    payload["warning"] = capacity.extrapolation_warning(curve, current_level)
+    return payload
 
 
 @router.get("/dashboard/timeseries", response_model=TimeseriesOut)

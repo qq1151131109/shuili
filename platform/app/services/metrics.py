@@ -17,6 +17,9 @@ METRIC_UNITS = {
     "outflow_total": "m³/s",
     "battery_voltage": "V",
     "gate": "%",
+    "soil_moisture": "%",
+    "evaporation": "mm",
+    "groundwater": "m",
     "video": "-",
 }
 
@@ -35,6 +38,9 @@ METRIC_LABELS = {
     "outflow_total": "总出库流量",
     "battery_voltage": "电池电压",
     "gate": "闸门开度",
+    "soil_moisture": "墒情",
+    "evaporation": "蒸发量",
+    "groundwater": "地下水位",
     "video": "视频",
 }
 

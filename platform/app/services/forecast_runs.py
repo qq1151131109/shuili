@@ -13,7 +13,8 @@ from ..models import ForecastRun, Measurement, Site
 from . import capacity, forecast
 
 NOTE = (
-    "误差按预报时刻与最近实测（±30 分钟）对比；洪峰、峰现时间和径流深只在预见期结束后统计。"
+    "误差按预报时刻与最近实测（±30 分钟）对比；预报洪峰取预报过程最大值，"
+    "实测洪峰、峰现时间和径流深误差只在预见期结束后统计。"
     "样本少时只作趋势参考，不能替代专业预报方案评定。"
 )
 
@@ -146,8 +147,10 @@ def accuracy(db: Session, site_id: int, limit: int = 10, threshold_m: float = 0.
         peak_error = peak_time_error = None
         observed_peak = predicted_peak = None
         runoff_predicted = runoff_observed = runoff_error = None
-        if complete and predicted_points:
+        # 预报洪峰是模型输出，预见期未结束也可给出；实测洪峰与误差只在预见期结束后统计。
+        if predicted_points:
             predicted_peak_ts, predicted_peak = max(predicted_points, key=lambda item: item[1])
+        if complete and predicted_points:
             window = [(ts, value) for ts, value in actual if run.issued_at <= ts <= horizon_end]
             if window:
                 observed_peak_ts, observed_peak = max(window, key=lambda item: item[1])

@@ -12,7 +12,7 @@ export function monitoringWindow(hours: number, now = Date.now()) {
 
 export function monitoringStations(stations: Station[], siteId: number | null, kind: 'rain' | 'safety') {
   const metrics = kind === 'rain'
-    ? ['water_level', 'water_level_up', 'water_level_down', 'rainfall']
+    ? ['water_level', 'water_level_up', 'water_level_down', 'flow', 'outflow_total', 'rainfall']
     : ['pore_pressure', 'displacement', 'seepage', 'temperature'];
   return stations.filter((station) => station.site_id === siteId && metrics.includes(station.metric))
     .sort((a, b) => Number(a.type === 'video') - Number(b.type === 'video') || metrics.indexOf(a.metric) - metrics.indexOf(b.metric) || a.id - b.id);

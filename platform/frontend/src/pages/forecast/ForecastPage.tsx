@@ -417,7 +417,7 @@ const rehearsalColumns: TableProps<ForecastPoint>['columns'] = [
 ];
 
 export function ForecastPage() {
-  const { siteId } = useSite();
+  const { siteId, site } = useSite();
   const { user } = useAuth();
   const canOperate = user?.role === 'admin' || user?.role === 'manager';
   const client = useQueryClient();
@@ -1118,7 +1118,7 @@ export function ForecastPage() {
               { title: '平均偏差', dataIndex: 'bias_m', width: 120, render: (value: number) => `${value} m` },
             ]}
           />}
-          <Typography.Paragraph type="secondary" className="boundary-note">{accuracyData.note}</Typography.Paragraph>
+          <Typography.Paragraph type="secondary" className="boundary-note">{accuracyData.note}超幅为预报洪峰与当前汛限水位之差；汛限调整后需重新对照，且预报成果不是专业洪水预报。</Typography.Paragraph>
           <Collapse items={[{
             key: 'forecast-runs',
             label: `查看预报留痕（${accuracyData.runs.length} 次）`,
@@ -1136,6 +1136,13 @@ export function ForecastPage() {
                 { title: 'MAE (m)', dataIndex: 'mae_m', render: (value: number | null) => value ?? '—' },
                 { title: 'NSE', dataIndex: 'nse', render: (value: number | null) => value ?? '—' },
                 { title: '合格率', dataIndex: 'qualified_rate', render: (value: number | null) => value === null ? '—' : `${(value * 100).toFixed(1)}%` },
+                { title: '预报洪峰 (m)', dataIndex: 'predicted_peak_level', render: (value: number | null) => value ?? '—' },
+                { title: '超幅 (m)', render: (_value: unknown, row: AccuracyRun) => {
+                  const flood = site?.flood_limit_level;
+                  if (row.predicted_peak_level == null || flood == null) return '—';
+                  const gap = row.predicted_peak_level - flood;
+                  return gap >= 0 ? <Tag color="error">超 {gap.toFixed(2)}</Tag> : <Typography.Text type="secondary">未超 {Math.abs(gap).toFixed(2)}</Typography.Text>;
+                } },
                 { title: '洪峰误差 (m)', dataIndex: 'peak_error_m', render: (value: number | null) => value ?? '—' },
                 { title: '峰现误差 (h)', dataIndex: 'peak_time_error_h', render: (value: number | null) => value ?? '—' },
                 { title: '径流深误差 (mm)', dataIndex: 'runoff_depth_error_mm', render: (value: number | null) => value ?? '—' },

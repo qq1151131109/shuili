@@ -32,6 +32,14 @@ describe('monitoring station comparison', () => {
   it('includes connected safety and environment instruments', () => {
     expect(monitoringStations(['pore_pressure', 'displacement', 'seepage', 'temperature'].map((metric, id) => ({ ...station, id, metric })), 1, 'safety')).toHaveLength(4);
   });
+  it('keeps measured outflow gauges in the water-regime view', () => {
+    const items = monitoringStations([
+      { ...station, id: 1, metric: 'rainfall' },
+      { ...station, id: 2, metric: 'flow' },
+      { ...station, id: 3, metric: 'water_level' },
+    ], 1, 'rain');
+    expect(items.map((item) => item.metric)).toEqual(['water_level', 'flow', 'rainfall']);
+  });
   it('retains latest database quality-normal value and only warns on a water jump', () => {
     const summary = stationSummary(series([183.684, 184.2]), station, Date.parse('2026-10-29T00:15:00+08:00'));
     expect(summary.possibleJump).toBe(true);

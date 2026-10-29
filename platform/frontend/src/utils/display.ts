@@ -19,7 +19,9 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 const ENUM_LABELS: Record<string, string> = {
-  water_level: '水位', water_level_down: '下游水位', rainfall: '雨量', pore_pressure: '渗压', displacement: '位移', gate: '闸门',
+  water_level: '水位', water_level_up: '坝上水位', water_level_down: '下游水位', rainfall: '雨量', rainfall_1h: '1小时雨量', rainfall_24h: '24小时雨量',
+  flow: '流量', outflow_total: '总出库流量', pore_pressure: '渗压', displacement: '位移', seepage: '渗流量', temperature: '环境量', gate: '闸门',
+  soil_moisture: '墒情', evaporation: '蒸发量', groundwater: '地下水位',
   normal: '正常', abnormal: '异常', fault: '故障', open: '未闭环', closed: '已关闭', pending: '待处理', in_progress: '进行中',
   done: '已完成', overdue: '已逾期', partial: '部分完成', ok: '已完成', gap: '待补齐', watch: '关注', risk: '风险', good: '良好', healthy: '健康',
   major: '重大', high: '较大', medium: '一般', low: '较低', daily: '每日', weekly: '每周', monthly: '每月',

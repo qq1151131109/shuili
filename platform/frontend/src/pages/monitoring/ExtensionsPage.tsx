@@ -242,9 +242,10 @@ export function WeatherPage() {
               pagination={false}
               dataSource={[
                 { name: '站点气象（气温、湿度、风速风向、气压）', source: '气象站 / 气象部门接口', status: '未接入' },
-                { name: '面雨量与雷达回波', source: '气象部门数据接口', status: '未接入' },
+                { name: '面雨量（模式网格预报）', source: configured ? sourceLabel : '气象模式接口', status: configured ? '已接入（联调）' : '未配置' },
+                { name: '雷达回波图', source: '气象部门数据接口', status: '未接入' },
                 { name: '气象预警信号', source: '气象预警发布接口', status: '未接入' },
-                { name: '短期与中期天气预报', source: configured ? `${sourceLabel}（联调）` : '气象部门预报接口', status: configured ? '已接入（联调）' : '未配置' },
+                { name: '短期与中期天气预报', source: configured ? sourceLabel : '气象部门预报接口', status: configured ? '已接入（联调）' : '未配置' },
               ]}
               columns={[
                 { title: '数据项', dataIndex: 'name' },
