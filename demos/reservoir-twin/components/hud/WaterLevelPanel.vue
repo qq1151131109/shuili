@@ -1,5 +1,5 @@
 <template>
-    <aside class="rt-wl" :class="{ 'is-compact': compact, 'is-collapsed': collapsed }" data-testid="water-level-panel" :data-collapsed="collapsed" :title="panelNote">
+    <aside class="rt-wl" :class="{ 'is-compact': compact, 'is-collapsed': collapsed }" data-testid="water-level-panel" :data-collapsed="collapsed">
         <div v-if="collapsed" class="rt-wl-strip">
             <h2>水位</h2>
             <strong>{{ levelText }}</strong>
@@ -17,8 +17,10 @@
                 <strong>{{ levelText }}</strong>
                 <span v-if="margin !== null" :data-tone="marginTone">{{ marginText }}</span>
                 <span v-else class="is-muted">汛限未登记</span>
-                <span v-if="crestGap !== null && !compact" class="is-muted">距坝顶 {{ crestGap.toFixed(2) }} m</span>
-                <span class="rt-wl-badge" :data-segment="segment" :data-active="active">{{ segmentLabel }}</span>
+                <span v-if="crestGap !== null && !compact" :data-tone="crestGap < 0 ? 'danger' : null" :class="{ 'is-muted': crestGap >= 0 }">
+                    {{ crestGap >= 0 ? `距坝顶 ${crestGap.toFixed(2)} m` : `超坝顶 ${Math.abs(crestGap).toFixed(2)} m` }}
+                </span>
+                <span class="rt-wl-badge" :data-segment="segment" :data-active="active" :title="panelNote">{{ segmentLabel }}</span>
                 <button type="button" class="rt-wl-btn rt-wl-toggle" data-testid="level-collapse" aria-label="收起水位面板，露出坝体" @click="toggleCollapsed">收起</button>
             </div>
             <div
@@ -79,7 +81,7 @@
                     </select>
                 </label>
                 <button type="button" data-testid="timeline-live" :disabled="!active" @click="$emit('live')">回到实时</button>
-                <span class="rt-wl-foot">{{ footNote }}</span>
+                <span class="rt-wl-foot" :title="panelNote">{{ footNote }}</span>
             </div>
         </template>
     </aside>
@@ -291,20 +293,29 @@ const chart = computed(() => {
     }
 })
 
+// 迷你趋势只画有效点，缺测处断开，和主曲线口径保持一致。
 const sparkPaths = computed(() => {
-    const values = props.frames.map((item) => Number(item.level))
-    const timed = props.frames.map((item) => parseTs(item.ts))
-    const usable = values.map((v, i) => ({ v, t: timed[i] })).filter((item) => Number.isFinite(item.v) && Number.isFinite(item.t))
+    const points = props.frames.map((item) => ({ v: Number(item.level), t: parseTs(item.ts) }))
+    const usable = points.filter((item) => Number.isFinite(item.v) && Number.isFinite(item.t))
     if (usable.length < 2) return []
     const lo = Math.min(...usable.map((item) => item.v))
     const hi = Math.max(...usable.map((item) => item.v))
     const tMin = usable[0].t
     const tMax = usable[usable.length - 1].t
-    return [usable.map((item) => {
+    const runs = []
+    let current = []
+    for (const item of points) {
+        if (!Number.isFinite(item.v) || !Number.isFinite(item.t)) {
+            if (current.length > 1) runs.push(current)
+            current = []
+            continue
+        }
         const px = tMax > tMin ? ((item.t - tMin) / (tMax - tMin)) * 120 : 0
         const py = 20 - ((item.v - lo) / (hi - lo || 1)) * 18
-        return `${px.toFixed(1)},${py.toFixed(1)}`
-    }).join(' ')]
+        current.push(`${px.toFixed(1)},${py.toFixed(1)}`)
+    }
+    if (current.length > 1) runs.push(current)
+    return runs.map((run) => run.join(' '))
 })
 
 let dragging = false
