@@ -55,6 +55,7 @@ from .api import (
     reporting,
     reports,
     risk,
+    safety,
     stations,
     supply,
     system,
@@ -298,6 +299,7 @@ def create_app() -> FastAPI:
         video_gauge.router,
         system.router,
         gis.router,
+        safety.router,
     ):
         app.include_router(router)
 

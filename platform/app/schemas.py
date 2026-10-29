@@ -1299,6 +1299,28 @@ class DischargeCurveIn(BaseModel):
     note: str = Field(default="", max_length=255)
 
 
+class DamSectionStationIn(BaseModel):
+    station_id: int
+    section_offset_m: float | None = Field(default=None, ge=0, le=1000)
+    elevation: float | None = Field(default=None, ge=0, le=5000)
+
+
+class DamSectionPointIn(BaseModel):
+    offset_m: float = Field(ge=0, le=1000)
+    elevation: float = Field(ge=0, le=5000)
+
+
+class DamSectionIn(BaseModel):
+    site_id: int
+    code: str = Field(default="", max_length=64)
+    name: str = Field(min_length=1, max_length=128)
+    chainage_m: float | None = Field(default=None, ge=0, le=100000)
+    crest_elevation: float | None = Field(default=None, ge=0, le=5000)
+    design_phreatic: list[DamSectionPointIn] = Field(default_factory=list, max_length=50)
+    note: str = Field(default="", max_length=500)
+    stations: list[DamSectionStationIn] = Field(default_factory=list, max_length=200)
+
+
 class DischargePointIn(BaseModel):
     level: float
     flow: float = Field(gt=0)

@@ -17,6 +17,7 @@ from .models import (
     AlarmRule,
     Asset,
     CalloutRecord,
+    DamSection,
     DikeSegment,
     DischargeCurve,
     DispatchOrder,
@@ -70,7 +71,8 @@ DEMO_STATION_OFFSETS = {
     "QS-RG-02": (-0.0022, -0.0013),
     "QS-RG-03": (0.0037, -0.0024),
     "QS-PZ-01": (0.0006, -0.0007),
-    "QS-PZ-02": (0.0010, -0.0010),
+    "QS-PZ-02": (0.0010, -0.0011),
+    "QS-PZ-03": (0.0012, -0.0016),
     "QS-GNSS-01": (0.0012, 0.0015),
     "QS-VIDEO-01": (-0.0001, 0.0011),
     "QS-GATE-01": (0.0014, -0.0001),
@@ -112,6 +114,7 @@ def seed_if_empty(db: Session) -> bool:
             _backfill_demo_last_seen(db, site)
             _repair_demo_geometry(db, site)
             _seed_hydrology_stations(db, site)
+            _seed_dam_section(db, site)
             _seed_forecast_parameters(db, site)
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
@@ -130,6 +133,7 @@ def seed_if_empty(db: Session) -> bool:
     _seed(db)
     site = db.scalars(select(Site).order_by(Site.id)).first()
     if site is not None:
+        _seed_dam_section(db, site)
         _seed_forecast_parameters(db, site)
         seed_demo_capacity_curve(db, site)
         seed_demo_forecast(db, site)
@@ -160,6 +164,104 @@ def _seed_forecast_parameters(db: Session, site: Site) -> None:
             note="演示参数，未用实测场次率定；页面按未率定提示。",
         )
     )
+    db.flush()
+
+
+DEMO_DAM_SECTION = {
+    "code": "DM-0+120",
+    "name": "主坝 0+120 断面",
+    "chainage_m": 120.0,
+    "crest_elevation": 188.0,
+    # 演示设计浸润线：只作对比基准，不是设计图纸成果。
+    "design_phreatic": [
+        {"offset_m": 0.0, "elevation": 184.4},
+        {"offset_m": 8.0, "elevation": 182.6},
+        {"offset_m": 16.0, "elevation": 180.9},
+        {"offset_m": 24.0, "elevation": 178.6},
+        {"offset_m": 32.0, "elevation": 175.2},
+    ],
+    "note": "演示断面：高程、沿断面位置与设计浸润线均为演示值，不是测绘或设计成果。",
+}
+
+# 演示断面测点：高程与沿断面位置决定浸润线位置（测压管水位 = 高程 + 压力水头）。
+DEMO_SECTION_STATIONS = [
+    ("QS-PZ-01", 173.0, 8.0),
+    ("QS-PZ-02", 172.0, 16.0),
+    ("QS-PZ-03", 171.0, 24.0),
+]
+
+
+def _seed_dam_section(db: Session, site: Site) -> None:
+    """旧演示库补齐主坝断面与第三个渗压计，让浸润线有 3 个测点可连。"""
+    now = platform_now()
+    existing = {
+        station.code: station for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
+    }
+    offset_lon, offset_lat = DEMO_STATION_OFFSETS.get("QS-PZ-03", (0.0012, -0.0016))
+    if "QS-PZ-03" not in existing:
+        station = Station(
+            site_id=site.id,
+            code="QS-PZ-03",
+            telemetry_code="3120010012",
+            name="渗压计3",
+            type="piezometer",
+            metric="pore_pressure",
+            unit="kPa",
+            model="振弦式渗压计",
+            manufacturer="演示厂商",
+            range_min=0.0,
+            range_max=350.0,
+            accuracy="±0.5%FS",
+            status="online",
+            last_seen_at=now,
+            install_date=date(2024, 3, 1),
+            lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
+            lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
+        )
+        db.add(station)
+        db.flush()
+        existing["QS-PZ-03"] = station
+        for hour_offset in range(7 * 24, 0, -1):
+            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+            phase = 2 * math.pi * (ts.hour / 24)
+            value = round(max(0.0, 85.0 + 4.5 * math.sin(phase / 3 + 0.9) + random.uniform(-0.6, 0.6)), 3)
+            db.add(
+                Measurement(
+                    site_id=site.id,
+                    station_id=station.id,
+                    metric="pore_pressure",
+                    ts=ts,
+                    value=value,
+                    quality="ok",
+                    source="seed",
+                )
+            )
+    section = db.scalars(
+        select(DamSection).where(DamSection.site_id == site.id, DamSection.code == DEMO_DAM_SECTION["code"])
+    ).first()
+    if section is None:
+        section = DamSection(
+            site_id=site.id,
+            code=DEMO_DAM_SECTION["code"],
+            name=DEMO_DAM_SECTION["name"],
+            chainage_m=DEMO_DAM_SECTION["chainage_m"],
+            crest_elevation=DEMO_DAM_SECTION["crest_elevation"],
+            design_phreatic=DEMO_DAM_SECTION["design_phreatic"],
+            note=DEMO_DAM_SECTION["note"],
+        )
+        db.add(section)
+        db.flush()
+    for code, elevation, offset_m in DEMO_SECTION_STATIONS:
+        station = existing.get(code)
+        if station is None:
+            continue
+        # 只在未配置时写入，避免覆盖现场调整过的断面归属。
+        if station.section_id is None:
+            station.section_id = section.id
+        if station.section_offset_m is None:
+            station.section_offset_m = offset_m
+        if station.elevation is None:
+            station.elevation = elevation
     db.flush()
 
 

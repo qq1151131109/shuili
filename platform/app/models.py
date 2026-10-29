@@ -81,6 +81,9 @@ class Station(Base):
     lon: Mapped[float | None] = mapped_column(Float)
     lat: Mapped[float | None] = mapped_column(Float)
     elevation: Mapped[float | None] = mapped_column(Float)
+    # 安全监测断面归属：浸润线需要同一断面不同位置的测点，沿断面位置用于横剖面横坐标
+    section_id: Mapped[int | None] = mapped_column(ForeignKey("dam_sections.id"), index=True)
+    section_offset_m: Mapped[float | None] = mapped_column(Float)
     install_date: Mapped[date | None] = mapped_column(Date)
     manufacturer: Mapped[str] = mapped_column(String(128), default="")
     model: Mapped[str] = mapped_column(String(128), default="")
@@ -652,6 +655,27 @@ class ServiceContract(Base):
     end_date: Mapped[date | None] = mapped_column(Date)
     response_hours: Mapped[int] = mapped_column(Integer, default=24)
     status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DamSection(Base):
+    """大坝安全监测断面：浸润线按断面组织，测点用 section_offset_m 表示沿断面位置。
+
+    design_phreatic 存设计（或校核工况）浸润线折点，格式 [{offset_m, elevation}]，
+    只作对比基准，来源和是否演示在 note 中说明。
+    """
+
+    __tablename__ = "dam_sections"
+    __table_args__ = (UniqueConstraint("site_id", "code", name="uq_dam_section_site_code"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    code: Mapped[str] = mapped_column(String(64), default="")
+    name: Mapped[str] = mapped_column(String(128))
+    chainage_m: Mapped[float | None] = mapped_column(Float)
+    crest_elevation: Mapped[float | None] = mapped_column(Float)
+    design_phreatic: Mapped[list[dict] | None] = mapped_column(JSON)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
