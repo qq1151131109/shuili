@@ -166,3 +166,98 @@ def test_twin_context_sites_and_assimilation(client, admin_headers, site_id):
     assert len(level["series"]) == level["stations"]
     assert all(item["weight"] > 0 for item in level["series"])
 
+
+
+def test_twin_context_stations_carry_lineage(client, admin_headers, site_id):
+    data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+    water = next(item for item in data["stations"] if item["metric"] == "water_level")
+    lineage = water["lineage"]
+    assert lineage["site_code"] and lineage["station_code"]
+    assert lineage["unit"] == "m"
+    assert lineage["source"]
+    assert "datum" in lineage and "data_age_minutes" in lineage
+    # 仪器履历按需给出，没有登记时明确为 None，不编造序列号
+    assert "instrument" in water
+
+
+def test_twin_forecast_summary_and_uncertainty(client, admin_headers, site_id):
+    forecast = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()["forecast"]
+    if not forecast["available"]:
+        assert forecast["summary"] is None
+        assert forecast["uncertainty"]["available"] is False
+        return
+    summary = forecast["summary"]
+    assert summary["peak_level"] >= max(point["level"] for point in forecast["predicted"])
+    assert summary["flood_limit_level"] is not None
+    assert "未做插值" in summary["note"]
+    uncertainty = forecast["uncertainty"]
+    if uncertainty["available"]:
+        assert len(uncertainty["lower"]) == len(forecast["predicted"])
+        assert all(lo <= hi for lo, hi in zip(uncertainty["lower"], uncertainty["upper"]))
+
+
+def test_twin_assimilation_exposes_robust_fields(client, admin_headers, site_id):
+    level = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()["assimilation"]["water_level"]
+    assert level["estimator"] == "robust-weighted-mean-v1"
+    assert level["sigma"] >= 0
+    assert len(level["ci95"]) == 2 and level["ci95"][0] <= level["ci95"][1]
+    assert 0 <= level["outliers"] <= level["stations"]
+    assert abs(sum(item["weight"] for item in level["series"]) - 1) < 0.2
+    for item in level["series"]:
+        assert "residual" in item and "outlier" in item and "sigma" in item
+
+
+def test_twin_video_gauge_compares_sensor(client, admin_headers, site_id):
+    items = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()["video_gauge"]
+    for item in items:
+        assert item["compare_tone"] in {"ok", "warn", "alert", "no-sensor", "uncomparable"}
+        assert item["tolerance_m"] > 0
+        if not item["comparable"]:
+            # 未标定/未配置基值时不换算，也不给差值
+            assert item["converted_level_m"] is None
+            assert item["diff_m"] is None
+            assert item["compare_tone"] == "uncomparable"
+        elif item["sensor_level_m"] is None:
+            assert item["compare_tone"] == "no-sensor"
+        else:
+            assert abs(item["diff_m"] - (item["converted_level_m"] - item["sensor_level_m"])) < 0.002
+        assert "不代表现场" in item["note"]
+
+
+def test_twin_context_assets_models_metadata(client, admin_headers, site_id):
+    data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+
+    assets = data["assets"]
+    assert isinstance(assets, list)
+    for asset in assets:
+        assert asset["code"] and asset["name"] and asset["category"]
+        assert asset["located"] is False  # 资产表没有经纬度，不臆造坐标
+
+    model_ids = {item["id"] for item in data["models"]["models"]}
+    assert {"runoff", "capacity-curve", "discharge-curve", "forecast", "assimilation", "video-gauge"} <= model_ids
+    for item in data["models"]["models"]:
+        assert item["status"] in {"ready", "calibrated", "manual", "unconfigured", "no-data"}
+
+    metadata = data["metadata"]
+    assert metadata["coordinate"]["transform"].startswith("geoAnchor")
+    assert any(item["code"] == "SL/T 855—2025" for item in metadata["standards"])
+    assert metadata["base_layer"]["configured_by"]
+    assert any("示意" in line for line in metadata["honesty"])
+
+
+def test_twin_scenarios_endpoint(client, admin_headers, site_id):
+    res = client.get(f"/api/twin/scenarios?site_id={site_id}&hours=6", headers=admin_headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["generated_at"]
+    assert "不得作为调度依据" in body["note"]
+    if body["available"]:
+        assert [item["key"] for item in body["scenarios"]] == ["forecast", "wetter", "drier"]
+        assert all(item["rain_multiplier"] > 0 for item in body["scenarios"])
+
+    issued = client.get(f"/api/auth/twin-token?site_id={site_id}", headers=admin_headers).json()["token"]
+    ok = client.get(
+        f"/api/twin/scenarios?site_id={site_id}",
+        headers={"Authorization": f"Bearer {issued}"},
+    )
+    assert ok.status_code == 200, ok.text

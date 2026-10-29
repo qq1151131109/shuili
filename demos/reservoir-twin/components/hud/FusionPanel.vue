@@ -56,7 +56,7 @@ const rows = computed(() => METRICS.map((metric) => {
         confidence: item.confidence,
         tone: item.confidence >= 0.7 ? 'normal' : item.confidence >= 0.4 ? 'warn' : 'danger',
         detail: `${item.stations} 站参与 · 最大离散 ${Number(item.spread).toFixed(metric.digits)} ${item.unit || metric.unit}`
-            + (item.sigma != null ? ` · σ ${item.sigma}` : '')
+            + (item.sigma != null ? ` · σ ${Number(item.sigma).toFixed(metric.digits)}` : '')
             + (item.outliers ? ` · ${item.outliers} 站离群降权` : ''),
         series: Array.isArray(item.series) ? item.series : [],
     }

@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import math
+import re
+import statistics
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -20,6 +22,7 @@ from ..config import platform_now
 from ..db import get_db
 from ..models import (
     Alarm,
+    Asset,
     DikeSegment,
     DispatchOrder,
     DispatchPlan,
@@ -29,15 +32,17 @@ from ..models import (
     Hazard,
     InspectionPoint,
     InspectionRecord,
+    KnowledgeDoc,
     Measurement,
     RiskSource,
     Site,
     Station,
+    StationInstrument,
     User,
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, runoff
+from ..services import capacity, forecast as forecast_service, rating, runoff
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -117,6 +122,17 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
             highest_level[alarm.station_id] = alarm.level
 
     station_ids = [station.id for station in stations]
+    instruments: dict[int, StationInstrument] = {}
+    if station_ids:
+        for instrument in db.scalars(
+            select(StationInstrument)
+            .where(
+                StationInstrument.site_id == site.id,
+                StationInstrument.station_id.in_(station_ids),
+            )
+            .order_by(StationInstrument.id)
+        ).all():
+            instruments[instrument.station_id] = instrument
     by_station: dict[int, list[Measurement]] = {station.id: [] for station in stations}
     latest_any: dict[int, Measurement] = {}
     if station_ids:
@@ -184,9 +200,12 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
             quality_note = f"最新上报数据被标记为{quality_label}，当前展示上一有效值"
         level = highest_level.get(station.id)
         tone = "danger" if level is not None and level <= 2 else "warn" if level is not None else "normal"
+        instrument = instruments.get(station.id)
+        value_ts = latest.ts.isoformat() if latest else None
         payload.append(
             {
                 "id": station.id,
+                "site_code": site.code,
                 "code": station.code,
                 "telemetry_code": station.telemetry_code,
                 "name": station.name,
@@ -196,7 +215,7 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "unit": unit_for(station.metric, station.unit),
                 "decimals": DECIMALS.get(station.unit, 2),
                 "value": latest.value if latest else None,
-                "ts": latest.ts.isoformat() if latest else None,
+                "ts": value_ts,
                 "data_age_minutes": (
                     max(0, int((now - latest.ts).total_seconds() // 60)) if latest else None
                 ),
@@ -210,6 +229,51 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "quality_note": quality_note,
                 "tone": tone,
                 "source": "平台实时" if latest else "平台（暂无数据）",
+                # 证据链：站码、基面、精度、仪器与样本时刻，供三维“证据卡”追溯。
+                "datum": station.datum or "",
+                "elevation": station.elevation,
+                "accuracy": station.accuracy or "",
+                "manufacturer": station.manufacturer or "",
+                "model": station.model or "",
+                "install_date": station.install_date.isoformat() if station.install_date else None,
+                "section_id": station.section_id,
+                "section_offset_m": station.section_offset_m,
+                "gate_no": station.gate_no or "",
+                "range_min": station.range_min,
+                "range_max": station.range_max,
+                "instrument": {
+                    "name": instrument.name,
+                    "model": instrument.model,
+                    "serial_no": instrument.serial_no,
+                    "manufacturer": instrument.manufacturer,
+                    "last_calibrated_on": instrument.last_calibrated_on.isoformat()
+                    if instrument.last_calibrated_on
+                    else None,
+                    "calibration_valid_until": instrument.calibration_valid_until.isoformat()
+                    if instrument.calibration_valid_until
+                    else None,
+                    "certificate_no": instrument.certificate_no,
+                    "status": instrument.status,
+                }
+                if instrument
+                else None,
+                "lineage": {
+                    "site_code": site.code,
+                    "station_code": station.code,
+                    "telemetry_code": station.telemetry_code,
+                    "metric": station.metric,
+                    "unit": unit_for(station.metric, station.unit),
+                    "datum": station.datum or "",
+                    "value_ts": value_ts,
+                    "latest_sample_ts": newest.ts.isoformat() if newest else None,
+                    "latest_sample_quality": newest.quality if newest else None,
+                    "quality_note": quality_note,
+                    "data_age_minutes": (
+                        max(0, int((now - latest.ts).total_seconds() // 60)) if latest else None
+                    ),
+                    "expected_interval_minutes": station.expected_interval_minutes,
+                    "source": "平台实时" if latest else "平台（暂无数据）",
+                },
                 "series": [{"ts": row.ts.isoformat(), "value": row.value} for row in rows],
             }
         )
@@ -268,10 +332,10 @@ def _history(db: Session, site_id: int, station_payloads: list[dict], since, unt
     }
 
 
-def _forecast(db: Session, site_id: int) -> dict:
+def _forecast(db: Session, site: Site) -> dict:
     run = db.scalars(
         select(ForecastRun)
-        .where(ForecastRun.site_id == site_id)
+        .where(ForecastRun.site_id == site.id)
         .order_by(ForecastRun.issued_at.desc())
         .limit(1)
     ).first()
@@ -280,13 +344,59 @@ def _forecast(db: Session, site_id: int) -> dict:
             "available": False,
             "reason": "暂无预报记录",
             "predicted": [],
+            "summary": None,
+            "uncertainty": {
+                "available": False,
+                "reason": "暂无预报记录",
+                "lower": [],
+                "upper": [],
+            },
             "note": FORECAST_NOTE,
         }
-    predicted = [
-        {"ts": point.get("ts"), "hour": point.get("hour"), "level": point.get("level")}
-        for point in (run.predicted or [])
-        if isinstance(point, dict) and point.get("ts") is not None
-    ]
+    predicted = []
+    for point in run.predicted or []:
+        if not isinstance(point, dict) or point.get("ts") is None:
+            continue
+        item = {"ts": point.get("ts"), "hour": point.get("hour"), "level": point.get("level")}
+        for key in ("lower", "upper", "rain_mm", "inflow_m3s", "outflow_m3s"):
+            if isinstance(point.get(key), (int, float)):
+                item[key] = point[key]
+        predicted.append(item)
+    summary = None
+    if predicted:
+        peak = max(predicted, key=lambda item: float(item["level"]))
+
+        def first_at(threshold: float | None) -> dict | None:
+            if threshold is None:
+                return None
+            for item in predicted:
+                if float(item["level"]) >= float(threshold):
+                    return {
+                        "ts": item.get("ts"),
+                        "hour": item.get("hour"),
+                        "level": item["level"],
+                    }
+            return None
+
+        flood_at = first_at(site.flood_limit_level)
+        crest_at = first_at(site.crest_elevation)
+        summary = {
+            "peak_level": peak["level"],
+            "peak_ts": peak.get("ts"),
+            "peak_hour": peak.get("hour"),
+            "final_level": predicted[-1]["level"],
+            "flood_limit_level": site.flood_limit_level,
+            "crest_elevation": site.crest_elevation,
+            "flood_limit_at": flood_at,
+            "crest_at": crest_at,
+            "time_to_flood_limit_h": flood_at.get("hour") if flood_at else None,
+            "time_to_crest_h": crest_at.get("hour") if crest_at else None,
+            "note": "到达时刻按预报过程逐点判定，未做插值；不是专业洪水预报。",
+        }
+    has_band = bool(predicted) and all(
+        isinstance(item.get("lower"), (int, float)) and isinstance(item.get("upper"), (int, float))
+        for item in predicted
+    )
     return {
         "available": bool(predicted),
         "reason": None if predicted else "最近一次预报没有可用过程点",
@@ -299,6 +409,14 @@ def _forecast(db: Session, site_id: int) -> dict:
         "rain_source": run.rain_source,
         "rain_is_demo": run.rain_is_demo,
         "model": run.model,
+        "summary": summary,
+        "uncertainty": {
+            "available": has_band,
+            "reason": None if has_band else "本次预报未提供逐点不确定区间",
+            "lower": [item.get("lower") for item in predicted] if has_band else [],
+            "upper": [item.get("upper") for item in predicted] if has_band else [],
+            "note": "区间来自预报模型输出，不是频率保证，也不替代专业洪水预报。",
+        },
         "note": FORECAST_NOTE,
     }
 
@@ -426,13 +544,33 @@ def _objects(db: Session, site_id: int, stations: list[Station]) -> list[dict]:
     return objects
 
 
-def _video_gauge(db: Session, site_id: int, stations: list[Station]) -> list[dict]:
+VIDEO_GAUGE_TOLERANCE_M = 0.05
+
+
+def _video_gauge(
+    db: Session,
+    site_id: int,
+    stations: list[Station],
+    station_payloads: list[dict],
+) -> list[dict]:
     """视频水尺读数与传感器读数的对照取值。
 
     只有标定状态为 configured/validated 且配置了基值的测站才换算成水位；
     其余只给出尺面读数并标不可比，避免把未标定的算法值当水位。
+    换算成功时给出与同站水位传感器的差值，差值只做一致性提示，不用于修正传感器。
     """
     by_id = {station.id: station for station in stations}
+    sensor_by_station = {
+        item["id"]: item
+        for item in station_payloads
+        if item.get("metric") == "water_level"
+    }
+    channels = {
+        channel.id: channel
+        for channel in db.scalars(
+            select(VideoChannel).where(VideoChannel.site_id == site_id).order_by(VideoChannel.id)
+        ).all()
+    }
     calibrations = db.scalars(
         select(GaugeCalibration)
         .where(GaugeCalibration.site_id == site_id)
@@ -470,21 +608,56 @@ def _video_gauge(db: Session, site_id: int, stations: list[Station]) -> list[dic
                     float(raw) + float(calibration.base_value_m) + float(calibration.correction_m or 0),
                     3,
                 )
+        sensor = sensor_by_station.get(station_id)
+        sensor_level = sensor.get("value") if sensor else None
+        diff = (
+            round(converted - float(sensor_level), 3)
+            if converted is not None and sensor_level is not None
+            else None
+        )
+        if converted is None:
+            compare_tone = "uncomparable"
+        elif diff is None:
+            compare_tone = "no-sensor"
+        elif abs(diff) <= VIDEO_GAUGE_TOLERANCE_M:
+            compare_tone = "ok"
+        elif abs(diff) <= VIDEO_GAUGE_TOLERANCE_M * 3:
+            compare_tone = "warn"
+        else:
+            compare_tone = "alert"
+        channel = channels.get(calibration.channel_id)
         payload.append(
             {
                 "station_id": station_id,
                 "station_code": station.code,
                 "station_name": station.name,
                 "channel_id": calibration.channel_id,
+                "channel": (
+                    {
+                        "id": channel.id,
+                        "code": channel.code,
+                        "name": channel.name,
+                        "source_type": channel.source_type,
+                        "status": channel.status,
+                        "has_preview": bool(channel.preview_video_path),
+                    }
+                    if channel
+                    else None
+                ),
                 "gauge_type": calibration.gauge_type,
                 "unit": calibration.unit or "m",
                 "calibration_status": calibration.status,
+                "calibrated_at": calibration.calibrated_at.isoformat() if calibration.calibrated_at else None,
                 "base_value_m": calibration.base_value_m,
                 "correction_m": calibration.correction_m,
                 "captured_at": reading.captured_at.isoformat() if reading else None,
                 "raw_level_m": raw,
                 "converted_level_m": converted,
                 "comparable": converted is not None,
+                "sensor_level_m": sensor_level,
+                "diff_m": diff,
+                "tolerance_m": VIDEO_GAUGE_TOLERANCE_M,
+                "compare_tone": compare_tone,
                 "reading_status": reading.status if reading else None,
                 "review_status": reading.review_status if reading else None,
                 "source": reading.source if reading else None,
@@ -496,6 +669,173 @@ def _video_gauge(db: Session, site_id: int, stations: list[Station]) -> list[dic
             }
         )
     return payload
+
+
+def _assets(db: Session, site_id: int) -> list[dict]:
+    """工程资产台账（闸门、供电、通信、防雷、视频、白蚁等），供三维对象卡片引用。
+
+    资产表只有文字位置，没有经纬度；三维不臆造坐标，只在卡片里给出台账信息。
+    """
+    now = platform_now()
+    rows = db.scalars(
+        select(Asset).where(Asset.site_id == site_id).order_by(Asset.category, Asset.code)
+    ).all()
+    return [
+        {
+            "id": asset.id,
+            "code": asset.code,
+            "name": asset.name,
+            "category": asset.category,
+            "model": asset.model or "",
+            "manufacturer": asset.manufacturer or "",
+            "status": asset.status,
+            "location": asset.location or "",
+            "responsible": asset.responsible or "",
+            "install_date": asset.install_date.isoformat() if asset.install_date else None,
+            "last_check_at": asset.last_check_at.isoformat() if asset.last_check_at else None,
+            "next_check_at": asset.next_check_at.isoformat() if asset.next_check_at else None,
+            "check_overdue": bool(asset.next_check_at and asset.next_check_at < now),
+            "doc_url": asset.doc_url or asset.manual_url or "",
+            "located": False,
+            "note": "资产台账只有文字位置，未提供经纬度，暂不上三维坐标。",
+        }
+        for asset in rows
+    ]
+
+
+def _models(db: Session, site: Site, forecast: dict) -> dict:
+    """模型清单：把场景里用到的计算模型、数据来源和率定状态摊开，便于追溯。"""
+    params = runoff.parameters_for(db, site.id)
+    curve = capacity.curve_for_site(db, site.id)
+    discharge = rating.curves_for_site(db, site.id)
+    calibrations = db.scalars(
+        select(GaugeCalibration).where(GaugeCalibration.site_id == site.id)
+    ).all()
+    validated = [item for item in calibrations if item.status in {"configured", "validated"}]
+    return {
+        "models": [
+            {
+                "id": "runoff",
+                "name": "产汇流",
+                "engine": params.get("model") or "linear",
+                "status": "calibrated" if params.get("calibrated") else "manual",
+                "inputs": ["预报面雨量", "前期影响雨量", "下垫面参数"],
+                "outputs": ["入库流量"],
+                "note": params.get("calibration_note") or "参数未率定，结果只作参考。",
+            },
+            {
+                "id": "capacity-curve",
+                "name": "水位—库容曲线",
+                "engine": "curve-interpolation",
+                "status": "ready" if curve is not None else "unconfigured",
+                "inputs": ["水位"],
+                "outputs": ["蓄水量", "剩余库容", "可纳雨量"],
+                "note": (curve.source if curve is not None else "未配置库容曲线，蓄水量回退到库面面积估算"),
+            },
+            {
+                "id": "discharge-curve",
+                "name": "水位—流量 / 闸门泄流",
+                "engine": "rating-curve",
+                "status": "calibrated" if discharge and all(item.calibrated for item in discharge) else ("ready" if discharge else "unconfigured"),
+                "inputs": ["水位", "闸门开度"],
+                "outputs": ["出库流量"],
+                "note": f"共 {len(discharge)} 条曲线" if discharge else "未配置水位—流量曲线",
+            },
+            {
+                "id": "forecast",
+                "name": "洪水预报",
+                "engine": forecast.get("model") or "simplified-water-balance",
+                "status": "ready" if forecast.get("available") else "no-data",
+                "inputs": ["近期水位", "预报雨量", "库容曲线", "泄流曲线"],
+                "outputs": ["预报水位过程", "到达汛限/坝顶时刻"],
+                "last_run": forecast.get("issued_at"),
+                "note": "简化水量平衡外推，不是专业洪水预报，不得作为调度依据。",
+            },
+            {
+                "id": "assimilation",
+                "name": "多站数据融合",
+                "engine": "robust-weighted-mean-v1",
+                "status": "ready",
+                "inputs": ["各站实测值", "数据时效", "质量标记", "仪器精度"],
+                "outputs": ["一致性估计", "离散度", "置信度"],
+                "note": "只做一致性提示，不是专业数据同化，不替换单站观测。",
+            },
+            {
+                "id": "video-gauge",
+                "name": "视频水尺识别",
+                "engine": "ocr-gauge",
+                "status": "ready" if validated else "unconfigured",
+                "inputs": ["视频帧", "水尺基值"],
+                "outputs": ["尺面读数", "换算水位", "与传感器差值"],
+                "note": f"{len(validated)} 个通道已配置基值" if validated else "没有通道完成标定，读数不换算为水位。",
+            },
+            {
+                "id": "rehearsal",
+                "name": "闸门方案预演",
+                "engine": "simplified-gate-rehearsal-v1",
+                "status": "ready",
+                "inputs": ["调度指令目标开度", "当前水位", "泄流曲线"],
+                "outputs": ["水位下降过程", "下泄水量"],
+                "note": "按开度线性缩放出库，不模拟闸门水力特性与下游演进，不得作为调度依据。",
+            },
+        ],
+        "note": "模型清单只描述场景内实际参与计算的模型与数据；未配置的项照实标未配置。",
+    }
+
+
+def _metadata(site: Site, station_payloads: list[dict]) -> dict:
+    """标准与坐标系元数据：让三维画面能说清“数据从哪来、符合哪份规范、哪里还是示意”。"""
+    datums = sorted({str(item.get("datum")) for item in station_payloads if item.get("datum")})
+    return {
+        "coordinate": {
+            "input_crs": "EPSG:4326（WGS84 经纬度）",
+            "transform": "geoAnchor 局部平面线性配准",
+            "anchor": {"lon": site.lon, "lat": site.lat},
+            "note": "经纬度到场景为线性近似，用于示意定位，不能用于量算或测绘成果。",
+        },
+        "elevation": {
+            "datums": datums,
+            "mixed": len(datums) > 1,
+            "note": "测站高程基面取自测站档案；三维竖直方向按坝顶/死水位线性拉伸，混用基面时需先统一。"
+            if datums
+            else "测站未登记高程基面，三维高程为示意映射。",
+        },
+        "base_layer": {
+            "supported": ["GLB（glTF 2.0）", "3D Tiles 1.1（b3dm / i3dm / glb 瓦片）"],
+            "unsupported": ["3DGS 高斯泼溅", "OSGB 原始瓦片", "LAS/LAZ 点云"],
+            "configured_by": "三维端 data/site.js 的 baseLayer 配置",
+            "note": "未配置底板时使用程序化示意地形，界面标注“示意地形”。",
+        },
+        "standards": [
+            {
+                "code": "SL/T 855—2025",
+                "name": "数字孪生水利工程建设技术导则",
+                "our_state": "监测数据、部分专业模型与业务应用已接入；地理空间底板、知识驱动预演未交付。",
+            },
+            {
+                "code": "SL/T 837—2025",
+                "name": "数字孪生水利数据底板地理空间数据规范",
+                "our_state": "仅接入监测与业务数据；DEM/DOM/倾斜摄影/BIM 未交付。",
+            },
+            {
+                "code": "CH/T 9040",
+                "name": "三维空间模型瓦片",
+                "our_state": "三维端支持 3D Tiles 1.1 瓦片读取；未生成符合规范的瓦片成果。",
+            },
+        ],
+        "honesty": [
+            "程序化地形是示意，不冒充实景。",
+            "没有 DEM 不画淹没边界，只做水位面与库容概化。",
+            "预报与预演均标注“不得作为调度依据”。",
+            "数据陈旧、离线、未配置如实显示，不伪造成功。",
+        ],
+    }
+
+
+def _scenarios(db: Session, site: Site, hours: int = 24) -> dict:
+    data = forecast_service.compare_scenarios(db, site, hours)
+    data["generated_at"] = platform_now().isoformat()
+    return data
 
 
 def _inspection(db: Session, site_id: int, points: list[InspectionPoint]) -> dict:
@@ -644,10 +984,29 @@ def _sites(db: Session, user: User) -> list[dict]:
     ]
 
 
-def _assimilation(station_payloads: list[dict]) -> dict:
-    """多站简化融合：按时效加权求一致值，并给出离散度与置信度。
+def _accuracy_sigma(text: str | None, fallback: float) -> float:
+    """从“±0.01m / 0.5%FS / 1cm”一类考证文本里取精度，取不到时用容差的三分之一。"""
+    if not text:
+        return max(fallback / 3, 0.001)
+    match = re.search(r"(\d+(?:\.\d+)?)", str(text))
+    if not match:
+        return max(fallback / 3, 0.001)
+    value = float(match.group(1))
+    lowered = str(text).lower()
+    if "cm" in lowered or "厘米" in lowered:
+        value /= 100
+    elif "mm" in lowered or "毫米" in lowered:
+        value /= 1000
+    elif "%" in lowered:
+        value = max(fallback * value / 100, 0.001)
+    return max(value, 0.0005)
 
-    这是给三维做一致性提示的加权平均，不是专业数据同化，也不替换单站观测。
+
+def _assimilation(station_payloads: list[dict]) -> dict:
+    """稳健加权状态估计：按时效/质量/精度加权，用 MAD 降权离群站。
+
+    这是给三维做多源一致性提示的估计器，不是专业数据同化（无背景场、无误差协方差传播），
+    也不替换单站观测；每个权重与残差都返回，便于在“证据卡”里追溯。
     """
 
     def fuse(metric: str, tolerance: float) -> dict:
@@ -657,41 +1016,96 @@ def _assimilation(station_payloads: list[dict]) -> dict:
         ]
         if not items:
             return {"available": False, "reason": "无有效测站", "stations": 0}
-        weights: list[float] = []
+        values = [float(item["value"]) for item in items]
+        median = statistics.median(values)
+        deviations = [abs(value - median) for value in values]
+        mad = statistics.median(deviations) if deviations else 0.0
+        raw: list[dict] = []
         for item in items:
             age = item.get("data_age_minutes")
             interval = item.get("expected_interval_minutes") or 60
-            if age is None:
-                weight = 0.5
-            else:
-                weight = max(0.2, min(1.0, 1 - age / max(interval * 4, 60)))
-            if item.get("quality") not in (None, "ok"):
-                weight *= 0.5
-            weights.append(weight)
-        total = sum(weights) or 1.0
-        value = sum(float(item["value"]) * weight for item, weight in zip(items, weights)) / total
-        values = [float(item["value"]) for item in items]
+            freshness = 1.0 if age is None else max(0.2, min(1.0, 1 - age / max(interval * 4, 60)))
+            quality = 1.0 if item.get("quality") in (None, "ok") else 0.3
+            sigma = _accuracy_sigma(item.get("accuracy"), tolerance)
+            accuracy_weight = 1.0 / max(sigma * sigma, 1e-6)
+            value = float(item["value"])
+            outlier = (
+                len(items) >= 3
+                and mad > 0
+                and abs(value - median) > 3 * 1.4826 * mad
+            )
+            weight = freshness * quality * accuracy_weight * (0.2 if outlier else 1.0)
+            raw.append(
+                {
+                    "station_id": item["id"],
+                    "name": item["name"],
+                    "code": item.get("code") or "",
+                    "value": item["value"],
+                    "age_minutes": age,
+                    "quality": item.get("quality"),
+                    "sigma": round(sigma, 4),
+                    "outlier": outlier,
+                    "raw_weight": weight,
+                }
+            )
+        total = sum(item["raw_weight"] for item in raw) or 1.0
+        value = sum(float(item["value"]) * item["raw_weight"] for item in raw) / total
+        residuals = [float(item["value"]) - value for item in raw]
+        variance = sum(
+            item["raw_weight"] * (float(item["value"]) - value) ** 2 for item in raw
+        ) / total
+        sigma = math.sqrt(max(variance, 0.0))
+        effective_n = max(1, len(raw) - sum(1 for item in raw if item["outlier"]))
+        stderr = sigma / math.sqrt(effective_n) if sigma else 0.0
+        ci95 = 1.96 * stderr
         spread = max(values) - min(values)
         agreement = max(0.0, min(1.0, 1 - spread / tolerance)) if len(items) > 1 else 0.6
-        freshness = total / len(items)
+        freshness_mean = sum(
+            1.0
+            if item["age_minutes"] is None
+            else max(0.2, min(1.0, 1 - item["age_minutes"] / max((item.get("expected_interval_minutes") or 60) * 4, 60)))
+            for item in raw
+        ) / len(raw)
+        confidence = max(0.0, min(1.0, agreement * freshness_mean * (1 - 0.15 * sum(1 for item in raw if item["outlier"]))))
+        series = []
+        for item, residual in zip(raw, residuals):
+            weight = item["raw_weight"] / total
+            series.append(
+                {
+                    "station_id": item["station_id"],
+                    "name": item["name"],
+                    "code": item["code"],
+                    "value": item["value"],
+                    "weight": round(max(weight, 0.0001), 4),
+                    "residual": round(residual, 3),
+                    "outlier": item["outlier"],
+                    "sigma": item["sigma"],
+                    "age_minutes": item["age_minutes"],
+                }
+            )
         return {
             "available": True,
             "value": round(value, 3),
             "unit": items[0]["unit"],
             "stations": len(items),
             "spread": round(spread, 3),
-            "confidence": round(agreement * freshness, 2),
-            "series": [
-                {"station_id": item["id"], "name": item["name"], "value": item["value"], "weight": round(weight, 2)}
-                for item, weight in zip(items, weights)
-            ],
+            "sigma": round(sigma, 3),
+            "stderr": round(stderr, 3),
+            "ci95": [round(value - ci95, 3), round(value + ci95, 3)],
+            "confidence": round(confidence, 2),
+            "estimator": "robust-weighted-mean-v1",
+            "outliers": sum(1 for item in raw if item["outlier"]),
+            "series": series,
         }
 
     return {
         "water_level": fuse("water_level", 0.15),
         "rainfall": fuse("rainfall", 2.0),
         "pore_pressure": fuse("pore_pressure", 20.0),
-        "note": "简化加权融合，只做多站一致性提示，不是专业数据同化，不替换单站观测。",
+        "note": (
+            "稳健加权估计：按时效/质量/精度加权，MAD 降权离群站；只做多源一致性提示，"
+            "不是专业数据同化，不替换单站观测。"
+        ),
     }
 
 
@@ -738,6 +1152,7 @@ def context(
     points_rows = db.scalars(
         select(InspectionPoint).where(InspectionPoint.site_id == site.id).order_by(InspectionPoint.id)
     ).all()
+    forecast = _forecast(db, site)
     return {
         "site": {
             "id": site.id,
@@ -760,12 +1175,28 @@ def context(
         "stations": station_payloads,
         "alarms": _alarm_payloads(db, site_id),
         "history": _history(db, site.id, station_payloads, since, now, points),
-        "forecast": _forecast(db, site.id),
+        "forecast": forecast,
         "derived": _derived(db, site, station_payloads),
         "objects": _objects(db, site.id, stations),
-        "video_gauge": _video_gauge(db, site.id, list(stations)),
+        "assets": _assets(db, site.id),
+        "models": _models(db, site, forecast),
+        "metadata": _metadata(site, station_payloads),
+        "video_gauge": _video_gauge(db, site.id, list(stations), station_payloads),
         "inspection": _inspection_safe(db, site.id, list(points_rows)),
         "dispatch": _dispatch(db, site.id),
         "sites": _sites(db, user),
         "assimilation": _assimilation(station_payloads),
     }
+
+
+@router.get("/scenarios")
+def scenarios(
+    site_id: int,
+    request: Request,
+    hours: int = Query(default=24, ge=1, le=72),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """三维端按需拉取情景对比，不放进 10 秒轮询的 /context。"""
+    site = _load_site(db, user, site_id, request)
+    return _scenarios(db, site, hours)

@@ -69,10 +69,10 @@
                 <li v-if="derived?.rain_capacity_mm != null"><span>可纳雨</span><b>{{ derived.rain_capacity_mm }} mm</b></li>
                 <li v-if="!compact && derived?.remaining_storage_wan_m3 != null"><span>剩余调蓄</span><b>{{ formatNumber(derived.remaining_storage_wan_m3, 0) }} 万 m³</b></li>
                 <li v-if="arrival" data-testid="forecast-arrival"><span>预报峰值</span><b>{{ arrival.peakText }}</b></li>
-                <li v-if="arrival?.flood" data-testid="forecast-flood-arrival" :data-tone="arrival.flood.over ? 'danger' : null">
+                <li v-if="arrival?.flood" data-testid="forecast-flood-arrival" :data-tone="arrival.flood.stale ? 'stale' : (arrival.flood.over ? 'danger' : null)">
                     <span>{{ arrival.flood.over ? '预报超汛限' : '预报到汛限' }}</span><b>{{ arrival.flood.text }}</b>
                 </li>
-                <li v-if="arrival?.crest" data-testid="forecast-crest-arrival" data-tone="danger"><span>预报到坝顶</span><b>{{ arrival.crest.text }}</b></li>
+                <li v-if="arrival?.crest" data-testid="forecast-crest-arrival" :data-tone="arrival.crest.stale ? 'stale' : 'danger'"><span>预报到坝顶</span><b>{{ arrival.crest.text }}</b></li>
                 <li v-if="derived && derived.rain_capacity_mm == null" class="is-muted"><span>纳雨能力</span><b>未配置库容曲线</b></li>
                 <li v-if="!derived" class="is-muted"><span>派生量</span><b>平台未返回</b></li>
             </ul>
@@ -107,13 +107,18 @@
                 </button>
                 <template v-if="scenarios">
                     <p v-if="!scenarios.available" class="rt-wl-scenario-note">{{ scenarios.reason || '暂无可比情景' }}</p>
-                    <ul v-else class="rt-wl-scenario-list">
-                        <li v-for="row in scenarios.scenarios" :key="row.key" :data-testid="`scenario-${row.key}`">
-                            <span>{{ row.label }}</span>
-                            <b v-if="row.available">{{ Number(row.peak_level).toFixed(2) }} m · {{ row.time_to_flood_limit_h == null ? '不达汛限' : `${row.time_to_flood_limit_h} h 到汛限` }}</b>
-                            <b v-else class="is-muted">不可用</b>
-                        </li>
-                    </ul>
+                    <template v-else>
+                        <p class="rt-wl-scenario-meta" data-testid="scenario-meta">
+                            基准雨量 {{ baseRainText }} · {{ scenarios.rain_source || '雨量来源未记录' }}{{ scenarios.rain_is_demo ? '（示意）' : '' }}
+                        </p>
+                        <ul class="rt-wl-scenario-list">
+                            <li v-for="row in scenarios.scenarios" :key="row.key" :data-testid="`scenario-${row.key}`">
+                                <span>{{ row.label }}</span>
+                                <b v-if="row.available">{{ Number(row.peak_level).toFixed(2) }} m · {{ row.time_to_flood_limit_h == null ? '不达汛限' : `${row.time_to_flood_limit_h} h 到汛限` }}</b>
+                                <b v-else class="is-muted">不可用</b>
+                            </li>
+                        </ul>
+                    </template>
                     <p class="rt-wl-scenario-note">{{ scenarios.note }}</p>
                 </template>
             </div>
@@ -155,14 +160,33 @@ const arrival = computed(() => {
     const describe = (hours, at) => {
         if (hours === null) return null
         const over = Number.isFinite(props.level) && floodLimit.value !== null && props.level > floodLimit.value
-        if (hours <= 0) return { over: Boolean(over), text: '当前已到' }
-        return { over: false, text: `${hours} h 后${at?.ts ? `（${formatFrameTime(at.ts)}）` : ''}` }
+        // 预报基准时刻可能早于当前时间，不能把已过去的预报时刻说成"N 小时后"。
+        const atMs = parseTs(at?.ts)
+        if (Number.isFinite(atMs)) {
+            const remaining = (atMs - Date.now()) / 3_600_000
+            if (remaining <= 0) {
+                return {
+                    over: Boolean(over),
+                    stale: true,
+                    text: `预报时刻已过（${formatFrameTime(at.ts)}）`,
+                }
+            }
+            return { over: false, stale: false, text: `${remaining < 1 ? '不足 1' : Math.ceil(remaining)} h 后（${formatFrameTime(at.ts)}）` }
+        }
+        if (hours <= 0) return { over: Boolean(over), stale: false, text: '当前已到' }
+        return { over: false, stale: false, text: `${hours} h 后` }
     }
     return {
         peakText: peak === null ? '未提供' : `${peak.toFixed(2)} m`,
         flood: describe(floodHours, summary.flood_limit_at),
         crest: describe(crestHours, summary.crest_at),
     }
+})
+
+// 情景对比与水位面板的预报留痕来自不同雨量源，基准雨量必须一起显示。
+const baseRainText = computed(() => {
+    const value = numberOrNull(props.scenarios?.base_rain_mm)
+    return value === null ? '未提供' : `${value.toFixed(1)} mm`
 })
 
 const peakInfo = computed(() => {
@@ -506,6 +530,7 @@ function formatNumber(value, digits) {
 .rt-wl-actions label { display: flex; align-items: center; gap: 5px; color: #a3b6bb; font-size: 10px; }
 .rt-wl-actions button:focus-visible, .rt-wl-actions select:focus-visible { outline: 2px solid #83bfae; outline-offset: 2px; }
 .rt-wl-stats li[data-tone='danger'] b { color: #ff8787; }
+.rt-wl-stats li[data-tone='stale'] b { color: #9fb0b8; }
 .rt-wl-scenarios { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(179, 206, 207, .12); }
 .rt-wl-scenarios button { min-height: 24px; padding: 2px 9px; border: 1px solid rgba(179, 206, 207, .25); border-radius: 6px; background: #1b303e; color: #e5eeed; font: inherit; font-size: 11px; cursor: pointer; }
 .rt-wl-scenarios button:hover:enabled { border-color: #83bfae; }
@@ -515,6 +540,7 @@ function formatNumber(value, digits) {
 .rt-wl-scenario-list b { color: #ffd7a3; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .rt-wl-scenario-list b.is-muted { color: #7e9199; }
 .rt-wl-scenario-note { flex-basis: 100%; margin: 0; color: #7e9199; font-size: 10px; }
+.rt-wl-scenario-meta { flex-basis: 100%; margin: 0; color: #a3b6bb; font-size: 10px; }
 .rt-wl-foot { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a3b6bb; font-size: 10px; }
 .rt-wl.is-compact { padding: 6px 12px; }
 .rt-wl.is-compact .rt-wl-head strong { font-size: 16px; }

@@ -509,3 +509,79 @@ def rehearse(
         ],
         "model": "simplified-gate-rehearsal-v1",
     }
+
+
+SCENARIO_NOTE = "情景对比只改雨量总量，产汇流参数和出库方式相同；不是专业洪水预报，不得作为调度依据。"
+
+
+def compare_scenarios(
+    db: Session,
+    site: Site,
+    hours: int = 24,
+    rain_mm: float | None = None,
+) -> dict:
+    """多方案对比：同一模型下按预报雨量偏多/偏少各算一次，只看峰值和超限时间。"""
+    from . import rainfall_forecast
+
+    hours = max(1, min(72, hours))
+    profile, meta = rainfall_forecast.build_hourly_profile(db, site.id, hours)
+    if profile is None and rain_mm is None:
+        return {
+            "available": False,
+            "reason": meta.get("reason") or "暂无可用预报雨量，请先设定情景雨量再对比",
+            "scenarios": [],
+            "hours": hours,
+            "note": SCENARIO_NOTE,
+        }
+    if profile is None:
+        profile = _rain_profile(hours, rain_mm, 0.0)
+        meta = {"source_short": "用户设定情景", "is_demo": False, "source": "manual"}
+    base_total = round(sum(profile), 1)
+    plans = [
+        ("forecast", "预报雨量（基准）", 1.0),
+        ("wetter", "降雨偏多 50%", 1.5),
+        ("drier", "降雨偏少 30%", 0.7),
+    ]
+    rows = []
+    for key, label, multiplier in plans:
+        scaled = [value * multiplier for value in profile]
+        result = build_forecast(
+            db,
+            site,
+            hours=hours,
+            rain_profile=scaled,
+            rain_meta=meta,
+        )
+        if not result.get("configured"):
+            rows.append({"key": key, "label": label, "available": False, "warning": result.get("warning")})
+            continue
+        series = result["series"]
+        peak = max(series, key=lambda point: point["level"])
+        rows.append(
+            {
+                "key": key,
+                "label": label,
+                "available": True,
+                "rain_multiplier": multiplier,
+                "rain_total_mm": round(sum(scaled), 1),
+                "peak_level": round(peak["level"], 3),
+                "peak_hour": peak["hour"],
+                "final_level": round(series[-1]["level"], 3),
+                "time_to_flood_limit_h": result["summary"].get("time_to_flood_limit_h"),
+                "time_to_crest_h": result["summary"].get("time_to_crest_h"),
+                "warnings": [item for item in result.get("warnings") or [] if "简化水量平衡" not in item][:3],
+            }
+        )
+    return {
+        "available": any(row.get("available") for row in rows),
+        "hours": hours,
+        "base_rain_mm": base_total,
+        "rain_source": meta.get("source_short") or meta.get("source") or "预报面雨量",
+        "rain_is_demo": bool(meta.get("is_demo")),
+        "thresholds": {
+            "flood_limit_level": site.flood_limit_level,
+            "crest_elevation": site.crest_elevation,
+        },
+        "scenarios": rows,
+        "note": SCENARIO_NOTE,
+    }

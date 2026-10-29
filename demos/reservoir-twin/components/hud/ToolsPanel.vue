@@ -47,7 +47,8 @@
             <p v-if="tools.seepageOn" class="rt-tool-hint">按渗压测点插值的示意剖面，非实测渗流场。</p>
             <p v-if="tools.trackOn" class="rt-tool-hint">近 48 小时巡检记录按台账坐标示意配准，不是实测 GPS 原始轨迹。</p>
             <p v-if="!videoUrl" class="rt-tool-hint">未配置视频源，无法投影；接入网关后在站址配置补流地址。</p>
-            <p v-else-if="tools.videoFusionOn" class="rt-tool-hint">视频投影位置需现场标定，当前为示意贴面。</p>
+            <p v-else-if="tools.videoFusionOn && videoCalibrated" class="rt-tool-hint" data-testid="video-calibration-status">已四角标定，贴面按现场控制点配准。</p>
+            <p v-else-if="tools.videoFusionOn" class="rt-tool-hint" data-testid="video-calibration-status">视频投影位置未标定，当前为示意贴面。</p>
             <p class="rt-tool-hint" data-testid="base-layer-status">实景底板：{{ baseLayerText }}</p>
             <p class="rt-tool-hint" data-testid="dem-status">DEM 高程：{{ demText }}</p>
             <details class="rt-tool-sub" data-testid="model-registry">
@@ -81,6 +82,7 @@ const props = defineProps({
     measure: { type: Object, default: null },
     elevation: { type: Number, default: null },
     videoUrl: { type: String, default: '' },
+    videoCalibrated: { type: Boolean, default: false },
     baseLayer: { type: Object, default: null },
     dem: { type: Object, default: null },
     models: { type: Object, default: null },
