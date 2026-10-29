@@ -198,7 +198,7 @@ export function DutyPage() {
         <Card size="small" className="section-row" title="当前在岗">
           <Space wrap>
             {onDuty.map((item) => (
-              <Tag key={item.id} color="processing">{item.shift_date} · {SHIFT_TYPES[item.shift_type] || item.shift_type} · {item.leader || '未填带班'} {item.leader_phone ? `/ ${item.leader_phone}` : ''}{item.members ? ` · ${item.members}` : ''}</Tag>
+              <Tag key={item.id} color="processing" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{item.shift_date} · {SHIFT_TYPES[item.shift_type] || item.shift_type} · {item.leader || '未填带班'} {item.leader_phone ? `/ ${item.leader_phone}` : ''}{item.members ? ` · ${item.members}` : ''}</Tag>
             ))}
           </Space>
         </Card>

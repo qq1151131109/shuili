@@ -60,6 +60,91 @@ VIEWS = {
 }
 
 
+# 布局冒烟只挑表格密集或含多按钮操作列的页面：列宽挤压、操作按钮折行、
+# 页面级横向溢出这三类缺陷都只在这几页真实出现过，全量跑 36 页徒增耗时。
+LAYOUT_VIEWS = {
+    "overview": "当前水位",
+    "monitoring/rain": "过程线",
+    "alarms": "待处理",
+    "inspection": "巡检工作台",
+    "dispatch": "调度计划",
+    "operations": "运维健康分",
+    "devices": "设备运行监控",
+    "users": "账号",
+    "duty": "叫应台账",
+    "supervision": "问题清单",
+    "management": "管理台账",
+    "multi-site": "多库总览",
+}
+
+# 页面横向溢出时，找出真正把文档撑宽的元素。横向滚动容器（宽表）里的子元素
+# 属于正常滚动，必须排除，否则每张宽表都会误报。
+LAYOUT_PROBE = """
+() => {
+  const vw = window.innerWidth;
+  const doc = document.scrollingElement || document.documentElement;
+  const overflow = doc.scrollWidth - vw;
+  const scrollable = (el) => {
+    const style = getComputedStyle(el);
+    if (!['auto', 'scroll', 'hidden'].includes(style.overflowX)) return false;
+    return el.scrollWidth > el.clientWidth + 1;
+  };
+  const offenders = [];
+  if (overflow > 1) {
+    for (const el of document.querySelectorAll('body *')) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      if (rect.right <= vw + 1) continue;
+      let clipped = false;
+      for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        if (scrollable(parent)) { clipped = true; break; }
+      }
+      if (!clipped) {
+        const tag = el.tagName.toLowerCase();
+        const cls = (el.className && typeof el.className === 'string' ? el.className : '').split(' ').filter(Boolean).slice(0, 3).join('.');
+        offenders.push(`${tag}${cls ? '.' + cls : ''} right=${Math.round(rect.right)} w=${Math.round(rect.width)} text=${(el.textContent || '').trim().slice(0, 24)}`);
+      }
+      if (offenders.length >= 6) break;
+    }
+  }
+  // antd 会给两字中文按钮自动插空格（「关 闭」）；ConfigProvider 关掉后不应再出现。
+  const spacedButtons = [];
+  for (const button of document.querySelectorAll('.ant-btn')) {
+    const text = (button.textContent || '').trim();
+    if (/^[\\u4e00-\\u9fa5]\\s[\\u4e00-\\u9fa5]$/.test(text)) spacedButtons.push(text);
+  }
+  // 操作列按钮被挤成一列排开，是列宽不足最直观的症状。
+  let actionRows = 0, actionSample = '';
+  for (const cell of document.querySelectorAll('.ant-table-tbody .ant-table-cell')) {
+    const buttons = cell.querySelectorAll('.ant-btn');
+    if (buttons.length < 2) continue;
+    const tops = new Set([...buttons].map((b) => Math.round(b.getBoundingClientRect().top)));
+    if (tops.size > actionRows) {
+      actionRows = tops.size;
+      actionSample = (cell.textContent || '').trim().slice(0, 40);
+    }
+  }
+  return { overflow, offenders, spacedButtons: [...new Set(spacedButtons)], actionRows, actionSample };
+}
+"""
+
+
+async def check_layout(page, view: str, marker: str, label: str, issues: list, enforce_action_rows: bool) -> dict:
+    await page.goto(f"{page.url.split('#')[0]}#/{view}", wait_until="domcontentloaded")
+    await page.locator(".console-content", has_text=marker).first.wait_for(timeout=15000)
+    # 表格与卡片按需渲染，等一拍让布局稳定，避免量到过渡中的宽度。
+    await page.wait_for_timeout(350)
+    probe = await page.evaluate(LAYOUT_PROBE)
+    if probe["overflow"] > 1:
+        issues.append(f"{label} #/{view} 页面横向溢出 {probe['overflow']}px：{' | '.join(probe['offenders']) or '未定位到具体元素'}")
+    if probe["spacedButtons"]:
+        issues.append(f"{label} #/{view} 两字中文按钮被插入空格：{'、'.join(probe['spacedButtons'])}")
+    # 只在桌面宽度断言折行：390 下操作按钮堆成两三行是宽度所限的合理结果，不算缺陷。
+    if enforce_action_rows and probe["actionRows"] > 1:
+        issues.append(f"{label} #/{view} 操作列按钮折成 {probe['actionRows']} 行：{probe['actionSample']}")
+    return probe
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -149,6 +234,20 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("会商视图未渲染")
         result["meeting"] = True
 
+        # 布局回归：桌面与 390×844 各扫一遍表格密集页。视口用 set_viewport_size
+        # 复用同一个 page，避免新开上下文丢掉内存里的访问令牌。
+        layout_issues: list[str] = []
+        action_rows = {}
+        for view, marker in LAYOUT_VIEWS.items():
+            probe = await check_layout(page, view, marker, "1440×900", layout_issues, True)
+            action_rows[view] = probe["actionRows"]
+        await page.set_viewport_size({"width": 390, "height": 844})
+        for view, marker in LAYOUT_VIEWS.items():
+            await check_layout(page, view, marker, "390×844", layout_issues, False)
+        await page.set_viewport_size({"width": 1440, "height": 900})
+        result["layout_issues"] = layout_issues
+        result["action_rows"] = action_rows
+
         # 顶栏常驻入口直接进全屏大屏，整屏只有三维画面。
         await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
         await page.wait_for_timeout(600)
@@ -197,6 +296,8 @@ def main() -> None:
                 raise SystemExit(f"浏览器控制台错误：{summary['console_errors']}")
             if summary["metrics_status"] != 200 or not summary["metrics_has_http"]:
                 raise SystemExit("指标接口校验失败")
+            if summary["layout_issues"]:
+                raise SystemExit("布局回归：" + "\n".join(summary["layout_issues"]))
         finally:
             if not args.keep_server:
                 process.terminate()

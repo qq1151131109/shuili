@@ -195,9 +195,9 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
         <div className="alarm-desktop-table"><Table<AlarmRecord> rowKey="id" loading={alarms.isLoading} pagination={false} dataSource={invalidFilter ? [] : rows} scroll={{ x: 900 }} onRow={(row) => ({ onClick: () => showDetail(row.id) })} rowClassName="clickable-row" rowSelection={canAck ? { selectedRowKeys: selectedKeys, onChange: (keys) => setSelection({ query, keys }) } : undefined} locale={{ emptyText: alarms.isError ? '请求失败，请重试' : '当前筛选下暂无预警' }} columns={[
           { title: '级别', dataIndex: 'level', width: 80, render: levelTag },
           { title: '测站 / 内容', render: (_: unknown, row) => <><strong>{stationName(row)}</strong><div>#{row.id} · {row.message}</div></> },
-          { title: '触发值', render: (_: unknown, row) => valueText(row) },
+          { title: '触发值', width: 108, render: (_: unknown, row) => valueText(row) },
           { title: '触发时间', dataIndex: 'triggered_at', render: formatBusinessTime },
-          { title: '状态', dataIndex: 'status', render: statusTag }, { title: '操作', render: (_: unknown, row) => actions(row) },
+          { title: '状态', dataIndex: 'status', render: statusTag }, { title: '操作', width: 244, render: (_: unknown, row) => actions(row) },
         ]} /></div>
         <div className="alarm-mobile-list">{!invalidFilter && rows.map((row) => <Card className="alarm-mobile-card" size="small" key={row.id}>
           <Space wrap>{canAck && <Checkbox aria-label={`选择预警${row.id}`} checked={selectedKeys.includes(row.id)} onChange={(event) => setSelection({ query, keys: event.target.checked ? [...selectedKeys, row.id] : selectedKeys.filter((id) => id !== row.id) })} />}{levelTag(row.level)}{statusTag(row.status)}<span>#{row.id}</span></Space>
