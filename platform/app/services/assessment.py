@@ -25,6 +25,7 @@ from ..models import (
     Hazard,
     InspectionTask,
     MaintenanceOrder,
+    MANUAL_SOURCE,
     Measurement,
     Station,
 )
@@ -208,7 +209,10 @@ def _item(
 def completeness_counts(
     db: Session, site_ids: list[int], begin: datetime, finish: datetime
 ) -> dict[tuple[int, int, str], int]:
-    """一次聚合多座水库的到报点数，供多库排名复用，避免每库各扫一遍窗口。"""
+    """一次聚合多座水库的到报点数，供多库排名复用，避免每库各扫一遍窗口。
+
+    只统计遥测到报：人工观测是补测，不是设备上报，计入会虚增考核分。
+    """
     if not site_ids:
         return {}
     rows = db.execute(
@@ -218,6 +222,7 @@ def completeness_counts(
             Measurement.ts >= begin,
             Measurement.ts < finish,
             Measurement.quality == "ok",
+            Measurement.source != MANUAL_SOURCE,
         )
         .group_by(Measurement.site_id, Measurement.station_id, Measurement.metric)
     ).all()

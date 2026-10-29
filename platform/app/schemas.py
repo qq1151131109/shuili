@@ -208,6 +208,49 @@ class MeasurementOut(ORMModel):
     source: str
 
 
+class ManualObservationIn(BaseModel):
+    """人工观测录入：补自动化设备覆盖不到的观测项。"""
+
+    site_id: int
+    station_id: int
+    metric: str
+    value: float = Field(allow_inf_nan=False)
+    ts: datetime | None = None
+    weather: str = Field(default="", max_length=64)
+    note: str = Field(default="", max_length=500)
+    photo_url: str = Field(default="", max_length=255)
+
+
+class ManualObservationOut(BaseModel):
+    id: int
+    site_id: int
+    station_id: int
+    station_name: str
+    metric: str
+    metric_label: str
+    unit: str
+    ts: datetime
+    value: float
+    quality: str
+    source: str
+    observer: str
+    weather: str = ""
+    note: str = ""
+    photo_url: str = ""
+
+
+class ManualObservationAlarm(BaseModel):
+    id: int
+    level: int
+    message: str
+
+
+class ManualObservationCreatedOut(ManualObservationOut):
+    """录入结果：同时返回该次观测触发的新预警，便于页面即时提示。"""
+
+    alarms: list[ManualObservationAlarm] = []
+
+
 class Sl651In(BaseModel):
     hex: str
     source: str = "sl651"

@@ -137,6 +137,11 @@ class StationInstrument(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
+# 人工观测来源标记：与遥测同写 measurements 主链，但不代表设备到报，
+# 不计入到报率、不刷新测站在线状态。
+MANUAL_SOURCE = "manual"
+
+
 class Measurement(Base):
     """监测数据，只追加。quality: ok/suspect/bad。"""
 

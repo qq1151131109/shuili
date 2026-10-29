@@ -53,6 +53,7 @@ from .api import (
     intrusion,
     knowledge,
     management,
+    manual,
     matrix,
     operations,
     quality,
@@ -331,6 +332,7 @@ def create_app() -> FastAPI:
         termite.router,
         intrusion.router,
         dambreak.router,
+        manual.router,
     ):
         app.include_router(router)
 

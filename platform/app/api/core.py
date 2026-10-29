@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
 from ..db import get_db
-from ..models import Alarm, DispatchOrder, EmergencyEvent, Hazard, InspectionTask, Measurement, Site, Station, User
+from ..models import Alarm, DispatchOrder, EmergencyEvent, Hazard, InspectionTask, MANUAL_SOURCE, Measurement, Site, Station, User
 from ..schemas import (
     MeasurementOut,
     OverviewOut,
@@ -792,6 +792,8 @@ def monitoring_completeness(
                 Measurement.metric == station.metric,
                 Measurement.ts >= cutoff,
                 Measurement.quality == "ok",
+                # 人工观测是补测，不是设备到报，不能抬高到报率
+                Measurement.source != MANUAL_SOURCE,
             )
         ) or 0
         latest = db.execute(
@@ -831,5 +833,5 @@ def monitoring_completeness(
         "average_rate": average,
         "stations": rows,
         "video_stations_excluded": len(all_stations) - len(stations),
-        "note": "视频水尺/视频监控不计入遥测到报率；实际样本只统计质量正常的观测，超采样按 100% 计。",
+        "note": "视频水尺/视频监控不计入遥测到报率；实际样本只统计质量正常的自动观测，人工观测单独记录、不抬高到报率，超采样按 100% 计。",
     }

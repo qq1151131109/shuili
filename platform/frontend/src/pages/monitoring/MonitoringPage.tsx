@@ -14,6 +14,7 @@ import { RainfallGrid, type RainfallBbox, type RainfallGridPoint, type RainfallG
 import { grade24h } from './rainfall-grade';
 import { enumLabel, formatBusinessTime, formatValue } from '../../utils/display';
 import { StationComparison } from './StationComparison';
+import { ManualObservationModal } from './ManualObservationModal';
 import { SafetyAnalysis } from './SafetyAnalysis';
 import { businessTimestamp, monitoringStations, monitoringWindow, stationSummary } from './comparison';
 
@@ -103,6 +104,9 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
     setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set('hours', String(value)); return next; });
   }
   const [rawOpen, setRawOpen] = React.useState(false);
+  const [manualOpen, setManualOpen] = React.useState(false);
+  // 人工观测由技术员/巡查员现场实测录入，查看员只能看。
+  const canObserve = user?.role === 'admin' || user?.role === 'manager' || user?.role === 'inspector';
   const [rainMethod, setRainMethod] = React.useState<'arithmetic' | 'thiessen'>('arithmetic');
   const [sortByRisk, setSortByRisk] = React.useState(false);
   const [exporting, setExporting] = React.useState(false);
@@ -335,7 +339,14 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
       message.error(error instanceof Error ? error.message : '扫描标记失败');
     }
   }
-  return <div className="page-wrap"><PageHeader title={kind === 'rain' ? '水情监测' : '安全监测'} description={description} extra={<Space wrap>{view === 'detail' && <Select aria-label="选择监测测站" value={selected?.id} onChange={setStationId} options={candidates.map((item: Station) => ({ value: item.id, label: item.name }))} placeholder="选择测站" style={{ minWidth: 180 }} />}<Select aria-label="监测时间范围" value={hours} onChange={setHours} options={RANGES} style={{ minWidth: 140 }} />{view === 'detail' && <Button onClick={() => setRawOpen(true)} disabled={!selected}>原始报文</Button>}</Space>} />
+  return <div className="page-wrap"><PageHeader title={kind === 'rain' ? '水情监测' : '安全监测'} description={description} extra={<Space wrap>{view === 'detail' && <Select aria-label="选择监测测站" value={selected?.id} onChange={setStationId} options={candidates.map((item: Station) => ({ value: item.id, label: item.name }))} placeholder="选择测站" style={{ minWidth: 180 }} />}<Select aria-label="监测时间范围" value={hours} onChange={setHours} options={RANGES} style={{ minWidth: 140 }} />{view === 'detail' && <Button onClick={() => setRawOpen(true)} disabled={!selected}>原始报文</Button>}{canObserve && <Button onClick={() => setManualOpen(true)}>人工观测录入</Button>}</Space>} />
+    <ManualObservationModal
+      open={manualOpen}
+      siteId={siteId}
+      stations={candidates}
+      defaultStationId={selected?.id}
+      onClose={() => setManualOpen(false)}
+    />
     <div className="monitor-view-controls"><Segmented aria-label="监测展示方式" value={view} onChange={(value) => setView(String(value))} options={[{ label: '全站同屏', value: 'all' }, { label: '单站分析', value: 'detail' }]} /><Space wrap>{view === 'all' && <Segmented size="small" aria-label="测站排序" value={sortByRisk ? 'risk' : 'default'} onChange={(value) => setSortByRisk(value === 'risk')} options={[{ label: '默认排序', value: 'default' }, { label: '按风险排序', value: 'risk' }]} />}<Typography.Text type={observationStale ? 'danger' : 'secondary'}>{candidates.length} 个测站 · 仅统计质量正常观测 · {latestObservationAt ? `最新观测 ${formatBusinessTime(latestObservationAt)}（${latestObservationAgeMin} 分钟前）` : '暂无到报记录'}</Typography.Text><Button size="small" loading={exporting} onClick={() => void exportWindow()}>导出时段 CSV</Button><Button size="small" onClick={() => { setClock(Date.now()); void queryClient.invalidateQueries({ queryKey: ['series', siteId] }); }}>刷新观测</Button></Space></div>
     <div className="monitor-conclusion" role="status" aria-label="水情结论">
       {conclusionItems.map((item, index) => (

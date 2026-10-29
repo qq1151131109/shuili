@@ -15,6 +15,7 @@ from ...models import (
     DikeSegment,
     Hazard,
     InspectionTask,
+    MANUAL_SOURCE,
     Measurement,
     RiskSource,
     Site,
@@ -135,17 +136,17 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
     quality_rows = []
     charts = []
     for station in stations:
-        values = [
-            m.value
-            for m in db.scalars(
-                select(Measurement).where(
-                    Measurement.station_id == station.id,
-                    Measurement.ts >= start,
-                    Measurement.ts <= end,
-                    Measurement.quality == "ok",
-                )
-            ).all()
-        ]
+        # 统计量（最值/均值）含人工观测；到报率只算遥测，避免人工补数虚增完整率。
+        rows_all = db.execute(
+            select(Measurement.value, Measurement.source).where(
+                Measurement.station_id == station.id,
+                Measurement.ts >= start,
+                Measurement.ts <= end,
+                Measurement.quality == "ok",
+            )
+        ).all()
+        values = [row.value for row in rows_all]
+        remote_count = sum(1 for row in rows_all if row.source != MANUAL_SOURCE)
         measurement_count += len(values)
         station_stats.append(
             {
@@ -160,15 +161,15 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
         )
         interval = max(1, station.expected_interval_minutes or 60)
         expected = max(1, int(days * 24 * 60 / interval))
-        completeness = round(len(values) / expected, 4) if expected else 0.0
+        completeness = round(remote_count / expected, 4) if expected else 0.0
         quality_rows.append(
             {
                 "name": station.name,
                 "metric": station.metric,
                 "interval": interval,
                 "expected": expected,
-                "actual": len(values),
-                "missing": max(0, expected - len(values)),
+                "actual": remote_count,
+                "missing": max(0, expected - remote_count),
                 "completeness": completeness,
             }
         )
