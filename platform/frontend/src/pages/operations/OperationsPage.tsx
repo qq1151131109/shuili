@@ -402,8 +402,8 @@ export function OperationsPage() {
                       <QueryFailureText label="平台巡检计划" query={checks} />
                       <Table rowKey="id" pagination={{ pageSize: 5 }} dataSource={checks.data || []} columns={[
                         { title: '计划', dataIndex: 'name' }, { title: '频率', dataIndex: 'frequency', width: 64, render: text }, { title: '负责人', dataIndex: 'assignee', width: 108, render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', width: 76, render: text },
-                        { title: '操作', width: 150, render: (_: unknown, row: any) => (
-                          <Space size={0} wrap>
+                        { title: '操作', width: 196, render: (_: unknown, row: any) => (
+                          <Space size={0} wrap={false}>
                             {canEdit && <Button type="link" size="small" onClick={() => openCheck(row)}>编辑</Button>}
                             {canEdit && <Button type="link" size="small" onClick={() => { setRunningCheck(row); runForm.setFieldsValue({ result: undefined, findings: '', duration_minutes: undefined }); }}>执行</Button>}
                             <Button type="link" size="small" onClick={() => setRunHistoryFor(row)}>历史</Button>
