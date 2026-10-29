@@ -14,6 +14,8 @@
                 <div><dt>编号</dt><dd>{{ object.code || '—' }}</dd></div>
                 <div><dt>状态</dt><dd :data-tone="object.tone">{{ statusLabel }}</dd></div>
                 <div v-if="object.risk_level"><dt>风险等级</dt><dd>{{ object.risk_level }}</dd></div>
+                <div v-if="object.last_at"><dt>最近巡检</dt><dd>{{ formatTime(object.last_at) }} · {{ object.last_by || '未记录' }}</dd></div>
+                <div v-if="object.last_status"><dt>巡检结果</dt><dd>{{ object.last_status }}</dd></div>
                 <div><dt>坐标</dt><dd>{{ coords }}</dd></div>
             </dl>
             <p class="rt-object-note">对象来自平台台账，坐标经站址配准后落到示意场景；不代表现场测绘位置。</p>
@@ -31,6 +33,11 @@ const props = defineProps({
 defineEmits(['close'])
 
 const kindLabel = computed(() => objectKindLabel(props.object?.kind))
+const timeFormatter = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+function formatTime(value) {
+    const stamp = new Date(value)
+    return Number.isNaN(stamp.getTime()) ? String(value) : timeFormatter.format(stamp)
+}
 const coords = computed(() => {
     const lon = Number(props.object?.lon)
     const lat = Number(props.object?.lat)

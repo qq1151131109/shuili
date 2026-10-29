@@ -41,9 +41,11 @@
             <div class="rt-tool-row">
                 <button type="button" class="rt-tool-toggle" :aria-pressed="tools.seepageOn" data-testid="tool-seepage" @click="set('seepageOn', !tools.seepageOn)">渗流剖面</button>
                 <button type="button" class="rt-tool-toggle" :aria-pressed="tools.flowOn" data-testid="tool-flow" @click="set('flowOn', !tools.flowOn)">泄流粒子</button>
+                <button type="button" class="rt-tool-toggle" :aria-pressed="tools.trackOn" data-testid="tool-track" @click="set('trackOn', !tools.trackOn)">巡检轨迹</button>
                 <button type="button" class="rt-tool-toggle" :disabled="!videoUrl" :aria-pressed="tools.videoFusionOn" data-testid="tool-video-fusion" @click="set('videoFusionOn', !tools.videoFusionOn)">视频融合</button>
             </div>
             <p v-if="tools.seepageOn" class="rt-tool-hint">按渗压测点插值的示意剖面，非实测渗流场。</p>
+            <p v-if="tools.trackOn" class="rt-tool-hint">近 48 小时巡检记录按台账坐标示意配准，不是实测 GPS 原始轨迹。</p>
             <p v-if="!videoUrl" class="rt-tool-hint">未配置视频源，无法投影；接入网关后在站址配置补流地址。</p>
             <p v-else-if="tools.videoFusionOn" class="rt-tool-hint">视频投影位置需现场标定，当前为示意贴面。</p>
             <p class="rt-tool-hint" data-testid="base-layer-status">实景底板：{{ baseLayerText }}</p>
@@ -65,7 +67,7 @@ const props = defineProps({
 const emit = defineEmits(['update:tools', 'clear-measure', 'play-inundation'])
 const open = ref(false)
 
-const activeCount = computed(() => ['sliceOn', 'measureOn', 'elevationOn', 'inundationOn', 'seepageOn', 'flowOn', 'videoFusionOn']
+const activeCount = computed(() => ['sliceOn', 'measureOn', 'elevationOn', 'inundationOn', 'seepageOn', 'flowOn', 'videoFusionOn', 'trackOn']
     .filter((key) => props.tools[key]).length)
 const baseLayerText = computed(() => {
     if (!props.baseLayer) return '未检测'

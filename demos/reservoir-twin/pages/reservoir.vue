@@ -37,6 +37,7 @@
                     :objects="objects"
                     :tools="tools"
                     :seepage="seepageStations"
+                    :track="trackPoints"
                     :base-layer="SITE_CONFIG.baseLayer"
                     :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl }"
                     :compact="embedded"
@@ -202,8 +203,9 @@ import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
-import { projectObjects } from '../common/geo.js'
+import { createProjector, projectObjects } from '../common/geo.js'
 import { faceY, layoutExtraStations } from '../common/stationLayout.js'
+import { terrainHeight } from '../common/terrain.js'
 
 const initialTarget = [-48, 22, -145]
 // 相机落点必须绑定稳定引用：模板里写数组字面量时，每次重渲染（时钟 250ms 一次、
@@ -322,6 +324,7 @@ const tools = reactive({
     seepageOn: false,
     flowOn: true,
     videoFusionOn: false,
+    trackOn: false,
 })
 const measureResult = ref(null)
 const elevationAt = ref(null)
@@ -433,6 +436,25 @@ const platformAlarms = computed(() => {
             return { ...alarm, stationId: station?.id || '', stationName: station?.name || '' }
         })
         .filter((alarm) => alarm.stationId)
+})
+/** 巡检轨迹：把近 48 小时有坐标的巡检记录按台账配准落到示意地形上。 */
+const trackPoints = computed(() => {
+    const track = inspection.value?.track || []
+    if (!track.length) return []
+    const project = createProjector(SITE_CONFIG.geoAnchor)
+    const points = []
+    for (const item of track) {
+        const point = project(Number(item.lon), Number(item.lat))
+        if (!point) continue
+        points.push({
+            x: point.x,
+            y: terrainHeight(point.x, point.z) + 1.2,
+            z: point.z,
+            status: item.status,
+            recordedAt: item.recorded_at,
+        })
+    }
+    return points
 })
 /** 渗流剖面：把渗压测点按 z 排到下游坝坡上插值，明确是示意剖面。 */
 const seepageStations = computed(() => allStations.value
@@ -621,7 +643,16 @@ function applyTwinContext(context) {
             risk_level: hazard.severity,
             detail: `隐患 · ${hazard.severity} · ${hazard.status} · ${hazard.point_name || '未关联巡检点'}`,
         }))
-    objects.value = projectObjects([...(context.objects || []), ...hazardObjects], SITE_CONFIG.geoAnchor)
+    // 巡检点带上最近一次记录，对象卡片才能回答“上次谁来过、结果如何”。
+    const lastByPoint = new Map((context.inspection?.points || []).map((item) => [Number(item.point_id), item]))
+    const platformObjects = (context.objects || []).map((item) => {
+        if (item.kind !== 'inspection') return item
+        const last = lastByPoint.get(Number(item.id))
+        return last
+            ? { ...item, last_status: last.last_status, last_at: last.last_at, last_by: last.last_by }
+            : item
+    })
+    objects.value = projectObjects([...platformObjects, ...hazardObjects], SITE_CONFIG.geoAnchor)
     const built = buildTimeline(context)
     timeline.frames = built.frames
     timeline.nowIndex = built.nowIndex

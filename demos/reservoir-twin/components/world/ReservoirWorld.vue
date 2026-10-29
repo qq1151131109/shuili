@@ -35,6 +35,7 @@ const props = defineProps({
     objects: { type: Array, default: () => [] },
     tools: { type: Object, default: () => ({}) },
     seepage: { type: Array, default: () => [] },
+    track: { type: Array, default: () => [] },
     baseLayer: { type: Object, default: () => ({}) },
     videoFusion: { type: Object, default: () => ({ enabled: false, url: '' }) },
 })
@@ -678,6 +679,49 @@ function updateInundation() {
     inundationMesh.material.uniforms.uLevel.value = y
 }
 
+let trackLayer = null
+
+/** 巡检轨迹：按台账坐标配准到示意地形，虚线只表达先后顺序，不是实测 GPS 原始点。 */
+function buildTrack() {
+    if (trackLayer) {
+        disposeNode(trackLayer)
+        root.remove(trackLayer)
+        trackLayer = null
+    }
+    const points = Array.isArray(props.track) ? props.track : []
+    if (!points.length) return
+    trackLayer = new THREE.Group()
+    trackLayer.name = 'inspection-track-illustrative'
+    const vectors = points.map((item) => new THREE.Vector3(item.x, item.y, item.z))
+    if (vectors.length > 1) {
+        const line = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(vectors),
+            new THREE.LineDashedMaterial({
+                color: '#ffd166',
+                dashSize: 1.5,
+                gapSize: 1.1,
+                transparent: true,
+                opacity: 0.85,
+                depthTest: false,
+            }),
+        )
+        line.computeLineDistances()
+        line.renderOrder = 26
+        trackLayer.add(line)
+    }
+    for (const vector of vectors) {
+        const dot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.4, 8, 6),
+            new THREE.MeshBasicMaterial({ color: '#ffd166', depthTest: false, transparent: true, opacity: 0.9 }),
+        )
+        dot.position.copy(vector)
+        dot.renderOrder = 27
+        trackLayer.add(dot)
+    }
+    trackLayer.visible = Boolean(props.tools?.trackOn)
+    root.add(trackLayer)
+}
+
 function buildSeepage() {
     if (seepageLayer) {
         disposeNode(seepageLayer)
@@ -1159,6 +1203,7 @@ onMounted(async () => {
     buildInundation()
     buildFlowParticles()
     buildSeepage()
+    buildTrack()
     applyClipping()
     syncBaseLayer()
     syncVideoFusion()
@@ -1303,9 +1348,11 @@ watch(() => props.tools, () => {
     applyClipping()
     updateInundation()
     if (seepageLayer) seepageLayer.visible = Boolean(props.tools?.seepageOn)
+    if (trackLayer) trackLayer.visible = Boolean(props.tools?.trackOn)
     if (canvasEl) canvasEl.style.cursor = props.tools?.measureOn ? 'crosshair' : ''
 }, { deep: true })
 watch(() => props.seepage, buildSeepage, { deep: true })
+watch(() => props.track, buildTrack, { deep: true })
 watch(() => props.baseLayer, syncBaseLayer, { deep: true })
 watch(() => props.videoFusion, syncVideoFusion, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
