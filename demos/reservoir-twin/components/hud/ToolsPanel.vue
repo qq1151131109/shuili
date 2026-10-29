@@ -49,6 +49,26 @@
             <p v-if="!videoUrl" class="rt-tool-hint">未配置视频源，无法投影；接入网关后在站址配置补流地址。</p>
             <p v-else-if="tools.videoFusionOn" class="rt-tool-hint">视频投影位置需现场标定，当前为示意贴面。</p>
             <p class="rt-tool-hint" data-testid="base-layer-status">实景底板：{{ baseLayerText }}</p>
+            <p class="rt-tool-hint" data-testid="dem-status">DEM 高程：{{ demText }}</p>
+            <details class="rt-tool-sub" data-testid="model-registry">
+                <summary>模型与数据来源（{{ modelList.length }}）</summary>
+                <ul>
+                    <li v-for="model in modelList" :key="model.id" :data-status="model.status">
+                        <span>{{ model.name }}</span>
+                        <em>{{ model.engine }} · {{ statusLabel(model.status) }}</em>
+                    </li>
+                </ul>
+                <p>{{ modelNote }}</p>
+            </details>
+            <details class="rt-tool-sub" data-testid="standards-info">
+                <summary>标准与坐标系</summary>
+                <p>{{ coordinateText }}</p>
+                <ul>
+                    <li v-for="item in standards" :key="item.code"><b>{{ item.code }}</b> {{ item.name }}：{{ item.our_state }}</li>
+                </ul>
+                <p v-if="assetCount">资产台账 {{ assetCount }} 项<template v-if="overdueCount"> · {{ overdueCount }} 项到期未检</template>；资产表只有文字位置，暂不上图。</p>
+                <p v-else>资产台账暂无记录。</p>
+            </details>
         </div>
     </details>
 </template>
@@ -62,6 +82,10 @@ const props = defineProps({
     elevation: { type: Number, default: null },
     videoUrl: { type: String, default: '' },
     baseLayer: { type: Object, default: null },
+    dem: { type: Object, default: null },
+    models: { type: Object, default: null },
+    metadata: { type: Object, default: null },
+    assets: { type: Array, default: () => [] },
     inundationPlaying: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:tools', 'clear-measure', 'play-inundation'])
@@ -71,9 +95,35 @@ const activeCount = computed(() => ['sliceOn', 'measureOn', 'elevationOn', 'inun
     .filter((key) => props.tools[key]).length)
 const baseLayerText = computed(() => {
     if (!props.baseLayer) return '未检测'
-    if (props.baseLayer.loaded) return `已加载 ${props.baseLayer.label || ''}`.trim()
+    if (props.baseLayer.loaded) {
+        const kind = props.baseLayer.kind === '3d-tiles' ? '3D Tiles' : 'GLB'
+        const tiles = Number.isFinite(props.baseLayer.tiles) ? ` · ${props.baseLayer.tiles} 块瓦片` : ''
+        const failed = props.baseLayer.failed ? ` · ${props.baseLayer.failed} 块失败` : ''
+        return `已加载 ${kind} · ${props.baseLayer.label || ''}${tiles}${failed}`.trim()
+    }
     return props.baseLayer.reason || '未配置，当前为示意地形'
 })
+const demText = computed(() => {
+    if (!props.dem) return '未检测'
+    if (props.dem.loaded) {
+        return `${props.dem.label || 'DEM 底板'} · 高程 ${props.dem.minElevation}~${props.dem.maxElevation} m`
+    }
+    return props.dem.reason || '未配置，当前为程序化示意地形'
+})
+const modelList = computed(() => (Array.isArray(props.models?.models) ? props.models.models : []))
+const modelNote = computed(() => props.models?.note || '模型清单只描述场景内实际参与计算的模型，未配置的照实标注。')
+const standards = computed(() => (Array.isArray(props.metadata?.standards) ? props.metadata.standards : []))
+const coordinateText = computed(() => {
+    const coordinate = props.metadata?.coordinate
+    if (!coordinate) return '坐标系：未返回'
+    return `${coordinate.input_crs} → ${coordinate.transform}；${coordinate.note}`
+})
+const assetCount = computed(() => props.assets.length)
+const overdueCount = computed(() => props.assets.filter((asset) => asset.check_overdue).length)
+const STATUS_LABEL = { ready: '可用', calibrated: '已率定', manual: '人工参数', unconfigured: '未配置', 'no-data': '无数据' }
+function statusLabel(status) {
+    return STATUS_LABEL[status] || status || '未知'
+}
 
 function set(key, value) {
     emit('update:tools', { ...props.tools, [key]: value })

@@ -25,6 +25,9 @@
             <div v-if="station.videoCompare"><dt>视频水尺</dt><dd data-testid="detail-video-compare">{{ videoCompareText }}</dd></div>
             <div><dt>数据来源</dt><dd>{{ station.source || (mode === 'platform' ? '平台 API' : '本地演示计算') }}</dd></div>
         </dl>
+        <dl v-if="evidence.length" class="rt-detail-meta rt-detail-evidence" data-testid="detail-evidence">
+            <div v-for="row in evidence" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+        </dl>
         <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
         <p class="rt-detail-note">{{ mode === 'platform'
             ? '读数来自平台 API；三维位置与场景为示意，未接入点位标注“示意”。过程线为平台最近样本，不用于调度决策。'
@@ -73,6 +76,30 @@ const lastPoint = computed(() => points.value[points.value.length - 1])
 const minText = computed(() => Math.min(...values.value).toFixed(props.station.decimals ?? 2))
 const maxText = computed(() => Math.max(...values.value).toFixed(props.station.decimals ?? 2))
 const limitText = computed(() => props.limits?.warn === undefined ? '未设置' : `${props.limits.warn} / ${props.limits.danger} ${props.station.unit}`)
+// 证据链：站码、基面、精度、仪器与最近样本时序，回答“这个数从哪来”。
+const evidence = computed(() => {
+    const platform = props.station.platform
+    if (!platform) return []
+    const rows = []
+    const lineage = platform.lineage || {}
+    if (lineage.telemetry_code) rows.push({ label: '遥测站码', value: lineage.telemetry_code })
+    if (lineage.datum) rows.push({ label: '高程基面', value: lineage.datum })
+    if (platform.elevation != null) rows.push({ label: '站址高程', value: `${platform.elevation} m` })
+    if (lineage.accuracy) rows.push({ label: '标称精度', value: lineage.accuracy })
+    const instrument = platform.instrument
+    if (instrument) {
+        const parts = [instrument.name, instrument.model, instrument.serial_no].filter(Boolean)
+        rows.push({ label: '仪器', value: parts.join(' / ') || '已登记' })
+        if (instrument.calibration_valid_until) {
+            rows.push({ label: '检定有效期', value: instrument.calibration_valid_until })
+        }
+    }
+    if (lineage.latest_sample_ts) {
+        rows.push({ label: '最近样本', value: `${lineage.latest_sample_ts}${lineage.latest_sample_quality ? `（${lineage.latest_sample_quality}）` : ''}` })
+    }
+    return rows
+})
+
 const videoCompareText = computed(() => {
     const item = props.station.videoCompare
     if (!item) return ''

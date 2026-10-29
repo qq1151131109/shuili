@@ -18,10 +18,10 @@
                 </div>
                 <p>{{ row.detail }}</p>
                 <ul v-if="row.series.length > 1">
-                    <li v-for="item in row.series" :key="item.station_id">
+                    <li v-for="item in row.series" :key="item.station_id" :data-outlier="item.outlier ? 'true' : null">
                         <span>{{ item.name }}</span>
                         <span>{{ item.value }} {{ row.unit }}</span>
-                        <em>权重 {{ item.weight }}</em>
+                        <em>权重 {{ item.weight }}<template v-if="item.outlier"> · 离群降权</template></em>
                     </li>
                 </ul>
             </div>
@@ -55,7 +55,9 @@ const rows = computed(() => METRICS.map((metric) => {
         value: Number(item.value).toFixed(metric.digits),
         confidence: item.confidence,
         tone: item.confidence >= 0.7 ? 'normal' : item.confidence >= 0.4 ? 'warn' : 'danger',
-        detail: `${item.stations} 站参与 · 最大离散 ${Number(item.spread).toFixed(metric.digits)} ${item.unit || metric.unit}`,
+        detail: `${item.stations} 站参与 · 最大离散 ${Number(item.spread).toFixed(metric.digits)} ${item.unit || metric.unit}`
+            + (item.sigma != null ? ` · σ ${item.sigma}` : '')
+            + (item.outliers ? ` · ${item.outliers} 站离群降权` : ''),
         series: Array.isArray(item.series) ? item.series : [],
     }
 }).filter(Boolean))

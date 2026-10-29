@@ -6,8 +6,18 @@
 import * as THREE from 'three'
 import { nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useTresContext, useLoop } from '@tresjs/core'
-import { SCENE, TERRAIN_BOUNDS, createTerrain, getHeightTexture, terrainHeight } from '../../common/terrain'
-import { createWaterMaterial, createWaterSurface } from '../../common/water'
+import {
+    SCENE,
+    TERRAIN_BOUNDS,
+    applyDemToTerrain,
+    createTerrain,
+    getHeightTexture,
+    HEIGHT_TEXTURE_MIN,
+    HEIGHT_TEXTURE_SPAN,
+    loadDem,
+    terrainHeight,
+} from '../../common/terrain'
+import { applyWaterHeightSource, createWaterMaterial, createWaterSurface } from '../../common/water'
 import { createDam } from '../../common/dam'
 import { createLandscape } from '../../common/landscape'
 import { createWeatherEffects, environmentStyle } from '../../common/environment'
@@ -37,9 +47,10 @@ const props = defineProps({
     seepage: { type: Array, default: () => [] },
     track: { type: Array, default: () => [] },
     baseLayer: { type: Object, default: () => ({}) },
+    dem: { type: Object, default: () => ({}) },
     videoFusion: { type: Object, default: () => ({ enabled: false, url: '' }) },
 })
-const emit = defineEmits(['select', 'select-object', 'measure', 'elevation', 'base-layer'])
+const emit = defineEmits(['select', 'select-object', 'measure', 'elevation', 'base-layer', 'dem'])
 
 const { scene, camera, controls, renderer } = useTresContext()
 const { onBeforeRender } = useLoop()
@@ -519,6 +530,7 @@ let measureLayer = null
 const measurePoints = []
 let seepageLayer = null
 let inundationMesh = null
+let demState = null
 let flowPoints = null
 let clipPlane = null
 let lastElevationAt = 0
@@ -625,6 +637,8 @@ function buildInundation() {
                     TERRAIN_BOUNDS.maxZ,
                 ),
             },
+            uElevMin: { value: HEIGHT_TEXTURE_MIN },
+            uElevSpan: { value: HEIGHT_TEXTURE_SPAN },
             uColor: { value: new THREE.Color('#3aa7c9') },
         },
         vertexShader: `
@@ -640,6 +654,8 @@ function buildInundation() {
             uniform sampler2D uTex;
             uniform vec4 uBounds;
             uniform vec3 uColor;
+            uniform float uElevMin;
+            uniform float uElevSpan;
             varying vec2 vXZ;
             void main() {
                 vec2 uv = vec2(
@@ -647,7 +663,10 @@ function buildInundation() {
                     (vXZ.y - uBounds.y) / (uBounds.w - uBounds.y)
                 );
                 if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
-                float terrainY = texture2D(uTex, uv).r * 384.0 - 64.0;
+                // 高程纹理是 16 位打包在 R/G 两个通道，只读 R 会丢掉精度
+                vec2 packed = texture2D(uTex, uv).rg;
+                float elevation = uElevMin + ((packed.r * 65280.0 + packed.g * 255.0) / 65535.0) * uElevSpan;
+                float terrainY = (elevation - ${SCENE.datumElevation.toFixed(1)}) * 1.6;
                 if (terrainY > uLevel) discard;
                 gl_FragColor = vec4(uColor, 0.34);
             }
@@ -677,6 +696,48 @@ function updateInundation() {
     const y = SCENE.elevationToY(Number.isFinite(level) ? level : props.level)
     inundationMesh.position.y = y
     inundationMesh.material.uniforms.uLevel.value = y
+}
+
+/**
+ * DEM 高程底板：只在现场提供高程影像时启用，同时替换地形顶点、水面岸线判断和淹没遮罩；
+ * 未配置时保持程序化示意地形，并明确告知淹没范围是示意。
+ */
+async function syncDem() {
+    const config = props.dem || {}
+    const url = typeof config.url === 'string' ? config.url.trim() : ''
+    if (!url) {
+        emit('dem', { loaded: false, reason: '未配置 DEM，高程与淹没范围为程序化示意地形' })
+        return
+    }
+    if (demState?.url === url) return
+    try {
+        const dem = await loadDem(config)
+        if (!dem) return
+        demState?.dispose?.()
+        demState = dem
+        const span = Math.max(dem.maxElevation - dem.minElevation, 1e-6)
+        if (terrain) applyDemToTerrain(terrain, dem)
+        for (const mesh of [lakeMesh, riverMesh]) {
+            if (mesh) applyWaterHeightSource(mesh, { texture: dem.texture, minElevation: dem.minElevation, span })
+        }
+        if (inundationMesh) {
+            const uniforms = inundationMesh.material.uniforms
+            uniforms.uTex.value = dem.texture
+            uniforms.uElevMin.value = dem.minElevation
+            uniforms.uElevSpan.value = span
+            inundationMesh.name = 'inundation-dem'
+        }
+        emit('dem', {
+            loaded: true,
+            label: dem.label,
+            source: dem.source,
+            note: dem.note,
+            minElevation: dem.minElevation,
+            maxElevation: dem.maxElevation,
+        })
+    } catch (error) {
+        emit('dem', { loaded: false, reason: `DEM 加载失败：${error?.message || error}` })
+    }
 }
 
 let trackLayer = null
@@ -815,13 +876,45 @@ async function syncBaseLayer(distance = 0) {
         baseLayerGroup = scene
         baseLayerGroup.name = 'base-layer'
         root.add(baseLayerGroup)
-        emit('base-layer', { loaded: true, label: scene.userData.baseLayerLabel || config.label || level.url })
+        const label = scene.userData.baseLayerLabel || config.label || level.url
+        const kind = scene.userData.baseLayerKind || 'glb'
+        emit('base-layer', { loaded: true, kind, label })
+        if (scene.userData.tilesReady) {
+            scene.userData.tilesReady
+                .then((stats) => {
+                    if (baseLayerGroup !== scene) return
+                    emit('base-layer', {
+                        loaded: true,
+                        kind: '3d-tiles',
+                        label,
+                        tiles: stats.tiles,
+                        failed: stats.failed,
+                        skipped: stats.skipped,
+                        errors: stats.errors.slice(0, 3),
+                    })
+                })
+                .catch(() => {})
+        }
     } catch (error) {
         emit('base-layer', { loaded: false, label: config.label || '', reason: `实景底板加载失败：${error?.message || error}` })
     }
 }
 
 /** 视频融合：只有配置了视频地址并显式打开时才投影到坝面，不播放替代画面。 */
+/** 四角标定的视频贴面：按给定四个角直接构造四边形，不做透视校正。 */
+function quadFromCorners(corners) {
+    const points = corners.map((corner) => new THREE.Vector3(Number(corner.x) || 0, Number(corner.y) || 0, Number(corner.z) || 0))
+    const [a, b, c, d] = points
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+        a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z,
+        a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z,
+    ], 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0], 2))
+    geometry.computeVertexNormals()
+    return geometry
+}
+
 function syncVideoFusion() {
     const enabled = Boolean(props.videoFusion?.enabled)
     const url = String(props.videoFusion?.url || '')
@@ -844,12 +937,15 @@ function syncVideoFusion() {
         fusionVideo.src = url
         const texture = new THREE.VideoTexture(fusionVideo)
         texture.colorSpace = THREE.SRGBColorSpace
+        const corners = Array.isArray(props.videoFusion?.corners) ? props.videoFusion.corners : []
+        const calibrated = corners.length === 4 && corners.every((corner) => corner && Number.isFinite(Number(corner.x)))
         fusionPlane = new THREE.Mesh(
-            new THREE.PlaneGeometry(60, 34),
+            calibrated ? quadFromCorners(corners) : new THREE.PlaneGeometry(60, 34),
             new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
         )
-        fusionPlane.name = 'video-fusion-illustrative'
-        fusionPlane.position.set(0, 20, 74.5)
+        // 四角标定给的是画面四角在场景里的位置；没有标定时退回示意贴面，不假称已配准。
+        fusionPlane.name = calibrated ? 'video-fusion-calibrated' : 'video-fusion-illustrative'
+        if (!calibrated) fusionPlane.position.set(0, 20, 74.5)
         fusionPlane.renderOrder = 8
         root.add(fusionPlane)
     }
@@ -886,7 +982,8 @@ let hoverObjectKey = ''
 /** 对象落地高度：按上游库面/下游尾水分别取参考水位，坝体范围不低于坝顶，避免浮空或埋进坝体。 */
 function objectGroundY(x, z, waterYValue, tailYValue) {
     const reference = z > SCENE.dam.zToe ? tailYValue : waterYValue
-    let base = Math.max(terrainHeight(x, z), reference + 0.8)
+    const ground = demState ? SCENE.elevationToY(demState.elevationAt(x, z)) : terrainHeight(x, z)
+    let base = Math.max(ground, reference + 0.8)
     const onDam = z > SCENE.dam.zStart - 12 && z < SCENE.dam.zToe + 4 && Math.abs(x) < SCENE.dam.halfLength + 10
     if (onDam) base = Math.max(base, SCENE.dam.crestY + 1.2)
     return base + 1.4
@@ -1184,6 +1281,12 @@ function updateStationPoses(t) {
     }
 }
 
+watch(
+    () => props.dem,
+    () => { syncDem() },
+    { deep: true },
+)
+
 onMounted(async () => {
     raycaster = new THREE.Raycaster()
     pointerNdc = new THREE.Vector2()
@@ -1201,6 +1304,7 @@ onMounted(async () => {
     buildLevelBands()
     buildObjects()
     buildInundation()
+    syncDem()
     buildFlowParticles()
     buildSeepage()
     buildTrack()

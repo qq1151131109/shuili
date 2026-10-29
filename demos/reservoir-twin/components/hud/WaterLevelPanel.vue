@@ -50,6 +50,7 @@
                     <rect v-if="chart.forecastFrom !== null" :x="chart.forecastFrom" :y="chart.t" :width="Math.max(0, chart.w - chart.r - chart.forecastFrom)" :height="chart.plotH" fill="rgba(255,180,84,.07)" />
                     <line v-if="chart.floodY !== null" :x1="chart.l" :x2="chart.w - chart.r" :y1="chart.floodY" :y2="chart.floodY" stroke="rgba(255,180,84,.7)" stroke-width="1" stroke-dasharray="4 3" />
                     <text v-if="chart.floodY !== null" :x="chart.w - chart.r + 6" :y="chart.floodY + 3.5" class="rt-wl-tick" fill="#c9a06a">汛限 {{ floodText }}</text>
+                    <path v-if="chart.band" :d="chart.band" fill="rgba(255,180,84,.13)" data-testid="forecast-band" />
                     <path v-for="(d, i) in chart.areas" :key="`a${i}`" :d="d" fill="url(#rt-wl-fill)" />
                     <polyline v-for="(p, i) in chart.history" :key="`h${i}`" :points="p" fill="none" stroke="#6fd3c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
                     <polyline v-for="(p, i) in chart.forecast" :key="`f${i}`" :points="p" fill="none" stroke="#ffb454" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round" />
@@ -67,6 +68,11 @@
                 <li v-if="derived?.storage_ratio != null"><span>库容占比</span><b>{{ derived.storage_ratio }}%</b></li>
                 <li v-if="derived?.rain_capacity_mm != null"><span>可纳雨</span><b>{{ derived.rain_capacity_mm }} mm</b></li>
                 <li v-if="!compact && derived?.remaining_storage_wan_m3 != null"><span>剩余调蓄</span><b>{{ formatNumber(derived.remaining_storage_wan_m3, 0) }} 万 m³</b></li>
+                <li v-if="arrival" data-testid="forecast-arrival"><span>预报峰值</span><b>{{ arrival.peakText }}</b></li>
+                <li v-if="arrival?.flood" data-testid="forecast-flood-arrival" :data-tone="arrival.flood.over ? 'danger' : null">
+                    <span>{{ arrival.flood.over ? '预报超汛限' : '预报到汛限' }}</span><b>{{ arrival.flood.text }}</b>
+                </li>
+                <li v-if="arrival?.crest" data-testid="forecast-crest-arrival" data-tone="danger"><span>预报到坝顶</span><b>{{ arrival.crest.text }}</b></li>
                 <li v-if="derived && derived.rain_capacity_mm == null" class="is-muted"><span>纳雨能力</span><b>未配置库容曲线</b></li>
                 <li v-if="!derived" class="is-muted"><span>派生量</span><b>平台未返回</b></li>
             </ul>
@@ -95,6 +101,22 @@
                 </span>
                 <span class="rt-wl-foot" :title="panelNote">{{ footNote }}</span>
             </div>
+            <div class="rt-wl-scenarios" data-testid="scenario-compare">
+                <button type="button" data-testid="scenario-load" :disabled="scenariosLoading" @click="$emit('load-scenarios')">
+                    {{ scenariosLoading ? '计算中…' : scenarios ? '刷新情景' : '情景对比' }}
+                </button>
+                <template v-if="scenarios">
+                    <p v-if="!scenarios.available" class="rt-wl-scenario-note">{{ scenarios.reason || '暂无可比情景' }}</p>
+                    <ul v-else class="rt-wl-scenario-list">
+                        <li v-for="row in scenarios.scenarios" :key="row.key" :data-testid="`scenario-${row.key}`">
+                            <span>{{ row.label }}</span>
+                            <b v-if="row.available">{{ Number(row.peak_level).toFixed(2) }} m · {{ row.time_to_flood_limit_h == null ? '不达汛限' : `${row.time_to_flood_limit_h} h 到汛限` }}</b>
+                            <b v-else class="is-muted">不可用</b>
+                        </li>
+                    </ul>
+                    <p class="rt-wl-scenario-note">{{ scenarios.note }}</p>
+                </template>
+            </div>
         </template>
     </aside>
 </template>
@@ -118,8 +140,30 @@ const props = defineProps({
     forecast: { type: Object, default: null },
     compact: { type: Boolean, default: false },
     hours: { type: Number, default: 48 },
+    scenarios: { type: Object, default: null },
+    scenariosLoading: { type: Boolean, default: false },
 })
-const emit = defineEmits(['seek', 'toggle', 'live', 'update:speed', 'range'])
+const emit = defineEmits(['seek', 'toggle', 'live', 'update:speed', 'range', 'load-scenarios'])
+
+// 预报到达时刻直接取后端逐点判定结果，不在前端插值。
+const arrival = computed(() => {
+    const summary = props.forecast?.summary
+    if (!summary) return null
+    const peak = numberOrNull(summary.peak_level)
+    const floodHours = numberOrNull(summary.time_to_flood_limit_h)
+    const crestHours = numberOrNull(summary.time_to_crest_h)
+    const describe = (hours, at) => {
+        if (hours === null) return null
+        const over = Number.isFinite(props.level) && floodLimit.value !== null && props.level > floodLimit.value
+        if (hours <= 0) return { over: Boolean(over), text: '当前已到' }
+        return { over: false, text: `${hours} h 后${at?.ts ? `（${formatFrameTime(at.ts)}）` : ''}` }
+    }
+    return {
+        peakText: peak === null ? '未提供' : `${peak.toFixed(2)} m`,
+        flood: describe(floodHours, summary.flood_limit_at),
+        crest: describe(crestHours, summary.crest_at),
+    }
+})
 
 const peakInfo = computed(() => {
     const values = props.frames.map((frame) => frame.level).filter((value) => Number.isFinite(value))
@@ -313,9 +357,27 @@ const chart = computed(() => {
         ? [x(indexTime), y(playFrame.level)]
         : null
 
+    const bandPoints = []
+    const band = props.forecast?.uncertainty
+    if (band?.available && Array.isArray(props.forecast.predicted)) {
+        props.forecast.predicted.forEach((point, i) => {
+            const time = parseTs(point.ts)
+            const lowerValue = Number(band.lower?.[i])
+            const upperValue = Number(band.upper?.[i])
+            if (!Number.isFinite(time) || !Number.isFinite(lowerValue) || !Number.isFinite(upperValue)) return
+            if (time < tMin || time > tMax) return
+            bandPoints.push([x(time), y(upperValue), y(lowerValue)])
+        })
+    }
+    const bandPath = bandPoints.length > 1
+        ? `M${bandPoints.map((dot) => `${dot[0].toFixed(1)},${dot[1].toFixed(1)}`).join(' L')}`
+            + ` L${[...bandPoints].reverse().map((dot) => `${dot[0].toFixed(1)},${dot[2].toFixed(1)}`).join(' L')} Z`
+        : null
+
     return {
         empty: false,
         w, h, plotW, plotH, ...frame,
+        band: bandPath,
         floodY: floodLimit.value !== null && floodLimit.value >= lo && floodLimit.value <= hi ? y(floodLimit.value) : null,
         history: historyRuns.map(toPoints),
         forecast: forecastRuns.map(toPoints),
@@ -443,6 +505,16 @@ function formatNumber(value, digits) {
 .rt-wl-actions button:disabled { opacity: .45; cursor: not-allowed; }
 .rt-wl-actions label { display: flex; align-items: center; gap: 5px; color: #a3b6bb; font-size: 10px; }
 .rt-wl-actions button:focus-visible, .rt-wl-actions select:focus-visible { outline: 2px solid #83bfae; outline-offset: 2px; }
+.rt-wl-stats li[data-tone='danger'] b { color: #ff8787; }
+.rt-wl-scenarios { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(179, 206, 207, .12); }
+.rt-wl-scenarios button { min-height: 24px; padding: 2px 9px; border: 1px solid rgba(179, 206, 207, .25); border-radius: 6px; background: #1b303e; color: #e5eeed; font: inherit; font-size: 11px; cursor: pointer; }
+.rt-wl-scenarios button:hover:enabled { border-color: #83bfae; }
+.rt-wl-scenarios button:disabled { opacity: .45; cursor: not-allowed; }
+.rt-wl-scenario-list { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 0; list-style: none; }
+.rt-wl-scenario-list li { display: flex; align-items: baseline; gap: 4px; font-size: 10px; color: #a3b6bb; white-space: nowrap; }
+.rt-wl-scenario-list b { color: #ffd7a3; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rt-wl-scenario-list b.is-muted { color: #7e9199; }
+.rt-wl-scenario-note { flex-basis: 100%; margin: 0; color: #7e9199; font-size: 10px; }
 .rt-wl-foot { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #a3b6bb; font-size: 10px; }
 .rt-wl.is-compact { padding: 6px 12px; }
 .rt-wl.is-compact .rt-wl-head strong { font-size: 16px; }

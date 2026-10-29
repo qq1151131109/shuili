@@ -34,6 +34,22 @@ export const SITE_CONFIG = {
         metersPerUnit: 1,
         rotationDeg: 0,
     },
+    // DEM 高程底板：覆盖与场景相同的 bounds 的灰度影像（PNG/JPG）。
+    // 配置后地形顶点、水面岸线判断和淹没遮罩都用同一张高程图；留空时仍是示意地形。
+    // 8 位灰度垂直精度约 (maxElevation - minElevation) / 255，不代表测绘成果精度。
+    // 视频投影四角标定：画面四角在场景中的坐标 [{x,y,z} × 4]，顺时针。
+    // 留空时视频只做示意贴面，不假称已配准。
+    videoFusion: {
+        corners: [],
+    },
+    dem: {
+        url: '',
+        label: '',
+        source: '',
+        minElevation: 160,
+        maxElevation: 320,
+        flipY: false,
+    },
     weather: {
         enabled: false,
         provider: null, // 'open-meteo' | 'proxy'；配置后仍须用户点击“跟随天气”。

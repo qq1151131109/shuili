@@ -85,6 +85,10 @@ export async function loadTwinContext({ hours = 48, points = 240 } = {}) {
   return data
 }
 
+export async function loadTwinScenarios(hours = 24) {
+  return fetchTwin(`/api/twin/scenarios?site_id=${state.siteId}&hours=${hours}`)
+}
+
 export async function loadTwinSnapshot(points = 60) {
   const data = await fetchTwin(`/api/twin/snapshot?site_id=${state.siteId}&points=${points}`)
   state.snapshot = data

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const source = await readFile(resolve(root, 'common/baseLayer.js'), 'utf8')
 const dataUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const { isBaseLayerConfigured, pickBaseLayerLevel } = await import(dataUrl)
+const { detectLevelKind, isBaseLayerConfigured, pickBaseLayerLevel, tilePayloadInfo } = await import(dataUrl)
 
 assert.equal(isBaseLayerConfigured(null), false)
 assert.equal(isBaseLayerConfigured({ url: '' }), false)
@@ -42,4 +42,38 @@ assert.equal(pickBaseLayerLevel({ levels: [] }, 10), null, '未配置时返回 n
 assert.match(source, /await import\('three\/addons\/loaders\/GLTFLoader\.js'\)/)
 assert.doesNotMatch(source, /^import .*GLTFLoader/m)
 
-console.log('base-layer: 未配置拒绝加载、单文件/多级选层、空地址过滤、GLTFLoader 懒加载通过')
+// 瓦片格式识别：b3dm/i3dm 头里带 feature/batch 表长度，glTF 载荷偏移必须算对
+function b3dm({ rtc = null, payload = 'glTFpayload' } = {}) {
+    const featureJson = JSON.stringify(rtc ? { RTC_CENTER: rtc } : {})
+    const featureBytes = Buffer.byteLength(featureJson)
+    const body = Buffer.concat([Buffer.from(featureJson, 'utf8'), Buffer.from(payload, 'utf8')])
+    const header = Buffer.alloc(28)
+    header.write('b3dm', 0, 'ascii')
+    header.writeUInt32LE(1, 4)
+    header.writeUInt32LE(28 + body.length, 8)
+    header.writeUInt32LE(featureBytes, 12)
+    header.writeUInt32LE(0, 16)
+    header.writeUInt32LE(0, 20)
+    header.writeUInt32LE(0, 24)
+    return Buffer.concat([header, body])
+}
+const withRtc = b3dm({ rtc: [1, 2, 3] })
+const parsed = tilePayloadInfo(withRtc.buffer.slice(withRtc.byteOffset, withRtc.byteOffset + withRtc.byteLength))
+assert.equal(parsed.kind, 'b3dm')
+assert.deepEqual(parsed.rtc, [1, 2, 3])
+assert.equal(new TextDecoder().decode(withRtc.subarray(parsed.offset, parsed.offset + 4)), 'glTF', '载荷应指向 glTF 起点')
+
+const plain = b3dm()
+const plainInfo = tilePayloadInfo(plain.buffer.slice(plain.byteOffset, plain.byteOffset + plain.byteLength))
+assert.equal(plainInfo.rtc, null)
+
+assert.equal(tilePayloadInfo(new Uint8Array([0x67, 0x6c, 0x54, 0x46]).buffer).kind, 'glb')
+assert.equal(tilePayloadInfo(new Uint8Array([0x70, 0x6e, 0x74, 0x73]).buffer).kind, 'pnts')
+assert.equal(tilePayloadInfo(new Uint8Array([0x62, 0x61, 0x64, 0x21]).buffer), null, '未知格式不能硬解析')
+
+assert.equal(detectLevelKind({ url: '/tiles/tileset.json' }), 'tileset')
+assert.equal(detectLevelKind({ url: '/models/dam.glb' }), 'glb')
+assert.equal(detectLevelKind({ url: '/models/dam.glb', kind: 'tileset' }), 'tileset')
+assert.equal(detectLevelKind({ url: '/models/terrain.3dtiles' }), 'unknown')
+
+console.log('base-layer: 未配置拒绝加载、单文件/多级选层、空地址过滤、瓦片识别与 RTC 偏移、GLTFLoader 懒加载通过')

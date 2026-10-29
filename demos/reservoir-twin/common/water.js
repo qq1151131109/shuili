@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Water } from 'three/addons/objects/Water.js'
-import { getHeightTexture, TERRAIN_BOUNDS } from './terrain'
+import { getHeightTexture, HEIGHT_TEXTURE_MIN, HEIGHT_TEXTURE_SPAN, TERRAIN_BOUNDS } from './terrain'
 
 function normalTexture() {
   const size = 256, bytes = new Uint8Array(size * size * 4)
@@ -37,6 +37,8 @@ export function createWaterSurface({ width, depth, y, centerZ, material, segment
   let disposed = false
   mat.fragmentShader = mat.fragmentShader.replace('float rf0 = 0.3;', 'float rf0 = 0.06;').replace('vec3 outgoingLight = albedo;', 'vec3 outgoingLight = albedo * vec3(0.65, 0.87, 0.9);')
   mat.uniforms.uHeight = { value: getHeightTexture() }
+  mat.uniforms.uElevMin = { value: HEIGHT_TEXTURE_MIN }
+  mat.uniforms.uElevSpan = { value: HEIGHT_TEXTURE_SPAN }
   mat.uniforms.uBounds = { value: new THREE.Vector4(TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.minZ, TERRAIN_BOUNDS.maxX - TERRAIN_BOUNDS.minX, TERRAIN_BOUNDS.maxZ - TERRAIN_BOUNDS.minZ) }
   mat.uniforms.uLevel = { value: y }
   mat.uniforms.uWarn = { value: 0 }
@@ -45,10 +47,12 @@ export function createWaterSurface({ width, depth, y, centerZ, material, segment
     uniform sampler2D uHeight;
     uniform vec4 uBounds;
     uniform float uLevel;
-    uniform float uWarn;`)
+    uniform float uWarn;
+    uniform float uElevMin;
+    uniform float uElevSpan;`)
   mat.fragmentShader = mat.fragmentShader.replace('vec4 noise = getNoise', `vec2 heightUV = (worldPosition.xz - uBounds.xy) / uBounds.zw;
     vec2 packedHeight = texture2D(uHeight, heightUV).rg;
-    float ground = (packedHeight.r * 65280.0 + packedHeight.g * 255.0) / 65535.0 * 384.0 - 64.0;
+    float ground = uElevMin + ((packedHeight.r * 65280.0 + packedHeight.g * 255.0) / 65535.0) * uElevSpan;
     float depth = uLevel - ground;
     if (depth < 0.12) discard;
     vec4 noise = getNoise`)
@@ -134,6 +138,17 @@ const fragment = `
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`
+
+/** 换成 DEM 生成的高程纹理；两个水面共用，保证岸线与淹没面同源。 */
+export function applyWaterHeightSource(mesh, { texture, minElevation, span }) {
+  const uniforms = mesh?.material?.uniforms
+  if (!uniforms?.uHeight || !texture) return
+  uniforms.uHeight.value = texture
+  uniforms.uElevMin.value = minElevation
+  uniforms.uElevSpan.value = span
+  uniforms.uHeight.value.needsUpdate = true
+  mesh.userData.invalidateReflection?.()
+}
 
 export function createSpillMaterial() {
   return new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uFlow: { value: 0 }, uColor: { value: new THREE.Color('#d4e9e7') } }, vertexShader: vertex, fragmentShader: fragment, transparent: true, depthWrite: false, side: THREE.DoubleSide })

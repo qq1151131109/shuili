@@ -24,6 +24,7 @@
             <button type="button" class="rt-btn" data-testid="view-gauge" @click="$emit('view-gauge')">上游水尺</button>
             <button type="button" class="rt-btn" data-testid="view-tailwater" @click="$emit('view-tailwater')">下游水尺</button>
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
+            <button type="button" class="rt-btn" data-testid="toggle-narration" :aria-pressed="narrating" :class="{ 'is-active': narrating }" @click="$emit('toggle-narration')">{{ narrating ? '结束讲解' : '讲解' }}</button>
             <button type="button" class="rt-btn" data-testid="reset-view" @click="$emit('reset-view')">复位视角</button>
             <button v-if="assistantAvailable" type="button" class="rt-btn" data-testid="open-assistant" @click="$emit('open-assistant')">问数</button>
             <a v-if="homeHref" class="rt-btn rt-home-link" :href="homeHref" data-testid="back-to-platform">返回平台</a>
@@ -51,7 +52,8 @@ defineProps({
     sites: { type: Array, default: () => [] },
     siteId: { type: Number, default: null },
     assistantAvailable: { type: Boolean, default: false },
+    narrating: { type: Boolean, default: false },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
-defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen', 'switch-site', 'open-assistant'])
+defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen', 'switch-site', 'open-assistant', 'toggle-narration'])
 </script>

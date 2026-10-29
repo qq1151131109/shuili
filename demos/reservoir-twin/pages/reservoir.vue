@@ -39,13 +39,15 @@
                     :seepage="seepageStations"
                     :track="trackPoints"
                     :base-layer="SITE_CONFIG.baseLayer"
-                    :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl }"
+                    :dem="SITE_CONFIG.dem"
+                    :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl, corners: SITE_CONFIG.videoFusion?.corners ?? [] }"
                     :compact="embedded"
                     @select="selectStation"
                     @select-object="selectObject"
                     @measure="onMeasure"
                     @elevation="onElevation"
                     @base-layer="baseLayerStatus = $event"
+                    @dem="demStatus = $event"
                 />
             </TresCanvas>
             <HydroGaugeOverlay
@@ -73,9 +75,11 @@
             :sites="accessSites"
             :site-id="platformSite?.id ?? null"
             :assistant-available="!standalone"
+            :narrating="narrating"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
+            @toggle-narration="toggleNarration"
             @reset-view="resetView"
             @exit-screen="requestExit"
             @switch-site="switchSite"
@@ -112,7 +116,12 @@
             :measure="measureResult"
             :elevation="elevationAt"
             :video-url="videoFusionUrl"
+            :video-calibrated="videoCalibrated"
             :base-layer="baseLayerStatus"
+            :dem="demStatus"
+            :models="twinModels"
+            :metadata="twinMetadata"
+            :assets="twinAssets"
             :inundation-playing="inundationPlaying"
             @update:tools="Object.assign(tools, $event)"
             @clear-measure="clearMeasure"
@@ -135,6 +144,9 @@
                 :forecast="timeline.forecast"
                 :compact="embedded"
                 :hours="historyHours"
+                :scenarios="scenarioData"
+                :scenarios-loading="scenarioLoading"
+                @load-scenarios="loadScenarios"
                 @seek="timelineSeek"
                 @toggle="toggleTimeline"
                 @live="timelineLive"
@@ -168,6 +180,10 @@
             @update:quality="quality = $event"
         />
         <footer class="rt-footnote">{{ platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
+        <div v-if="narrating" class="rt-narration" data-testid="narration" role="status">
+            <span class="rt-narration-step">{{ narrationIndex + 1 }} / {{ narrationLines.length }}</span>
+            <p>{{ narrationLines[narrationIndex] }}</p>
+        </div>
         <div class="rt-hint">拖动旋转 / 滚轮缩放 / 选择测点定位</div>
     </main>
 </template>
@@ -199,7 +215,7 @@ import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_ANCHORS, STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
-import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, mergeSnapshot } from '../common/platformAdapter'
+import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinScenarios, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
@@ -282,6 +298,9 @@ const notice = ref('上下游水尺演示 · 选择降雨涨水、开闸退水�
 const selectedId = ref('')
 const focus = reactive({ id: '', nonce: 0 })
 const cruise = ref(false)
+const narrating = ref(false)
+const narrationIndex = ref(0)
+let narrationTimer = null
 const resetNonce = ref(0)
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 const clock = ref(timeFormatter.format(new Date()))
@@ -311,6 +330,11 @@ const videoGauge = ref([])
 const inspection = ref(null)
 const dispatchInfo = ref(null)
 const assimilation = ref(null)
+const twinModels = ref(null)
+const twinMetadata = ref(null)
+const twinAssets = ref([])
+const scenarioData = ref(null)
+const scenarioLoading = ref(false)
 const accessSites = ref([])
 const historyHours = ref(48)
 const objects = ref([])
@@ -330,6 +354,11 @@ const measureResult = ref(null)
 const elevationAt = ref(null)
 const worldRef = ref(null)
 const baseLayerStatus = ref(null)
+const videoCalibrated = computed(() => {
+    const corners = SITE_CONFIG.videoFusion?.corners
+    return Array.isArray(corners) && corners.length === 4 && corners.every((corner) => Number.isFinite(Number(corner?.x)))
+})
+const demStatus = ref(null)
 const inundationPlaying = ref(false)
 let inundationTimer = null
 /** 只在站址配置了真实视频地址时才允许投影；没有就明确不可用。 */
@@ -609,6 +638,18 @@ function advanceTimeline() {
     applyTimelineFrame(next)
 }
 
+async function loadScenarios() {
+    if (!platformMode.value || scenarioLoading.value) return
+    scenarioLoading.value = true
+    try {
+        scenarioData.value = await loadTwinScenarios(24)
+    } catch (error) {
+        scenarioData.value = { available: false, reason: `情景对比失败：${error?.message || error}`, scenarios: [] }
+    } finally {
+        scenarioLoading.value = false
+    }
+}
+
 function applyTwinContext(context) {
     platformContext.value = context
     platformSite.value = context.site || null
@@ -618,6 +659,9 @@ function applyTwinContext(context) {
     inspection.value = context.inspection || null
     dispatchInfo.value = context.dispatch || null
     assimilation.value = context.assimilation || null
+    twinModels.value = context.models || null
+    twinMetadata.value = context.metadata || null
+    twinAssets.value = Array.isArray(context.assets) ? context.assets : []
     accessSites.value = Array.isArray(context.sites) ? context.sites : []
     const demo = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const merged = mergeSnapshot(context, demo)
@@ -883,6 +927,10 @@ function startPlatformAuth(payload) {
     timeline.index = 0
     timelineClock = 0
     platformContext.value = null
+    scenarioData.value = null
+    twinModels.value = null
+    twinMetadata.value = null
+    twinAssets.value = []
     platformError.value = ''
     clearSelection()
     selectedObjectKey.value = ''
@@ -1082,7 +1130,38 @@ function advanceTick(realSeconds) {
     refreshReadings()
 }
 
+/** 大屏讲解：镜头自动巡航，配四段口语化说明；数据都来自当前画面。 */
+const narrationLines = computed(() => {
+    const level = Number(liveLevel.value).toFixed(2)
+    const limit = platformSite.value?.flood_limit_level
+    const margin = limit == null ? null : Number(limit) - Number(liveLevel.value)
+    return [
+        `${platformSite.value?.name || '水库'}数字孪生：真实测站、水位过程与工程结构在同一画面。`,
+        `当前水位 ${level} m${margin == null ? '' : `，距汛限 ${margin.toFixed(2)} m`}；右侧可对照视频水尺与传感器读数。`,
+        '点任一测站可定位；分析工具支持剖切、量测、高程查询和淹没推演。',
+        '预警、隐患与巡检轨迹都在图上；调度方案可回放推演，但不会自动生成指令或执行闸门。',
+    ]
+})
+
+function toggleNarration() {
+    if (narrating.value) {
+        narrating.value = false
+        if (narrationTimer) clearInterval(narrationTimer)
+        narrationTimer = null
+        cruise.value = false
+        return
+    }
+    narrating.value = true
+    narrationIndex.value = 0
+    cruise.value = true
+    if (narrationTimer) clearInterval(narrationTimer)
+    narrationTimer = setInterval(() => {
+        narrationIndex.value = (narrationIndex.value + 1) % narrationLines.value.length
+    }, 7000)
+}
+
 function selectStation(id) {
+    if (narrating.value) toggleNarration()
     if (!allStations.value.some((station) => station.id === id)) return
     selectedId.value = id
     selectedObjectKey.value = ''
@@ -1211,6 +1290,7 @@ onBeforeUnmount(() => {
     if (timer) clearInterval(timer)
     if (platformTimer) clearInterval(platformTimer)
     if (inundationTimer) clearInterval(inundationTimer)
+    if (narrationTimer) clearInterval(narrationTimer)
     stopRehearsal(true)
     stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)
