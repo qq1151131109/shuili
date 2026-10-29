@@ -13,7 +13,7 @@ function riskRank(station: Station, flood: number | null, latest: number | undef
   return latest - flood;
 }
 
-export function StationComparison({ stations, siteId, hours, windowStart, windowEnd, flood, sortByRisk, onInspect }: {
+export function StationComparison({ stations, siteId, hours, windowStart, windowEnd, flood, sortByRisk, latestObservationAt, latestObservationAgeMin, onWidenRange, onInspect }: {
   stations: Station[];
   siteId: number | null;
   hours: number;
@@ -21,6 +21,9 @@ export function StationComparison({ stations, siteId, hours, windowStart, window
   windowEnd: string;
   flood: number | null;
   sortByRisk: boolean;
+  latestObservationAt?: string | null;
+  latestObservationAgeMin?: number | null;
+  onWidenRange?: () => void;
   onInspect: (stationId: number) => void;
 }) {
   const results = useQueries({ queries: stations.map((station) => ({
@@ -56,8 +59,13 @@ export function StationComparison({ stations, siteId, hours, windowStart, window
       <Typography.Text type="secondary">{sortByRisk ? '按超汛限程度排序：超限在前、距汛限越近越靠前' : '统一时间范围，相同指标与单位共用纵轴；点击“单站分析”查看质量与报文'}</Typography.Text>
     </div>
     {empty.length > 0 && (
-      <div className="monitor-station-empty" role="note">
-        <Typography.Text type="secondary">当前时间范围无有效观测（{empty.length} 个）：</Typography.Text>
+      <div className={`monitor-station-empty${ordered.length === 0 ? ' is-all-empty' : ''}`} role="note">
+        <Typography.Text type={ordered.length === 0 ? 'danger' : 'secondary'}>
+          {ordered.length === 0
+            ? `当前时间范围内没有任何有效观测${latestObservationAgeMin != null ? `，最近一次观测在 ${latestObservationAgeMin} 分钟前（${formatBusinessTime(latestObservationAt)}）` : '，也没有历史上报记录'}`
+            : `当前时间范围无有效观测（${empty.length} 个）：`}
+        </Typography.Text>
+        {ordered.length === 0 && onWidenRange && <Button size="small" type="primary" onClick={onWidenRange}>切回 24 小时查看</Button>}
         <Space wrap size={4}>
           {empty.map(({ station }) => (
             <Tag key={station.id} onClick={() => onInspect(station.id)} className="monitor-station-empty-tag">{station.name}</Tag>
