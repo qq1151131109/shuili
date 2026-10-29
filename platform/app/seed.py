@@ -76,6 +76,9 @@ DEMO_STATION_OFFSETS = {
     "QS-GNSS-01": (0.0012, 0.0015),
     "QS-VIDEO-01": (-0.0001, 0.0011),
     "QS-GATE-01": (0.0014, -0.0001),
+    "QS-GATE-02": (0.0016, -0.0003),
+    "QS-GATE-03": (0.0018, -0.0005),
+    "QS-GATE-01-L": (0.0015, -0.0002),
     "QS-Q-OUT": (0.0048, -0.0028),
 }
 # 多站雨量与出库流量测站：新库直接种入，旧演示库由 _seed_hydrology_stations 补齐。
@@ -83,6 +86,14 @@ HYDROLOGY_STATION_DEFS = [
     ("QS-RG-02", "3120010009", "库区雨量站", "rainfall", "rainfall", "mm", "翻斗式雨量计", 0.0, 300.0, "±4%"),
     ("QS-RG-03", "3120010010", "下游雨量站", "rainfall", "rainfall", "mm", "翻斗式雨量计", 0.0, 300.0, "±4%"),
     ("QS-Q-OUT", "3120010011", "出库流量站", "flow", "flow", "m³/s", "雷达流速仪", 0.0, 300.0, "±5%"),
+]
+# 溢洪道三孔闸门：孔号用于启闭顺序与操作票归属；荷重是启闭机唯一另有传感器的量。
+# 启闭状态、限位、备用电源暂无现场传感器，平台按开度变化推算状态并在页面标注来源。
+DEMO_GATE_STATIONS = [
+    ("QS-GATE-01", "3120010008", "1 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "1"),
+    ("QS-GATE-02", "3120010013", "2 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "2"),
+    ("QS-GATE-03", "3120010014", "3 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "3"),
+    ("QS-GATE-01-L", "3120010015", "1 号孔启闭机荷重", "gate_load", "kN", "荷重传感器", 0.0, 300.0, "±1%FS", "1"),
 ]
 DEMO_INSPECTION_OFFSETS = [
     (0.0002, 0.0010),
@@ -119,6 +130,9 @@ def seed_if_empty(db: Session) -> bool:
             _seed_operations(db, site)
             _seed_video_gauge(db, site)
             _seed_gate_operations(db, site)
+            _seed_gate_alarm_rules(db, site)
+            _seed_gate_maintenance(db, site)
+            _backfill_demo_gate_records(db, site)
             _seed_dispatch(db, site)
             _seed_duty(db, site)
             _seed_emergency(db, site)
@@ -327,6 +341,85 @@ def _seed_hydrology_stations(db: Session, site: Site) -> None:
             )
     if created:
         db.flush()
+    _ensure_gate_stations(db, site)
+
+
+def _gate_demo_value(code: str, phase: float, last: bool) -> float | None:
+    if code in {"QS-GATE-01", "QS-GATE-02", "QS-GATE-03"}:
+        shift = {"QS-GATE-01": 0.0, "QS-GATE-02": 0.35, "QS-GATE-03": -0.25}[code]
+        return round(32.0 + 8.0 * math.sin(phase / 4 + shift) + random.uniform(-1.0, 1.0), 3)
+    if code == "QS-GATE-01-L":
+        return round(46.0 + 7.0 * math.sin(phase / 4) + random.uniform(-2.0, 2.0), 3)
+    return None
+
+
+def _ensure_gate_stations(db: Session, site: Site) -> None:
+    """补齐演示库的多孔闸门与启闭机荷重测点，并为新建测点回填 7 天观测。
+
+    gate_no 是启闭顺序与操作票归属的依据；旧库只有一孔时补成 1 号孔。
+    """
+    if site.code != "QS001":
+        return
+    now = platform_now()
+    existing = {
+        station.code: station
+        for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
+    }
+    created: list[Station] = []
+    for code, telemetry, name, metric, unit, model, rmin, rmax, acc, gate_no in DEMO_GATE_STATIONS:
+        station = existing.get(code)
+        if station is None:
+            offset_lon, offset_lat = DEMO_STATION_OFFSETS.get(code, (0.0, 0.0))
+            station = Station(
+                site_id=site.id,
+                code=code,
+                telemetry_code=telemetry,
+                name=name,
+                type="gate" if metric == "gate" else "gate_load",
+                metric=metric,
+                unit=unit,
+                model=model,
+                manufacturer="演示厂商",
+                range_min=rmin,
+                range_max=rmax,
+                accuracy=acc,
+                status="online",
+                last_seen_at=now,
+                install_date=date(2024, 3, 1),
+                gate_no=gate_no,
+                lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
+                lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
+            )
+            db.add(station)
+            db.flush()
+            existing[code] = station
+            created.append(station)
+        elif not (station.gate_no or "").strip():
+            station.gate_no = gate_no
+    for station in created:
+        has_rows = db.scalars(
+            select(Measurement.id).where(Measurement.station_id == station.id).limit(1)
+        ).first()
+        if has_rows:
+            continue
+        for hour_offset in range(7 * 24, 0, -1):
+            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+            value = _gate_demo_value(station.code, 2 * math.pi * (ts.hour / 24), hour_offset == 1)
+            if value is None:
+                continue
+            db.add(
+                Measurement(
+                    site_id=site.id,
+                    station_id=station.id,
+                    metric=station.metric,
+                    ts=ts,
+                    value=value,
+                    quality="ok",
+                    source="seed",
+                )
+            )
+    if created:
+        db.flush()
 
 
 def _backfill_demo_last_seen(db: Session, site: Site) -> None:
@@ -496,6 +589,9 @@ def _seed(db: Session) -> None:
         AlarmRule(site_id=site.id, station_id=stations["QS-RG"].id, metric="rainfall", operator="ge", threshold_a=50.0, level=2, name="短时强降雨", message_template="{station} 雨量 {value}mm 超过 50mm 阈值", cooldown_minutes=60),
         AlarmRule(site_id=site.id, station_id=stations["QS-PZ-01"].id, metric="pore_pressure", operator="ge", threshold_a=120.0, level=2, name="渗压异常", message_template="{station} 渗压 {value}kPa 超过 120kPa", cooldown_minutes=60),
         AlarmRule(site_id=site.id, station_id=stations["QS-GNSS-01"].id, metric="displacement", operator="ge", threshold_a=10.0, level=2, name="坝体位移异常", message_template="{station} 位移 {value}mm 超过 10mm", cooldown_minutes=120),
+        # 工情阈值：按站点级规则覆盖所有闸孔，孔号由 message 里的测站名体现
+        AlarmRule(site_id=site.id, station_id=None, metric="gate", operator="ge", threshold_a=95.0, level=3, name="闸门接近全开", message_template="{station} 开度 {value}% 已接近全开，请核对限位与荷重", cooldown_minutes=60),
+        AlarmRule(site_id=site.id, station_id=None, metric="gate_load", operator="ge", threshold_a=120.0, level=2, name="启闭机荷重超限", message_template="{station} 荷重 {value}kN 超过 {threshold}kN，请立即停机检查", cooldown_minutes=30),
         AlarmRule(
             site_id=site.id,
             station_id=stations["QS-WL-UP"].id,
@@ -1174,7 +1270,9 @@ def _seed_operations(
     )
     db.flush()
     _seed_video_gauge(db, site)
+    _ensure_gate_stations(db, site)
     _seed_gate_operations(db, site)
+    _seed_gate_maintenance(db, site)
     _seed_dispatch(db, site)
     _seed_duty(db, site)
     _seed_emergency(db, site)
@@ -1367,42 +1465,171 @@ def _seed_video_gauge(db: Session, site: Site) -> None:
     db.flush()
 
 
+def _seed_gate_alarm_rules(db: Session, site: Site) -> None:
+    """旧演示库补齐工情阈值规则（闸门开度越限、启闭机荷重超限）。"""
+    if site.code != "QS001":
+        return
+    existing = {
+        rule.name for rule in db.scalars(select(AlarmRule).where(AlarmRule.site_id == site.id)).all()
+    }
+    presets = [
+        ("闸门接近全开", "gate", 95.0, 3, "{station} 开度 {value}% 已接近全开，请核对限位与荷重", 60),
+        ("启闭机荷重超限", "gate_load", 120.0, 2, "{station} 荷重 {value}kN 超过 {threshold}kN，请立即停机检查", 30),
+    ]
+    for name, metric, threshold, level, template, cooldown in presets:
+        if name in existing:
+            continue
+        db.add(
+            AlarmRule(
+                site_id=site.id,
+                station_id=None,
+                metric=metric,
+                operator="ge",
+                threshold_a=threshold,
+                level=level,
+                name=name,
+                message_template=template,
+                cooldown_minutes=cooldown,
+            )
+        )
+
+
+def _backfill_demo_gate_records(db: Session, site: Site) -> None:
+    """旧演示库补齐已执行票的运行记录字段，便于演示台账与打印。"""
+    if site.code != "QS001":
+        return
+    # 旧票没有闸孔号：按测站回填，保证台账与启闭顺序可用
+    for record in db.scalars(
+        select(GateOperation).where(GateOperation.site_id == site.id)
+    ).all():
+        if (record.gate_no or "").strip():
+            continue
+        station = db.get(Station, record.station_id)
+        record.gate_no = (station.gate_no if station else "") or "1"
+    records = db.scalars(
+        select(GateOperation).where(
+            GateOperation.site_id == site.id,
+            GateOperation.status == "executed",
+            GateOperation.signature == "",
+        )
+    ).all()
+    for record in records:
+        finished = record.executed_at or record.applied_at
+        record.monitor = record.monitor or "李文"
+        record.exec_started_at = record.exec_started_at or finished - timedelta(minutes=25)
+        record.exec_finished_at = record.exec_finished_at or finished
+        record.level_up_before = record.level_up_before if record.level_up_before is not None else 184.36
+        record.level_down_before = record.level_down_before if record.level_down_before is not None else 167.28
+        record.level_up_after = record.level_up_after if record.level_up_after is not None else 184.31
+        record.level_down_after = record.level_down_after if record.level_down_after is not None else 167.33
+        record.flow_regime = record.flow_regime or "steady"
+        record.device_before = record.device_before or "normal"
+        record.device_after = record.device_after or "normal"
+        record.checklist = record.checklist or ["power", "standby", "path", "limit"]
+        record.signature = record.signature or record.executor or "王强"
+        record.signed_at = record.signed_at or finished
+        if record.measured_opening_pct is None and record.after_opening_pct is not None:
+            record.measured_opening_pct = round(record.after_opening_pct - 0.3, 1)
+            record.measured_at = finished - timedelta(minutes=5)
+
+
+def _seed_gate_maintenance(db: Session, site: Site) -> None:
+    """演示一张已完成的闸门启闭机汛前试运行工单，用于工情体检展示。"""
+    if site.code != "QS001":
+        return
+    title = f"{platform_now().year} 年汛前闸门启闭机试运行"
+    exists = db.scalars(
+        select(MaintenanceOrder).where(
+            MaintenanceOrder.site_id == site.id, MaintenanceOrder.title == title
+        )
+    ).first()
+    if exists is not None:
+        return
+    now = platform_now()
+    completed = datetime(now.year, 4, 20, 10, 0, 0)
+    db.add(
+        MaintenanceOrder(
+            site_id=site.id,
+            code=f"WX-{now.year}-SF-01",
+            category="inspection",
+            title=title,
+            description="对 3 孔溢洪道闸门与启闭机做汛前试运行：全行程启闭、限位与开度指示核对、备用电源切换。",
+            assignee="王强",
+            planned_at=completed - timedelta(days=3),
+            completed_at=completed,
+            status="done",
+            score=95,
+            cost=0,
+            acceptance_note="启闭正常，限位与开度指示一致；备用电源切换正常。",
+            created_at=completed - timedelta(days=10),
+        )
+    )
+
+
 def _seed_gate_operations(db: Session, site: Site) -> None:
-    """演示闸门操作票：一条已执行、一条待批准、一条已批准待执行。"""
+    """演示闸门操作票：已执行、待批准、已批准待执行各一条，分别落在不同闸孔。
+
+    执行票带完整运行操作记录（监护人、历时、上下游水位、流态、检查清单、签字），
+    用于演示按月台账与单票打印；遥测开度为演示值，与登记值差 0.3% 以内。
+    """
     if site.code != "QS001":
         return
     if db.scalars(select(GateOperation.id).where(GateOperation.site_id == site.id)).first() is not None:
         return
-    gate = db.scalars(
-        select(Station).where(Station.site_id == site.id, Station.metric == "gate").order_by(Station.id)
-    ).first()
-    if gate is None:
+    gates = {
+        (station.gate_no or ""): station
+        for station in db.scalars(
+            select(Station)
+            .where(Station.site_id == site.id, Station.metric == "gate")
+            .order_by(Station.id)
+        ).all()
+    }
+    if not gates:
         return
+    gate1 = gates.get("1") or next(iter(gates.values()))
+    gate2 = gates.get("2") or gate1
+    gate3 = gates.get("3") or gate1
     now = platform_now()
+    executed_applied = now - timedelta(days=2, hours=3)
+    finished = now - timedelta(days=2, hours=1)
     db.add_all(
         [
             GateOperation(
-                site_id=site.id, station_id=gate.id, gate_name=gate.name,
-                operation_type="adjust", before_opening_pct=35.0, target_opening_pct=40.0,
-                after_opening_pct=40.5, planned_at=now - timedelta(days=2),
+                site_id=site.id, station_id=gate1.id, gate_name=gate1.name, gate_no=gate1.gate_no or "",
+                op_no=f"ZM-{executed_applied:%Y%m%d}-001",
+                operation_type="adjust", before_opening_pct=35.0, before_opening_at=now - timedelta(days=2, hours=4),
+                target_opening_pct=40.0, after_opening_pct=40.5, planned_at=now - timedelta(days=2),
                 reason="按调度指令调整溢洪道闸门开度，控制库水位涨幅。",
                 status="executed", applicant="王强", approver="李文", approval_note="同意，注意下游河道安全。",
-                applied_at=now - timedelta(days=2, hours=3), approved_at=now - timedelta(days=2, hours=2),
-                executor="王强", executed_at=now - timedelta(days=2, hours=1), note="演示记录",
+                applied_at=executed_applied, approved_at=now - timedelta(days=2, hours=2),
+                executor="王强", monitor="李文",
+                exec_started_at=finished - timedelta(minutes=25), exec_finished_at=finished,
+                executed_at=finished,
+                level_up_before=184.36, level_down_before=167.28,
+                level_up_after=184.31, level_down_after=167.33,
+                flow_regime="steady", device_before="normal", device_after="normal",
+                checklist=["power", "standby", "path", "limit"],
+                signature="王强", signed_at=finished,
+                measured_opening_pct=40.2, measured_at=finished - timedelta(minutes=5),
+                note="演示记录",
             ),
             GateOperation(
-                site_id=site.id, station_id=gate.id, gate_name=gate.name,
+                site_id=site.id, station_id=gate2.id, gate_name=gate2.name, gate_no=gate2.gate_no or "",
+                op_no=f"ZM-{now:%Y%m%d}-002",
                 operation_type="open", before_opening_pct=40.5, target_opening_pct=45.0,
                 planned_at=now + timedelta(days=1),
                 reason="降雨前预泄，按汛限水位控制要求降低库水位。",
-                status="pending", applicant="王强", applied_at=now - timedelta(hours=2), note="演示记录",
+                status="pending", applicant="王强", monitor="张建国",
+                applied_at=now - timedelta(hours=2), note="演示记录",
             ),
             GateOperation(
-                site_id=site.id, station_id=gate.id, gate_name=gate.name,
+                site_id=site.id, station_id=gate3.id, gate_name=gate3.name, gate_no=gate3.gate_no or "",
+                op_no=f"ZM-{now:%Y%m%d}-003",
                 operation_type="close", before_opening_pct=40.5, target_opening_pct=35.0,
                 planned_at=now + timedelta(days=3),
                 reason="闸门检修前关闭，检修完成后再恢复。",
                 status="approved", applicant="李文", approver="张建国", approval_note="同意，检修期间加强巡查。",
+                monitor="王强",
                 applied_at=now - timedelta(hours=20), approved_at=now - timedelta(hours=18), note="演示记录",
             ),
         ]

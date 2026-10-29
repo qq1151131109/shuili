@@ -150,6 +150,7 @@ def update_station(
         "range_min",
         "range_max",
         "accuracy",
+        "gate_no",
         "expected_interval_minutes",
         "status",
         "address",

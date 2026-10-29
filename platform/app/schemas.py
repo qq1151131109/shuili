@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, field_validator
 
 
 class ORMModel(BaseModel):
@@ -96,6 +96,7 @@ class StationCreate(BaseModel):
     lon: float | None = None
     lat: float | None = None
     elevation: float | None = None
+    gate_no: str = ""
     install_date: date | None = None
     manufacturer: str = ""
     model: str = ""
@@ -124,6 +125,7 @@ class StationOut(ORMModel):
     lon: float | None
     lat: float | None
     elevation: float | None
+    gate_no: str = ""
     manufacturer: str
     model: str
     range_min: float | None
@@ -1357,6 +1359,9 @@ class ForecastParameterIn(BaseModel):
 
 
 # ---------- 工情闸门 ----------
+CHECKLIST_ITEMS = ("power", "standby", "path", "limit")
+
+
 class GateOperationCreate(BaseModel):
     site_id: int
     station_id: int | None = None
@@ -1364,6 +1369,7 @@ class GateOperationCreate(BaseModel):
     operation_type: str = Field(default="adjust", pattern="^(open|close|adjust)$")
     target_opening_pct: float = Field(ge=0, le=100)
     planned_at: datetime | None = None
+    monitor: str = Field(default="", max_length=64)
     reason: str = Field(default="", max_length=500)
     note: str = Field(default="", max_length=500)
 
@@ -1373,7 +1379,23 @@ class GateOperationApprove(BaseModel):
 
 
 class GateOperationExecute(BaseModel):
+    """执行记录：按 SL/T 722 与物业化考核口径记录，登记值不按遥测自动改写。"""
+
     after_opening_pct: float = Field(ge=0, le=100)
+    monitor: str = Field(default="", max_length=64)
+    exec_started_at: datetime | None = None
+    exec_finished_at: datetime | None = None
+    level_up_before: float | None = None
+    level_down_before: float | None = None
+    level_up_after: float | None = None
+    level_down_after: float | None = None
+    flow_regime: str = Field(default="unknown", pattern="^(steady|unsteady|mixed|unknown)$")
+    device_before: str = Field(default="normal", pattern="^(normal|abnormal)$")
+    device_after: str = Field(default="normal", pattern="^(normal|abnormal)$")
+    abnormal: str = Field(default="", max_length=500)
+    measures: str = Field(default="", max_length=500)
+    checklist: list[str] = Field(default_factory=list)
+    signature: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=500)
 
 
@@ -1385,10 +1407,13 @@ class GateOperationOut(ORMModel):
     id: int
     site_id: int
     station_id: int
-    dispatch_order_id: int | None = None
+    op_no: str
     gate_name: str
+    gate_no: str
+    dispatch_order_id: int | None = None
     operation_type: str
     before_opening_pct: float | None
+    before_opening_at: datetime | None
     target_opening_pct: float
     after_opening_pct: float | None
     planned_at: datetime | None
@@ -1400,10 +1425,32 @@ class GateOperationOut(ORMModel):
     applied_at: datetime
     approved_at: datetime | None
     executor: str
+    monitor: str
+    exec_started_at: datetime | None
+    exec_finished_at: datetime | None
     executed_at: datetime | None
+    level_up_before: float | None
+    level_down_before: float | None
+    level_up_after: float | None
+    level_down_after: float | None
+    flow_regime: str
+    device_before: str
+    device_after: str
+    abnormal: str
+    measures: str
+    checklist: list[str] = Field(default_factory=list)
+    signature: str
+    signed_at: datetime | None
+    measured_opening_pct: float | None
+    measured_at: datetime | None
     note: str
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("checklist", mode="before")
+    @classmethod
+    def _checklist_default(cls, value: object) -> list[str]:
+        return list(value) if isinstance(value, list) else []
 
 
 # ---------- 调度运用 ----------

@@ -34,3 +34,37 @@
 @media(max-width:1300px){.monitor-station-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:1800px){.monitor-station-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:760px){.monitor-station-grid{grid-template-columns:minmax(0,1fr)}}
+/* 闸门运行：多闸孔切换、体检与月台账 */
+.gate-selector-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;height:auto;padding:8px 12px;line-height:1.35;white-space:nowrap}
+.gate-selector-title{font-size:12px;white-space:nowrap}
+.gate-selector-value{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.gate-selector-note{font-size:11px;opacity:.85}
+.gate-selector-note.is-warn{color:#d46b08}
+.gate-selector-note.is-risk{color:#cf1322}
+.gate-selector-note.is-ok{color:#389e0d}
+.gate-selector-note.is-muted{color:#8c8c8c}
+.gate-kpi-tag{margin-top:6px}
+.gate-kpi-note{display:block;margin-top:4px;font-size:12px}
+.gate-ledger-summary{margin-bottom:8px}
+.gate-ledger-summary .ant-statistic-title{font-size:12px}
+.gate-ledger-summary .ant-statistic-content{font-size:18px}
+
+/* 单票与月台账打印：portal 到 body，打印时只保留记录单 */
+.gate-sheet{display:none}
+.gate-sheet h1{margin:0 0 6px;font-size:18px;text-align:center}
+.gate-sheet-meta{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:11px;color:#444}
+.gate-sheet table{width:100%;border-collapse:collapse;font-size:11px}
+.gate-sheet th,.gate-sheet td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top;line-height:1.45}
+.gate-sheet th{width:96px;background:#f4f6f8;font-weight:600}
+.gate-sheet thead th{width:auto;background:#eef2f5;white-space:nowrap}
+.gate-sheet-note{margin-top:8px;font-size:10px;color:#555;line-height:1.5}
+@media print{
+  @page{margin:12mm}
+  body.gate-printing .console-header,
+  body.gate-printing .ant-layout-sider,
+  body.gate-printing .ant-modal-root,
+  body.gate-printing .ant-message{display:none!important}
+  body.gate-printing>div:not(.gate-sheet){display:none!important}
+  body.gate-printing .gate-sheet{display:block!important;color:#000}
+  body.gate-printing .gate-page{display:none!important}
+}

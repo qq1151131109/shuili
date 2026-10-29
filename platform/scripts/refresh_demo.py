@@ -36,6 +36,9 @@ OFFSETS = {
     "QS-GNSS-01": (0.000, 0.005),
     "QS-VIDEO-01": (0.002, 0.000),
     "QS-GATE-01": (0.003, 0.001),
+    "QS-GATE-02": (0.0034, -0.0001),
+    "QS-GATE-03": (0.0038, -0.0012),
+    "QS-GATE-01-L": (0.0032, 0.0002),
     "QS-Q-OUT": DEMO_STATION_OFFSETS["QS-Q-OUT"],
 }
 
@@ -65,6 +68,12 @@ def value_for(code: str, ts, last: bool) -> float | None:
         return round(3.5 + 1.0 * math.sin(phase / 8) + random.uniform(-0.2, 0.2), 3)
     if code == "QS-GATE-01":
         return round(32.0 + 8.0 * math.sin(phase / 4) + random.uniform(-1.0, 1.0), 3)
+    if code == "QS-GATE-02":
+        return round(32.0 + 8.0 * math.sin(phase / 4 + 0.35) + random.uniform(-1.0, 1.0), 3)
+    if code == "QS-GATE-03":
+        return round(32.0 + 8.0 * math.sin(phase / 4 - 0.25) + random.uniform(-1.0, 1.0), 3)
+    if code == "QS-GATE-01-L":
+        return round(46.0 + 7.0 * math.sin(phase / 4) + random.uniform(-2.0, 2.0), 3)
     return None
 
 

@@ -61,8 +61,8 @@ from ..schemas import (
     SparePartOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services import gate_ops
 from ..services.patch import apply_patch
-from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/ops", tags=["operations"])
 
@@ -863,35 +863,73 @@ def gate_state(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    """多闸孔运行状态：开度、荷重、启闭状态、限位、电源与新鲜度。"""
     ensure_site_access(user, site_id)
-    station = db.scalars(
-        select(Station).where(Station.site_id == site_id, Station.metric == "gate").order_by(Station.id)
-    ).first()
+    snapshot = gate_ops.gate_snapshot(db, site_id)
+    primary = snapshot.get("primary") or {}
+    # 兼容旧字段：单孔调用方仍按顶层 value/ts/unit 读取
+    for key in ("station_id", "station_name", "unit", "value", "ts", "source"):
+        snapshot[key] = primary.get(key)
+    return snapshot
+
+
+@router.get("/gate/sequence-hint")
+def gate_sequence_hint(
+    site_id: int,
+    station_id: int,
+    operation_type: str = Query(default="adjust", pattern="^(open|close|adjust)$"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """多孔闸门启闭顺序提示；只提示不阻断。"""
+    ensure_site_access(user, site_id)
+    gates = gate_ops.gate_stations(db, site_id)
+    station = next((item for item in gates if item.id == station_id), None)
     if station is None:
-        return {"configured": False, "warning": "未接入闸门开度测点"}
-    measurement = db.scalars(
-        select(Measurement)
-        .where(Measurement.station_id == station.id, Measurement.metric == "gate")
-        .order_by(Measurement.ts.desc())
-        .limit(1)
-    ).first()
-    return {
-        "configured": True,
-        "station_id": station.id,
-        "station_name": station.name,
-        "metric": "gate",
-        "label": label_for("gate"),
-        "unit": unit_for("gate", station.unit),
-        "value": measurement.value if measurement else None,
-        "ts": measurement.ts.isoformat() if measurement else None,
-        "source": measurement.source if measurement else "",
-    }
+        raise HTTPException(status_code=422, detail="闸门测点不存在或不属于该水库")
+    active = db.scalars(
+        select(GateOperation).where(
+            GateOperation.site_id == site_id,
+            GateOperation.status.in_(("pending", "approved")),
+        )
+    ).all()
+    return gate_ops.sequence_hint(gates, station, operation_type, active_count=len(active))
+
+
+@router.get("/gate/health")
+def gate_health(
+    site_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """工情体检：数据新鲜度、票超时、登记与遥测对账、资产检查与汛前试运行。"""
+    ensure_site_access(user, site_id)
+    return gate_ops.health(db, site_id)
+
+
+@router.get("/gate/ledger")
+def gate_ledger(
+    site_id: int,
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """按月运行操作台账，含票号、依据、上下游水位、监护人与签字。"""
+    ensure_site_access(user, site_id)
+    try:
+        data = gate_ops.ledger(db, site_id, month)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    data["rows"] = [GateOperationOut.model_validate(row) for row in data["rows"]]
+    data["site_id"] = site_id
+    return data
 
 
 @router.get("/gate/operations", response_model=list[GateOperationOut])
 def list_gate_operations(
     site_id: int,
     status: str | None = Query(default=None),
+    station_id: int | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -900,33 +938,33 @@ def list_gate_operations(
     stmt = select(GateOperation).where(GateOperation.site_id == site_id)
     if status:
         stmt = stmt.where(GateOperation.status == status)
+    if station_id is not None:
+        stmt = stmt.where(GateOperation.station_id == station_id)
     return db.scalars(
         stmt.order_by(GateOperation.applied_at.desc(), GateOperation.id.desc()).limit(limit)
     ).all()
 
 
-def _gate_station(db: Session, site_id: int, station_id: int | None) -> Station:
+def _resolve_gate_station(db: Session, site_id: int, station_id: int | None) -> Station:
+    gates = gate_ops.gate_stations(db, site_id)
     if station_id is not None:
-        station = db.get(Station, station_id)
-        if station is None or station.site_id != site_id or station.metric != "gate":
+        station = next((item for item in gates if item.id == station_id), None)
+        if station is None:
             raise HTTPException(status_code=422, detail="闸门测点不存在或不属于该水库")
         return station
-    station = db.scalars(
-        select(Station).where(Station.site_id == site_id, Station.metric == "gate").order_by(Station.id)
-    ).first()
-    if station is None:
+    if not gates:
         raise HTTPException(status_code=422, detail="未接入闸门开度测点")
-    return station
+    if len(gates) > 1:
+        codes = "、".join(f"{gate.name}（{gate.code}）" for gate in gates)
+        raise HTTPException(status_code=422, detail=f"该水库有多孔闸门，请指定闸孔：{codes}")
+    return gates[0]
 
 
-def _gate_opening(db: Session, station: Station) -> float | None:
-    measurement = db.scalars(
-        select(Measurement)
-        .where(Measurement.station_id == station.id, Measurement.metric == "gate")
-        .order_by(Measurement.ts.desc())
-        .limit(1)
-    ).first()
-    return measurement.value if measurement else None
+def _gate_opening(db: Session, station: Station) -> tuple[float | None, datetime | None]:
+    measurement = gate_ops.latest_ok(db, station.id, gate_ops.OPENING_METRIC)
+    if measurement is None:
+        return None, None
+    return measurement.value, measurement.ts
 
 
 @router.post("/gate/operations", response_model=GateOperationOut, status_code=201)
@@ -936,7 +974,7 @@ def create_gate_operation(
     db: Session = Depends(get_db),
 ):
     ensure_site_access(user, payload.site_id)
-    station = _gate_station(db, payload.site_id, payload.station_id)
+    station = _resolve_gate_station(db, payload.site_id, payload.station_id)
     if payload.operation_type not in {"open", "close", "adjust"}:
         raise HTTPException(status_code=422, detail="操作类型不合法")
     dispatch_order_id = payload.dispatch_order_id
@@ -947,18 +985,23 @@ def create_gate_operation(
         if order.status not in {"issued", "acknowledged"}:
             raise HTTPException(status_code=409, detail="只有已下达的调度指令可以关联操作票")
     now = platform_now()
+    before_value, before_ts = _gate_opening(db, station)
     record = GateOperation(
         site_id=payload.site_id,
         station_id=station.id,
+        op_no=gate_ops.next_op_no(db, payload.site_id, now),
         gate_name=station.name,
+        gate_no=station.gate_no or "",
         dispatch_order_id=dispatch_order_id,
         operation_type=payload.operation_type,
-        before_opening_pct=_gate_opening(db, station),
+        before_opening_pct=before_value,
+        before_opening_at=before_ts,
         target_opening_pct=payload.target_opening_pct,
         planned_at=to_platform_naive(payload.planned_at),
         reason=payload.reason,
         status="pending",
         applicant=user.full_name or user.username,
+        monitor=payload.monitor,
         applied_at=now,
         note=payload.note,
         created_at=now,
@@ -1018,11 +1061,51 @@ def execute_gate_operation(
                 status_code=409,
                 detail="关联的调度指令已关闭或取消，操作票不能继续执行；请先重新下达指令",
             )
+    unknown_items = [item for item in payload.checklist if item not in gate_ops.CHECKLIST_LABELS]
+    if unknown_items:
+        raise HTTPException(status_code=422, detail=f"检查清单项不合法：{unknown_items}")
+    if payload.device_before == "abnormal" or payload.device_after == "abnormal":
+        if not payload.abnormal.strip():
+            raise HTTPException(status_code=422, detail="设备状况异常时请填写异常情况")
+    if payload.abnormal.strip() and not payload.measures.strip():
+        raise HTTPException(status_code=422, detail="填写异常情况时必须填写采取的措施")
+
+    now = platform_now()
+    finished = to_platform_naive(payload.exec_finished_at) or now
+    started = to_platform_naive(payload.exec_started_at) or finished
+    if started > finished:
+        raise HTTPException(status_code=422, detail="操作开始时间不能晚于结束时间")
+    if finished > now + timedelta(minutes=5):
+        raise HTTPException(status_code=422, detail="操作结束时间不能晚于当前时间")
+
+    levels_before = gate_ops.level_snapshot(db, record.site_id, at=started)
+    levels_after = gate_ops.level_snapshot(db, record.site_id, at=finished)
+    measured, measured_at = gate_ops.measured_opening(db, db.get(Station, record.station_id), at=finished)
+
     record.status = "executed"
     record.after_opening_pct = payload.after_opening_pct
     record.executor = user.full_name or user.username
-    record.executed_at = platform_now()
-    record.updated_at = record.executed_at
+    record.monitor = payload.monitor or record.monitor
+    record.exec_started_at = started
+    record.exec_finished_at = finished
+    record.executed_at = now
+    record.level_up_before = payload.level_up_before if payload.level_up_before is not None else levels_before["up"]
+    record.level_down_before = (
+        payload.level_down_before if payload.level_down_before is not None else levels_before["down"]
+    )
+    record.level_up_after = payload.level_up_after if payload.level_up_after is not None else levels_after["up"]
+    record.level_down_after = payload.level_down_after if payload.level_down_after is not None else levels_after["down"]
+    record.flow_regime = payload.flow_regime
+    record.device_before = payload.device_before
+    record.device_after = payload.device_after
+    record.abnormal = payload.abnormal
+    record.measures = payload.measures
+    record.checklist = payload.checklist
+    record.signature = payload.signature
+    record.signed_at = now
+    record.measured_opening_pct = measured
+    record.measured_at = measured_at
+    record.updated_at = now
     if payload.note:
         record.note = f"{record.note}；{payload.note}" if record.note else payload.note
     db.commit()

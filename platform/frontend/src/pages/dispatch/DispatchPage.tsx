@@ -102,6 +102,12 @@ export function DispatchPage() {
   const [ticketForm] = Form.useForm();
 
   const summary = useQuery({ queryKey: ['dispatch-summary', siteId], queryFn: () => api<Summary>(`/api/dispatch/summary?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const gates = useQuery({
+    queryKey: ['gate-state', siteId],
+    queryFn: () => api<{ gates?: Array<{ id: number; name: string; gate_no: string }> }>(`/api/ops/gate?site_id=${siteId}`),
+    enabled: Boolean(siteId),
+  });
+  const gateOptions = gates.data?.gates || [];
   const plans = useQuery({ queryKey: ['dispatch-plans', siteId], queryFn: () => api<Plan[]>(`/api/dispatch/plans?site_id=${siteId}`), enabled: Boolean(siteId) });
   const orders = useQuery({ queryKey: ['dispatch-orders', siteId], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&limit=200`), enabled: Boolean(siteId) });
   const activeOrders = useQuery({ queryKey: ['dispatch-orders', siteId, 'active'], queryFn: () => api<Order[]>(`/api/dispatch/orders?site_id=${siteId}&status=issued,acknowledged&limit=500`), enabled: Boolean(siteId) });
@@ -328,7 +334,7 @@ export function DispatchPage() {
                           {canManage && row.status === 'draft' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'issue', {}, '指令已下达')}>下达</Button>}
                           {canAck && row.status === 'issued' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'acknowledge', {}, '回令已登记')}>回令</Button>}
                           {canManage && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { closeForm.resetFields(); setClosing(row); }}>关闭</Button>}
-                          {canAck && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { ticketForm.setFieldsValue({ operation_type: 'adjust', target_opening_pct: row.target_opening_pct ?? 0, reason: `按调度指令 ${row.order_no} 开票：${row.title}`, note: '' }); setTicketing(row); }}>开票</Button>}
+                          {canAck && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { ticketForm.setFieldsValue({ station_id: gateOptions[0]?.id, operation_type: 'adjust', target_opening_pct: row.target_opening_pct ?? 0, reason: `按调度指令 ${row.order_no} 开票：${row.title}`, monitor: '', note: '' }); setTicketing(row); }}>开票</Button>}
                           {canManage && ['draft', 'issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" danger onClick={() => Modal.confirm({ title: '取消调度指令', content: '取消后不能恢复，请确认。', okText: '取消指令', cancelText: '返回', onOk: () => orderAction(row.id, 'cancel', { note: '人工取消' }, '指令已取消') })}>取消</Button>}
                         </Space>
                       ),
@@ -424,9 +430,17 @@ export function DispatchPage() {
         <Typography.Paragraph type="secondary">{ticketing ? `${ticketing.order_no} · ${ticketing.title}` : ''}</Typography.Paragraph>
         <Form form={ticketForm} layout="vertical" onFinish={(values) => createTicket.mutate(values)}>
           <Row gutter={12}>
-            <Col span={12}><Form.Item name="operation_type" label="操作类型" rules={[{ required: true }]}><Select options={Object.entries({ open: '开闸', close: '关闸', adjust: '调整开度' }).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="target_opening_pct" label="目标开度（%）" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.5} /></Form.Item></Col>
+            {gateOptions.length > 1 ? (
+              <Col span={8}>
+                <Form.Item name="station_id" label="闸孔" rules={[{ required: true, message: '请选择闸孔' }]}>
+                  <Select options={gateOptions.map((item) => ({ value: item.id, label: `${item.gate_no || '?'} 号孔 · ${item.name}` }))} />
+                </Form.Item>
+              </Col>
+            ) : null}
+            <Col span={gateOptions.length > 1 ? 8 : 12}><Form.Item name="operation_type" label="操作类型" rules={[{ required: true }]}><Select options={Object.entries({ open: '开闸', close: '关闸', adjust: '调整开度' }).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={gateOptions.length > 1 ? 8 : 12}><Form.Item name="target_opening_pct" label="目标开度（%）" rules={[{ required: true }]}><InputNumber style={{ width: '100%' }} min={0} max={100} step={0.5} /></Form.Item></Col>
           </Row>
+          <Form.Item name="monitor" label="监护人"><Input placeholder="一人操作、一人监护" /></Form.Item>
           <Form.Item name="reason" label="操作原因" rules={[{ required: true, message: '请填写操作原因' }]}><Input.TextArea rows={3} /></Form.Item>
           <Form.Item name="note" label="备注"><Input /></Form.Item>
         </Form>

@@ -31,6 +31,7 @@
 | 视频与曲线收口（2026-10-28） | 视频水位超限接入统一预警（规则“视频水位超汛限”，仅质量正常的视频观测触发）；视频通道新增/编辑/绑定测站/离线预览；库容曲线 CSV 导入与特征水位校核；泄流曲线录入与出库流量试算 | `api/operations.py`、`api/video_gauge.py`、`pages/devices/DevicesPages.tsx`、`pages/registry/RegistryPages.tsx`；`tests/test_video_gauge.py`、`tests/test_video_sync.py`；浏览器实测 |
 | 工情与库容（2026-10-28） | 闸门启闭操作票（申请/批准/执行/取消，执行结果人工填写，不按遥测补造）；水位—库容曲线录入与演示概化；纳雨能力、入库反推、目标水位反推使用库容曲线；视频复核确认后写入 `measurements`（`source=video`，样例/模拟与未率定标定标为可疑，不进入过程线） | `models.GateOperation`、`api/operations.py`、`api/video_gauge.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/registry/RegistryPages.tsx`、`pages/forecast/ForecastExtensions.tsx`；`tests/test_capacity.py`、`tests/test_gate_operations.py`、`tests/test_video_sync.py`；迁移 `f8a9b0c1d2e3` |
 | 调度与值班闭环（2026-10-29） | 按“监测→预报→预警→调度决策→闸门操作→记录复盘→报表”补齐：调度计划（年度/汛期/兴利/应急、特征水位、最大下泄）、调度指令（拟令/下达/回令/关闭/取消，可关联操作票）、操作票迁入调度运用；值班安排、交接班、叫应台账与叫应率（按人工应答口径，发送成功不计应答）；知识库/管理台账附件上传 | `models.DispatchPlan/DispatchOrder/DutyShift/CalloutRecord`、`api/dispatch.py`、`api/duty.py`、`pages/dispatch/*`、`pages/duty/*`、迁移 `c9d0e1f2a3b4`；`tests/test_dispatch.py`、`tests/test_duty.py`、`tests/test_attachments.py`；桌面 1440×900 浏览器实测 |
+| 闸门运行与运行记录（2026-10-29） | 按 SL/T 722—2020 与物业化考核口径补齐：多闸孔（`gate_no`）+ 启闭顺序提示；开度/荷重/启闭状态/限位/备用电源指标；启闭状态无传感器时按最近两次开度变化推算并标注来源；操作票新增票号、监护人、操作历时、上下游水位与流态、设备状况、异常与措施、检查清单、签字、执行时刻遥测开度对账（只展示不改写）；按月操作票台账、单票打印与月台账打印/CSV；工情体检（数据停更、票超时、对账偏差、资产检查、汛前试运行）；闸门接近全开与启闭机荷重超限两条阈值规则；不下发远程启闭控制 | `models.GateOperation`/`Station.gate_no`/`models.AlarmRule`、`services/gate_ops.py`、`api/operations.py`、`pages/monitoring/ExtensionsPage.tsx`、`pages/dispatch/GateOperationPanel.tsx`、`pages/dispatch/GatePrintSheet.tsx`、迁移 `c1d2e3f4a5b6`；`tests/test_gate_operations.py`、`pages/monitoring/gate-format.test.ts`；桌面 1280×900 浏览器实测 |
 | 应急响应闭环（2026-10-29） | 预案/演练资料从管理台账与知识库汇总并核对原件；响应事件启动、更新措施、结束与复盘留痕；进行中响应数进入总览值班结论；平台不自动启动或终止响应 | `models.EmergencyEvent`、`api/emergency.py`、`pages/emergency/EmergencyPage.tsx`、迁移 `d0e1f2a3b4c5`；`tests/test_emergency.py`；桌面 1440×900 浏览器实测 |
 | 值班一页纸（2026-10-29） | 水情简报升级为值班一页纸：在原有水情、雨情、预报、纳雨能力、预警基础上，增加值班叫应与未应答名单、生效调度计划与执行中指令、应急响应与预案/演练原件缺口、巡检待办与未闭环隐患；页面移到值班台，旧 `/forecast/briefing` 深链保留；支持 Word 归档 | `services/reports/briefing.py`、`services/reports/templates.py`、`services/reports/briefing_docx.py`、`services/emergency.py`、`pages/forecast/BriefingPage.tsx`、`layouts/AppLayout.tsx`；`tests/test_hydrology_reporting.py`、`tests/test_emergency.py`；浏览器实测 9 个章节、A4 单页与 DOCX 导出 |
 | 逐功能复核收口（2026-10-29） | 按主线逐项复核并修复：库容曲线范围外按端点斜率外推（不再把汛限以上水位拉回曲线顶点）、出库不虚构最小下泄、闸门开度缺失/过期提示；全平台在线率统一为“状态 + 最近上报 ≤ 2×采样间隔”；值班单站只能一个在岗班次；演示刷新按实测自动回收失效预警；放水完成率只统计五类供水、弃水单列，客户端时间统一按业务时区落库；预警关闭记录关闭人；调度计划生效必须有批准单位/日期并可上传批复；隐患可登记责任人/期限/整改措施/凭证并转管护工单，销号前必须填写整改措施；维护工单支持改派/取消并限制重复验收；纳雨能力与一页纸共用率定径流系数；应急预案/演练资料状态与附件一致；危险源必填可能性/后果并支持经纬度、编辑与闭环；新增运行台账 Excel（调度/闸门/放水/应急）、测站 CSV 批量导入、系统能力中文化、预报人工修正（≤3 m 且有修正人/时间）与雨量多方案对比；预警页可直接登记叫应/启动响应；资产检查不再自动把故障改回正常 | `services/station_status.py`、`services/capacity.py`、`services/rating.py`、`services/flow.py`、`services/reports/ledger.py`、`api/dispatch.py`、`api/inspections.py`、`api/operations.py`、`api/forecast.py`、`api/duty.py`、`api/supply.py`、`scripts/refresh_demo.py`、迁移 `a3b4c5d6e7f8`；`tests/test_review_closure.py`、`tests/test_migrations.py`；桌面 1440×900 浏览器实测 |
@@ -60,7 +61,7 @@
 | 档案与安全鉴定 | `SafetyAppraisal`、`/api/ops/appraisals`；注册登记、安全鉴定、安全认定、除险加固、档案 |
 | 运维体检 | `GET /api/ops/summary`；资产/工单/鉴定/测站/巡检/隐患汇总，0–100 健康分与问题清单 |
 | 流量推算 | `DischargeCurve`、`/api/ops/discharge`；坝前水位-出库流量曲线，未率定明确警告 |
-| 闸门开度 | 新测点 `QS-GATE-01`（metric=gate）、`/api/ops/gate`；总览/管护页展示 |
+| 闸门开度 | 多闸孔测点 `QS-GATE-01/02/03`（metric=gate，`gate_no` 1/2/3）与 `QS-GATE-01-L`（metric=gate_load）；`/api/ops/gate`（多孔状态+新鲜度）、`/gate/sequence-hint`、`/gate/ledger`、`/gate/health`；闸门运行页与总览展示 |
 | 简化洪水预报 | `app/services/forecast.py`、`/api/forecast/reservoir`；水量平衡 + 预报/情景面雨量 + 库容曲线；超汛限/坝顶警告；`/api/forecast/rainfall` 导入预报、`/rainfall/fetch` 拉取 Open-Meteo 免费源；`/weather` 返回气象模式当前要素；`/api/forecast/warning` 生成预报预警；有 `flow` 测站时优先用实测出库 |
 | 库容曲线/入库反推 | `CapacityCurve`、`ForecastRun`；`/api/forecast/capacity-curve`、`/inflow`、`/reverse`、`/run`、`/accuracy`；曲库插值、纳雨能力、入库流量反推、预报留痕与 MAE/RMSE | 实测断面率定、专业模型 |
 | 自动预报/到报率 | `forecast_jobs`、`/api/monitoring/completeness`；定时拉气象、算水位、留痕、同步预警；按测站间隔算应有/实际/缺报/完整率 | 授权气象源、现场网络 |
@@ -156,7 +157,7 @@
 | 4 | 渗流渗压 | 🟡 | 接入/预警/汇总报表 | 测压管/渗压计硬件、浸润线、相关图 |
 | 5 | 变形监测 | 🟡 | 接入/预警/汇总报表 | GNSS/人工水准、位移矢量、精度评定 |
 | 6 | 视频监控 | ❌ | 仅资产登记（SP-01），无播放 | WVP+ZLMediaKit、GB28181、云台、录像 |
-| 7 | 工情监测 | 🟡 | 闸门开度测点、资产台账、流量推算 | 真实闸位/启闭机/电源状态接入 |
+| 7 | 工情监测 | 🟡 | 多闸孔开度/荷重/启闭状态（无传感器时按开度变化推算并标注）、工情体检、按月运行操作台账与单票打印、启闭操作票含监护与签字、闸门越限与荷重超限规则、资产台账、流量推算 | 真实启闭机电气量、限位与备用电源传感器、闸门振动区参数、远程启闭控制（当前明确不做） |
 | 8 | 白蚁等害堤动物 | 🟡 | 资产分类、管护工单、危险源类别 | 监测桩/饵站硬件与防治合作 |
 | 9 | 供电/通信/防雷/土建 | 🟡 | 资产台账、检查计划、故障状态 | 真实监测与施工合作 |
 | 10 | RTU/采集终端 | 🟡 | SL651 HTTP/TCP、切帧、去重、批量接入、唯一索引、100k 点短时基准 | 真实 RTU 联调、72h 浸泡、北斗链路 |

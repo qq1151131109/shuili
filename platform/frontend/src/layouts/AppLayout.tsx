@@ -21,7 +21,7 @@ const groups: NavGroup[] = [
     { path: '/overview', name: '总览' }, { path: '/alarms', name: '实时预警' }, { path: '/duty', name: '值班交接' }, { path: '/duty/briefing', name: '值班一页纸' }, { path: '/inspection', name: '巡检' },
   ]},
   { name: '水情感知', key: 'monitoring', icon: <CloudOutlined />, subtitle: '现在的状态', children: [
-    { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/safety', name: '大坝安全' }, { path: '/monitoring/gate', name: '闸门工情' },
+    { path: '/monitoring/rain', name: '水情监测' }, { path: '/monitoring/safety', name: '大坝安全' }, { path: '/monitoring/gate', name: '闸门运行' },
     { path: '/video-gauge', name: '视频水位复核' }, { path: '/monitoring/weather', name: '气象信息' },
   ]},
   { name: '预报预警', key: 'forecast', icon: <LineChartOutlined />, subtitle: '未来会怎样', children: [

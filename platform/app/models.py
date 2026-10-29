@@ -84,6 +84,8 @@ class Station(Base):
     # 安全监测断面归属：浸润线需要同一断面不同位置的测点，沿断面位置用于横剖面横坐标
     section_id: Mapped[int | None] = mapped_column(ForeignKey("dam_sections.id"), index=True)
     section_offset_m: Mapped[float | None] = mapped_column(Float)
+    # 闸孔编号（同一座泄水建筑物多孔时用于启闭顺序与操作票归属）
+    gate_no: Mapped[str] = mapped_column(String(16), default="")
     install_date: Mapped[date | None] = mapped_column(Date)
     manufacturer: Mapped[str] = mapped_column(String(128), default="")
     model: Mapped[str] = mapped_column(String(128), default="")
@@ -1050,20 +1052,29 @@ class GaugeReading(Base):
 class GateOperation(Base):
     """闸门启闭操作票：申请、批准、执行与取消全程留痕。
 
-    after_opening_pct 由执行人填写，平台不根据遥测自动补造执行结果。
+    after_opening_pct 由执行人填写，平台不根据遥测自动补造执行结果；
+    measured_opening_pct 是执行结束时刻附近的遥测开度，只用于对账展示。
+    记录字段按 SL/T 722—2020 与物业化考核口径齐备，可直接打印成运行操作记录。
     """
 
     __tablename__ = "gate_operations"
-    __table_args__ = (Index("ix_gate_operation_site_applied", "site_id", "applied_at"),)
+    __table_args__ = (
+        Index("ix_gate_operation_site_applied", "site_id", "applied_at"),
+        UniqueConstraint("site_id", "op_no", name="uq_gate_operation_site_no"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
     station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), index=True)
+    # 票号：ZM-YYYYMMDD-NNN，按月分册归档与打印用
+    op_no: Mapped[str] = mapped_column(String(32), default="", index=True)
     gate_name: Mapped[str] = mapped_column(String(128), default="")
+    gate_no: Mapped[str] = mapped_column(String(16), default="")
     # 由调度指令发起的操作票保留指令来源，便于"指令-操作-执行"对账
     dispatch_order_id: Mapped[int | None] = mapped_column(ForeignKey("dispatch_orders.id"), index=True)
     operation_type: Mapped[str] = mapped_column(String(16), default="adjust")  # open/close/adjust
     before_opening_pct: Mapped[float | None] = mapped_column(Float)
+    before_opening_at: Mapped[datetime | None] = mapped_column(DateTime)
     target_opening_pct: Mapped[float] = mapped_column(Float)
     after_opening_pct: Mapped[float | None] = mapped_column(Float)
     planned_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -1075,7 +1086,27 @@ class GateOperation(Base):
     applied_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime)
     executor: Mapped[str] = mapped_column(String(64), default="")
+    monitor: Mapped[str] = mapped_column(String(64), default="")
+    exec_started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    exec_finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 执行前后上下游水位与流态快照；来源为实测，允许操作人按现场记录修正
+    level_up_before: Mapped[float | None] = mapped_column(Float)
+    level_down_before: Mapped[float | None] = mapped_column(Float)
+    level_up_after: Mapped[float | None] = mapped_column(Float)
+    level_down_after: Mapped[float | None] = mapped_column(Float)
+    flow_regime: Mapped[str] = mapped_column(String(16), default="")  # steady/unsteady/mixed/unknown
+    device_before: Mapped[str] = mapped_column(String(16), default="")  # normal/abnormal
+    device_after: Mapped[str] = mapped_column(String(16), default="")
+    abnormal: Mapped[str] = mapped_column(Text, default="")
+    measures: Mapped[str] = mapped_column(Text, default="")
+    # 操作前检查清单（电源/备用启闭方式/路径卡阻/限位）
+    checklist: Mapped[list[str]] = mapped_column(JSON, default=list)
+    signature: Mapped[str] = mapped_column(String(64), default="")
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    # 执行结束时刻附近的遥测开度，仅用于与登记值对账
+    measured_opening_pct: Mapped[float | None] = mapped_column(Float)
+    measured_at: Mapped[datetime | None] = mapped_column(DateTime)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
