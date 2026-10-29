@@ -79,8 +79,11 @@ def create_defect(
     _site(db, user, payload.site_id)
     if payload.status != "closed" and not payload.restriction.strip():
         raise HTTPException(status_code=422, detail="病险认定必须填写限制运用措施")
+    data = payload.model_dump()
+    if data["status"] == "closed" and data.get("closed_on") is None:
+        data["closed_on"] = platform_now().date()
     record = DamDefectRecord(
-        **payload.model_dump(),
+        **data,
         created_by=user.full_name or user.username,
         created_at=platform_now(),
     )
@@ -98,11 +101,16 @@ def update_defect(
     db: Session = Depends(get_db),
 ) -> DamDefectRecord:
     record = _defect_or_404(db, record_id, user)
+    previous_status = record.status
     data = payload.model_dump(exclude_unset=True)
     for field, value in data.items():
         setattr(record, field, value)
-    if record.status == "closed" and record.closed_on is None:
-        record.closed_on = platform_now().date()
+    # 销号日期只跟随状态迁移：重开清空，重新销号才写当天；编辑其它字段不得改写历史销号日期
+    if record.status == "closed":
+        if previous_status != "closed" and record.closed_on is None:
+            record.closed_on = platform_now().date()
+    else:
+        record.closed_on = None
     db.commit()
     db.refresh(record)
     return record
@@ -164,10 +172,14 @@ def update_decommission(
         approved_on = data.get("approved_on") or record.approved_on
         if not approval_no.strip() or approved_on is None:
             raise HTTPException(status_code=422, detail="批复类状态需要填写批复文号与批复日期")
+    previous_status = record.status
     for field, value in data.items():
         setattr(record, field, value)
-    if record.status == "effective" and record.effective_on is None:
-        record.effective_on = platform_now().date()
+    if record.status == "effective":
+        if previous_status != "effective" and record.effective_on is None:
+            record.effective_on = platform_now().date()
+    else:
+        record.effective_on = None
     record.updated_at = platform_now()
     db.commit()
     db.refresh(record)

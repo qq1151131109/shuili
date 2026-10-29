@@ -105,7 +105,8 @@ export function TermitePage() {
     void qc.invalidateQueries({ queryKey: ['termite-summary'] });
     void qc.invalidateQueries({ queryKey: ['termite-points'] });
     void qc.invalidateQueries({ queryKey: ['termite-checks'] });
-    void qc.invalidateQueries({ queryKey: ['ops-summary'] });
+    void qc.invalidateQueries({ queryKey: ['operations-summary'] });
+    void qc.invalidateQueries({ queryKey: ['ops-maintenance'] });
   };
   const fail = (error: Error) => message.error(error.message);
 
@@ -258,7 +259,24 @@ export function TermitePage() {
           <Row gutter={12}>
             <Col span={8}><Form.Item name="checked_on" label="检查日期" rules={[{ required: true, message: '请选择日期' }]}><DatePicker style={{ width: '100%' }} /></Form.Item></Col>
             <Col span={8}><Form.Item name="result" label="检查结果"><Select options={Object.entries(RESULTS).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
-            <Col span={8}><Form.Item name="severity" label="危害等级"><Select options={Object.entries(HAZARD).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
+            <Col span={8}>
+              <Form.Item
+                name="severity"
+                label="危害等级"
+                dependencies={['result']}
+                rules={[{
+                  validator: (_rule, value) => {
+                    const result = checkForm.getFieldValue('result');
+                    if (result !== 'normal' && (!value || value === 'none')) {
+                      return Promise.reject(new Error('发现危害时必须选择等级'));
+                    }
+                    return Promise.resolve();
+                  },
+                }]}
+              >
+                <Select options={Object.entries(HAZARD).map(([value, item]) => ({ value, label: item.text }))} />
+              </Form.Item>
+            </Col>
           </Row>
           <Form.Item name="action" label="处置措施"><Input.TextArea rows={2} maxLength={2000} showCount placeholder="例如：投放诱杀饵剂，30 天后复查" /></Form.Item>
           <Form.Item name="note" label="备注"><Input.TextArea rows={2} maxLength={2000} /></Form.Item>

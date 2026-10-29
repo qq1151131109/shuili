@@ -116,7 +116,8 @@ export function DangerousPage() {
 
   const save = useMutation({
     mutationFn: async (values: Record<string, unknown>) => {
-      const payload = { ...values, identified_on: toStr(values.identified_on), closed_on: toStr(values.closed_on) };
+      // 销号日期由后端按状态迁移维护，前端不再回传，避免编辑其它字段时改写历史日期
+      const payload = { ...values, identified_on: toStr(values.identified_on) };
       return editing
         ? api(`/api/dam-condition/defects/${editing.id}`, { method: 'PATCH', body: jsonBody(payload) })
         : api('/api/dam-condition/defects', { method: 'POST', body: jsonBody({ ...payload, site_id: siteId }) });
@@ -142,7 +143,6 @@ export function DangerousPage() {
         ? {
             ...record,
             identified_on: record.identified_on ? dayjs(record.identified_on) : null,
-            closed_on: record.closed_on ? dayjs(record.closed_on) : null,
           }
         : { level: 'class3', status: 'identified', defect_types: [], identified_on: dayjs() },
     );

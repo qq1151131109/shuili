@@ -122,6 +122,8 @@ def create_check(
     point = _point_or_404(db, payload.point_id, user)
     if point.site_id != payload.site_id:
         raise HTTPException(status_code=422, detail="监测点不属于该水库")
+    if payload.result != "normal" and payload.severity == "none":
+        raise HTTPException(status_code=422, detail="发现白蚁或装置损坏时必须填写危害等级")
     check = TermiteCheck(
         site_id=payload.site_id,
         point_id=payload.point_id,
@@ -135,13 +137,15 @@ def create_check(
         created_at=platform_now(),
     )
     db.add(check)
-    # 监测点状态跟随最近一次检查：发现危害→关注/损坏，正常→正常
+    db.flush()
+    # 监测点状态跟随最近一次检查：发现危害→关注/损坏，正常→正常。
+    # offline 是装置离线状态，人工检查不能把离线点改回正常。
     point.last_checked_on = payload.checked_on
     if payload.result == "damaged":
         point.status = "damaged"
     elif payload.result == "termite":
         point.status = "attention"
-    else:
+    elif point.status != "offline":
         point.status = "normal"
     point.hazard_level = payload.severity
     if payload.create_order and payload.result != "normal":
@@ -149,7 +153,8 @@ def create_check(
         db.add(
             MaintenanceOrder(
                 site_id=payload.site_id,
-                code=f"BY-{platform_now():%Y%m%d}-{point.id}",
+                # 带上检查记录 id，同点位同一天多次检查不会生成重复工单号
+                code=f"BY-{platform_now():%Y%m%d}-{point.id}-{check.id}",
                 category="termite",
                 title=f"白蚁防治 · {point_name}",
                 description=payload.action or payload.note or "检查发现白蚁危害，需现场防治。",

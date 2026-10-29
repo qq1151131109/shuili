@@ -98,10 +98,16 @@ def update_task(
     db: Session = Depends(get_db),
 ) -> SupervisionTask:
     task = _task_or_404(db, task_id, user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    previous_status = task.status
+    data = payload.model_dump(exclude_unset=True)
+    for field, value in data.items():
         setattr(task, field, value)
-    if task.status == "closed" and task.ended_on is None:
-        task.ended_on = platform_now().date()
+    # 结束日期跟随状态迁移；重新开展时清空，编辑其它字段不改写
+    if task.status == "closed":
+        if previous_status != "closed" and task.ended_on is None:
+            task.ended_on = platform_now().date()
+    else:
+        task.ended_on = None
     db.commit()
     db.refresh(task)
     return task

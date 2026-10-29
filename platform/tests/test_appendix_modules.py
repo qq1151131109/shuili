@@ -376,3 +376,145 @@ def test_dam_break_static_judgement(client, admin_headers, appendix_site):
     assert deleted.status_code == 204
     after = client.get(f"/api/dam-break/analysis?site_id={appendix_site}", headers=admin_headers).json()
     assert after["target_total"] == 1
+
+
+def test_editing_closed_defect_keeps_closure_date(client, admin_headers, appendix_site):
+    created = client.post(
+        "/api/dam-condition/defects",
+        headers=admin_headers,
+        json={
+            "site_id": appendix_site,
+            "level": "class2",
+            "identified_on": "2026-01-10",
+            "restriction": "控制蓄水位运行",
+            "status": "closed",
+            "conclusion": "复核临时记录",
+            "note": "回归：编辑不改销号日期",
+        },
+    )
+    assert created.status_code == 201, created.text
+    record_id = created.json()["id"]
+    assert created.json()["closed_on"] == date.today().isoformat()
+
+    # 模拟前端只改备注（不发送 closed_on）：销号日期必须保持原值
+    edited = client.patch(
+        f"/api/dam-condition/defects/{record_id}",
+        headers=admin_headers,
+        json={"note": "回归：改备注不改日期"},
+    )
+    assert edited.status_code == 200, edited.text
+    kept = edited.json()["closed_on"]
+    assert kept is not None
+
+    # 重开必须清空销号日期
+    reopened = client.patch(
+        f"/api/dam-condition/defects/{record_id}", headers=admin_headers, json={"status": "rectifying"}
+    )
+    assert reopened.status_code == 200
+    assert reopened.json()["closed_on"] is None
+
+    # 重新销号才写当天
+    reclosed = client.patch(
+        f"/api/dam-condition/defects/{record_id}", headers=admin_headers, json={"status": "closed"}
+    )
+    assert reclosed.json()["closed_on"] == date.today().isoformat()
+
+
+def test_closing_task_sets_end_date_and_reopening_clears_it(client, admin_headers, appendix_site):
+    task = client.post(
+        "/api/supervision/tasks",
+        headers=admin_headers,
+        json={"site_id": appendix_site, "title": "回归督查任务", "status": "in_progress"},
+    )
+    assert task.status_code == 201, task.text
+    task_id = task.json()["id"]
+    assert task.json()["ended_on"] is None
+
+    closed = client.patch(
+        f"/api/supervision/tasks/{task_id}", headers=admin_headers, json={"status": "closed"}
+    )
+    assert closed.json()["ended_on"] == date.today().isoformat()
+    # 编辑其它字段不改写结束日期
+    touched = client.patch(
+        f"/api/supervision/tasks/{task_id}", headers=admin_headers, json={"summary": "补充结论"}
+    )
+    assert touched.json()["ended_on"] == date.today().isoformat()
+    reopened = client.patch(
+        f"/api/supervision/tasks/{task_id}", headers=admin_headers, json={"status": "in_progress"}
+    )
+    assert reopened.json()["ended_on"] is None
+
+
+def test_termite_check_requires_severity_and_keeps_offline_point(client, admin_headers, appendix_site):
+    point = client.post(
+        "/api/termite/points",
+        headers=admin_headers,
+        json={"site_id": appendix_site, "code": "BY-OFF", "name": "离线监测桩", "status": "offline"},
+    )
+    assert point.status_code == 201, point.text
+    point_id = point.json()["id"]
+
+    rejected = client.post(
+        "/api/termite/checks",
+        headers=admin_headers,
+        json={
+            "site_id": appendix_site,
+            "point_id": point_id,
+            "checked_on": date.today().isoformat(),
+            "result": "termite",
+            "severity": "none",
+        },
+    )
+    assert rejected.status_code == 422
+    assert "危害等级" in rejected.json()["detail"]
+
+    # 离线点做一次正常检查：装置仍是离线，不能被改成正常
+    normal = client.post(
+        "/api/termite/checks",
+        headers=admin_headers,
+        json={
+            "site_id": appendix_site,
+            "point_id": point_id,
+            "checked_on": date.today().isoformat(),
+            "result": "normal",
+            "severity": "none",
+        },
+    )
+    assert normal.status_code == 201, normal.text
+    after = client.get(f"/api/termite/points?site_id={appendix_site}", headers=admin_headers).json()
+    offline = next(row for row in after if row["id"] == point_id)
+    assert offline["status"] == "offline"
+
+
+def test_two_checks_same_day_produce_distinct_work_order_codes(client, admin_headers, appendix_site):
+    point = client.post(
+        "/api/termite/points",
+        headers=admin_headers,
+        json={"site_id": appendix_site, "code": "BY-DUP", "name": "同日复检点位"},
+    )
+    point_id = point.json()["id"]
+    for index in range(2):
+        created = client.post(
+            "/api/termite/checks",
+            headers=admin_headers,
+            json={
+                "site_id": appendix_site,
+                "point_id": point_id,
+                "checked_on": date.today().isoformat(),
+                "result": "termite",
+                "severity": "light",
+                "action": f"第 {index + 1} 次投药",
+                "create_order": True,
+            },
+        )
+        assert created.status_code == 201, created.text
+    with SessionLocal() as db:
+        all_codes = db.scalars(
+            select(MaintenanceOrder.code).where(
+                MaintenanceOrder.site_id == appendix_site,
+                MaintenanceOrder.category == "termite",
+            )
+        ).all()
+    mine = [code for code in all_codes if f"-{point_id}-" in code]
+    assert len(mine) == 2
+    assert len(set(all_codes)) == len(all_codes)

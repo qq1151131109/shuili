@@ -1479,6 +1479,7 @@ class TermitePoint(Base):
     lon: Mapped[float | None] = mapped_column(Float)
     lat: Mapped[float | None] = mapped_column(Float)
     installed_on: Mapped[date | None] = mapped_column(Date)
+    # status 同时表达装置状态与危害处置状态：offline 只由设备/人工置为离线，人工检查不会把它改回正常
     status: Mapped[str] = mapped_column(String(16), default="normal", index=True)  # normal/attention/damaged/offline
     hazard_level: Mapped[str] = mapped_column(String(16), default="none")  # none/light/moderate/severe
     last_checked_on: Mapped[date | None] = mapped_column(Date)

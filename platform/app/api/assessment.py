@@ -148,9 +148,12 @@ def ranking(
         sites = list(db.scalars(select(Site).where(Site.id.in_(visible)).order_by(Site.id)).all())
     else:
         sites = []
+    # 到报率是多库排名里最重的一项，按可见水库一次聚合，避免逐库重扫观测窗口
+    scope_begin, scope_finish, _ = service.period_bounds(begin, finish)
+    counts = service.completeness_counts(db, [site.id for site in sites], scope_begin, scope_finish)
     rows = []
     for site in sites:
-        result = service.evaluate(db, site, begin, finish)
+        result = service.evaluate(db, site, begin, finish, counts)
         # 计入权重不足七成的水库标为数据不足：指标太少时归一化总分不可比，不参与排名
         comparable = (
             result["total_score"] is not None

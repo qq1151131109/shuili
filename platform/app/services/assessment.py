@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
@@ -142,7 +143,11 @@ def ensure_indicators(db: Session, site_id: int) -> list[AssessmentIndicator]:
         return rows
     for item in DEFAULT_INDICATORS:
         db.add(AssessmentIndicator(site_id=site_id, **item))
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 两个请求同时首次打开时可能都判定为空，由唯一约束兜底，回滚后按已有记录返回
+        db.rollback()
     return list(
         db.scalars(
             select(AssessmentIndicator)
@@ -152,7 +157,7 @@ def ensure_indicators(db: Session, site_id: int) -> list[AssessmentIndicator]:
     )
 
 
-def _period_bounds(start: date, end: date) -> tuple[datetime, datetime, int]:
+def period_bounds(start: date, end: date) -> tuple[datetime, datetime, int]:
     if end < start:
         raise ValueError("考核结束日期不能早于开始日期")
     begin = datetime.combine(start, time.min)
@@ -200,30 +205,47 @@ def _item(
     }
 
 
-def _completeness(db: Session, site_id: int, begin: datetime, finish: datetime, days: int) -> dict:
+def completeness_counts(
+    db: Session, site_ids: list[int], begin: datetime, finish: datetime
+) -> dict[tuple[int, int, str], int]:
+    """一次聚合多座水库的到报点数，供多库排名复用，避免每库各扫一遍窗口。"""
+    if not site_ids:
+        return {}
+    rows = db.execute(
+        select(Measurement.site_id, Measurement.station_id, Measurement.metric, func.count(Measurement.id))
+        .where(
+            Measurement.site_id.in_(site_ids),
+            Measurement.ts >= begin,
+            Measurement.ts < finish,
+            Measurement.quality == "ok",
+        )
+        .group_by(Measurement.site_id, Measurement.station_id, Measurement.metric)
+    ).all()
+    return {(int(site_id), int(station_id), str(metric)): int(total) for site_id, station_id, metric, total in rows}
+
+
+def _completeness(
+    db: Session,
+    site_id: int,
+    begin: datetime,
+    finish: datetime,
+    days: int,
+    counts: dict[tuple[int, int, str], int] | None = None,
+) -> dict:
     stations = [
         station
         for station in db.scalars(select(Station).where(Station.site_id == site_id)).all()
         if station.type != "video"
     ]
+    # 一次 GROUP BY 聚合：逐站 count 会按 site+ts 索引把整库窗口重扫 N 遍
+    if counts is None:
+        counts = completeness_counts(db, [site_id], begin, finish)
     rows: list[dict] = []
     rates: list[float] = []
     for station in stations:
         interval = station.expected_interval_minutes or 60
         expected = max(1, round(days * 24 * 60 / interval))
-        actual = (
-            db.scalar(
-                select(func.count(Measurement.id)).where(
-                    Measurement.site_id == site_id,
-                    Measurement.station_id == station.id,
-                    Measurement.metric == station.metric,
-                    Measurement.ts >= begin,
-                    Measurement.ts < finish,
-                    Measurement.quality == "ok",
-                )
-            )
-            or 0
-        )
+        actual = counts.get((site_id, station.id, station.metric), 0)
         rate = min(1.0, actual / expected)
         rates.append(rate)
         rows.append(
@@ -567,11 +589,17 @@ def _manual(db: Session, site_id: int, start: date, end: date) -> dict:
     }
 
 
-def evaluate(db: Session, site, start: date, end: date) -> dict:
-    begin, finish, days = _period_bounds(start, end)
+def evaluate(
+    db: Session,
+    site,
+    start: date,
+    end: date,
+    counts: dict[tuple[int, int, str], int] | None = None,
+) -> dict:
+    begin, finish, days = period_bounds(start, end)
     indicators = ensure_indicators(db, site.id)
     computed = {
-        "completeness": _completeness(db, site.id, begin, finish, days),
+        "completeness": _completeness(db, site.id, begin, finish, days, counts),
         "alarm_response": _alarm_response(db, site.id, begin, finish),
         "alarm_closure": _alarm_closure(db, site.id, begin, finish),
         "inspection": _inspection(db, site.id, begin, finish),

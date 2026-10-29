@@ -43,7 +43,7 @@
 | 体验 | 中文 locale、打印样式、演示数据角标、移动端全页 390×844 无横向溢出 | 浏览器实测（见 §2） |
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
-| 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 304.5KB、总览累计 381.9KB gzip | 浏览器 Resource Timing + gzip 实测 |
+| 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 318.2KB、总览累计 401.5KB gzip（2026-10-29 复测，新增 7 个懒加载页面后仍在 500KB 约束内） | 浏览器 Resource Timing + 本地 gzip 求和 |
 | PostgreSQL 与大数据 | 4 worker × 50 并发、100k 点/60 秒持续写入；1 年 × 100 站 876,100 点与 49 份报表；10 万要素 Leaflet 容量 | [性能报告](2026-10-28-PostgreSQL与大规模数据性能报告.md)、`evidence/performance/*.json` |
 | 工程化 | 322 项后端测试、85% 覆盖率（2026-10-29 实测）、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
 
@@ -96,7 +96,7 @@
 | 工程化交付 | `deploy/Dockerfile`、`docker-compose.yml`（PostgreSQL）、`nginx.conf`；`scripts/backup.sh`、`restore.sh`、`build_offline_package.sh`；`docs/tech/DEPLOYMENT.md` |
 | 安全修复（本轮） | SL651 BCD 真实帧、跨库写入拦截、空站点范围=无权、报表 autoescape、附件下载鉴权、CSP、默认密钥拒绝启动、回填不改变当前报警、acked 恢复、孪生 5 分钟 scoped token |
 | 后台任务租约 | `service_leases` 表 + `services/leases.py`；多实例部署时升级叫应/省报只有持租约实例执行；测站超时自动置 offline |
-| 数据库迁移 | 19 个版本（初始 `e28aebe024e3` 至专题模块 `c6d7e8f9a0b1`）；共 65 张业务表；SQLite/PostgreSQL 兼容 |
+| 数据库迁移 | 23 个版本（初始 `e28aebe024e3` 至专题模块 `c6d7e8f9a0b1`）；共 65 张业务表；SQLite/PostgreSQL 兼容 |
 
 **测试结果：322 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-29 实测）；前端 `tsc --noEmit`、ESLint、Vitest 通过。
 **性能基线**：Apple M4 / SQLite 单进程，100k 点 5.25 s（19,043 点/秒）；启用四类高级规则后 50k 点 4.34 s（11,527 点/秒）；2 分钟持续写入 199 万点零错误，p95 约 245 ms。详见 `docs/tech/PERFORMANCE.md`，不构成生产容量承诺。
