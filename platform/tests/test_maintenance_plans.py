@@ -111,6 +111,26 @@ def test_generate_due_creates_one_order_per_period(client, admin_headers, plan_s
     assert again.json()["created"] == 0, "同一周期不得重复生成工单"
 
 
+def test_run_button_only_touches_that_plan(client, admin_headers, plan_site):
+    """页面上「立即生成」长在某一行，点它不能顺带把同库其他到期计划也建了单。"""
+    site_id = plan_site["site_id"]
+    first = _create_plan(client, admin_headers, site_id, title="坝坡割草")
+    second = _create_plan(client, admin_headers, site_id, title="启闭机保养", category="repair")
+
+    res = client.post(f"/api/ops/maintenance-plans/{first['id']}/run", headers=admin_headers)
+    assert res.status_code == 200, res.text
+    assert res.json()["created"] == 1
+    assert res.json()["plan_id"] == first["id"]
+
+    with SessionLocal() as db:
+        assert db.scalars(
+            select(MaintenanceOrder).where(MaintenanceOrder.plan_id == first["id"])
+        ).all()
+        assert not db.scalars(
+            select(MaintenanceOrder).where(MaintenanceOrder.plan_id == second["id"])
+        ).all(), "另一条到期计划不该被一起生成"
+
+
 def test_missed_cycles_only_generate_earliest_order(plan_site):
     site_id = plan_site["site_id"]
     now = datetime.now()

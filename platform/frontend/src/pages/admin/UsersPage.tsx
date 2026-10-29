@@ -61,9 +61,10 @@ export function UsersPage() {
     enabled: Boolean(handover),
   });
 
-  async function deactivate(row: User) {
+  /** 后端会拦下有在办工作的账号；确认无人接手时用 force 显式覆盖。 */
+  async function deactivate(row: User, force = false) {
     try {
-      await api(`/api/auth/users/${row.id}`, { method: 'PATCH', body: jsonBody({ active: false }) });
+      await api(`/api/auth/users/${row.id}`, { method: 'PATCH', body: jsonBody(force ? { active: false, force: true } : { active: false }) });
       message.success(`已停用 ${row.username}`);
       await client.invalidateQueries({ queryKey: ['users'] });
     } catch (error) {
@@ -91,7 +92,7 @@ export function UsersPage() {
         okText: '仍然停用',
         okButtonProps: { danger: true },
         cancelText: '先去移交',
-        onOk: () => void deactivate(row),
+        onOk: () => void deactivate(row, true),
         onCancel: () => { setHandoverTarget(undefined); setHandover(row); },
       });
     } catch (error) {

@@ -760,7 +760,7 @@ def run_maintenance_plan(
     if plan is None:
         raise HTTPException(status_code=404, detail="养护计划不存在")
     ensure_site_access(user, plan.site_id)
-    created = maintenance_plan.generate_due(db, site_id=plan.site_id)
+    created = maintenance_plan.generate_due(db, site_id=plan.site_id, plan_id=plan.id)
     db.commit()
     return {"created": created, "plan_id": plan.id, "next_due_at": plan.next_due_at.isoformat()}
 

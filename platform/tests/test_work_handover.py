@@ -154,3 +154,33 @@ def test_manager_cannot_view_or_reassign(client, manager_headers, handover):
         headers=manager_headers,
         json={"to_username": "manager"},
     ).status_code == 403
+
+
+def test_deactivate_is_blocked_while_work_pending(client, handover):
+    """停用会把在办工作变成无人认领的悬空单，接口必须拦住，不能只靠前端弹窗。"""
+    headers = _admin(client)
+    res = client.patch(f"/api/auth/users/{handover['user_id']}", headers=headers, json={"active": False})
+    assert res.status_code == 409, res.text
+    assert "在办工作" in res.json()["detail"]
+    users = client.get("/api/auth/users", headers=headers).json()
+    assert next(item for item in users if item["id"] == handover["user_id"])["active"] is True
+
+    # 移交之后再停用就正常了
+    client.post(
+        f"/api/auth/users/{handover['user_id']}/reassign-work",
+        headers=headers,
+        json={"to_username": "manager"},
+    )
+    after = client.patch(f"/api/auth/users/{handover['user_id']}", headers=headers, json={"active": False})
+    assert after.status_code == 200, after.text
+    assert after.json()["active"] is False
+
+
+def test_deactivate_force_overrides_pending_guard(client, handover):
+    """确认无人接手时，显式 force 才允许带着在办工作停用。"""
+    headers = _admin(client)
+    res = client.patch(
+        f"/api/auth/users/{handover['user_id']}", headers=headers, json={"active": False, "force": True}
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["active"] is False

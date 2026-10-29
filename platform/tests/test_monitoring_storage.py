@@ -183,6 +183,59 @@ def test_storage_reports_24h_change_and_outflow_source(client, admin_headers):
         _drop_site(site_id)
 
 
+def test_monitoring_export_can_scope_to_one_station(client, admin_headers):
+    """单站分析下导出必须只含该站，口径与页面统计一致。"""
+    site_id = _make_site(with_curve=True)
+    try:
+        with SessionLocal() as db:
+            picked = db.scalars(select(Station).where(Station.site_id == site_id)).first()
+            other = Station(
+                site_id=site_id,
+                code=f"{picked.code}-RAIN",
+                name="测试雨量站",
+                type="rainfall",
+                metric="rainfall",
+                unit="mm",
+            )
+            db.add(other)
+            db.commit()
+            db.refresh(other)
+            now = platform_now().replace(microsecond=0)
+            for station in (picked, other):
+                db.add(
+                    Measurement(
+                        site_id=site_id,
+                        station_id=station.id,
+                        metric="water_level",
+                        ts=now - timedelta(minutes=20),
+                        value=101.5,
+                        quality="ok",
+                        source="pytest",
+                    )
+                )
+            db.commit()
+            picked_code, other_code = picked.code, other.code
+
+        whole = client.get(f"/api/monitoring/export?site_id={site_id}&hours=24", headers=admin_headers)
+        assert picked_code in whole.text and other_code in whole.text
+
+        scoped = client.get(
+            f"/api/monitoring/export?site_id={site_id}&hours=24&station_id={picked.id}",
+            headers=admin_headers,
+        )
+        assert scoped.status_code == 200, scoped.text
+        assert picked_code in scoped.text
+        assert other_code not in scoped.text, "单站导出里出现了其他测站"
+
+        stranger = client.get(
+            f"/api/monitoring/export?site_id={site_id}&hours=24&station_id=999999",
+            headers=admin_headers,
+        )
+        assert stranger.status_code == 422
+    finally:
+        _drop_site(site_id)
+
+
 def test_monitoring_export_keeps_quality_column_and_reports_truncation(client, admin_headers):
     site_id = _make_site(with_curve=True)
     try:

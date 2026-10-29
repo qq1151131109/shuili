@@ -492,7 +492,7 @@ export function VideoGaugePage() {
                               <div className="vg-overview-time">{item.latest ? formatBusinessTime(item.latest.captured_at) : '无采集时间'}</div>
                               <div className="vg-point-tags">
                                 <Tag color={CHANNEL_STATUS[item.channel_status]?.color}>{CHANNEL_STATUS[item.channel_status]?.text || item.channel_status}</Tag>
-                                {!item.comparable && <Tag color="gold">基准未标定</Tag>}
+                                {!item.comparable && <Tag color="gold">{item.calibration_status === 'configured' ? '未现场比测' : '基准未标定'}</Tag>}
                               </div>
                               <div className="vg-overview-counts">24h 未出数 {item.failed_24h}/{item.readings_24h} · 待复核 {item.pending_reviews}</div>
                               <div className={`vg-overview-issue${issues[0]?.level === 'error' ? ' is-error' : ''}`}>
@@ -569,14 +569,19 @@ export function VideoGaugePage() {
                           <Card size="small" title="与本站水位对比">
                             {detail.data?.compare ? (
                               detail.data.compare.video_converted == null && !detail.data.compare.comparable ? (
-                                <Alert type="info" showIcon message="水尺未标定，暂不与雷达/人工水位比较" description="填写水位基值并完成现场比测后再比较。" />
+                                <Alert
+                                  type="info"
+                                  showIcon
+                                  message={point?.calibration_status === 'configured' ? '已填基值但未现场比测，暂不与雷达/人工水位比较' : '水尺未标定，暂不与雷达/人工水位比较'}
+                                  description={point?.calibration_status === 'configured' ? '现场比测通过后才会把尺面读数换算成同基准水位并计算偏差。' : '填写水位基值并完成现场比测后再比较。'}
+                                />
                               ) : (
                               <Descriptions column={1} size="small">
                                 <Descriptions.Item label="雷达/人工参考值">{levelText(detail.data.compare.reference_value)} {detail.data.compare.reference_unit}<Typography.Text type="secondary">（{formatBusinessTime(detail.data.compare.reference_ts)}）</Typography.Text></Descriptions.Item>
                                 <Descriptions.Item label="视频读数">{levelText(detail.data.compare.video_value)} m{detail.data.compare.video_converted != null ? `（换算 ${levelText(detail.data.compare.video_converted)} m）` : ''}</Descriptions.Item>
                                 <Descriptions.Item label="时间同步"><Tag color={detail.data.compare.time_aligned ? 'success' : 'gold'}>{detail.data.compare.time_aligned ? '同一时段' : '时间不同步'}</Tag></Descriptions.Item>
                                 <Descriptions.Item label="偏差">{detail.data.compare.deviation != null ? `${detail.data.compare.deviation.toFixed(3)} m` : '—'}</Descriptions.Item>
-                                <Descriptions.Item label="可比性"><Tag color={detail.data.compare.comparable ? 'success' : 'gold'}>{detail.data.compare.comparable ? '同基准可比' : detail.data.compare.video_converted == null ? '基准未标定' : '仅参考'}</Tag></Descriptions.Item>
+                                <Descriptions.Item label="可比性"><Tag color={detail.data.compare.comparable ? 'success' : 'gold'}>{detail.data.compare.comparable ? '同基准可比' : detail.data.compare.video_converted == null ? (point?.calibration_status === 'configured' ? '未现场比测' : '基准未标定') : '仅参考'}</Tag></Descriptions.Item>
                               </Descriptions>
                               )
                             ) : <Empty description={point?.comparable ? '本站暂无雷达/人工水位观测' : '暂无本站水位可比数据'} image={Empty.PRESENTED_IMAGE_SIMPLE} />}

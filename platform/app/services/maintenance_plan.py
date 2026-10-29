@@ -80,8 +80,11 @@ def _create_order(db: Session, plan: MaintenancePlan, due: datetime) -> bool:
     return True
 
 
-def generate_due(db: Session, now: datetime | None = None, *, site_id: int | None = None) -> int:
-    """生成到期的养护工单，返回本次新建数量。调用方负责 commit。"""
+def generate_due(db: Session, now: datetime | None = None, *, site_id: int | None = None, plan_id: int | None = None) -> int:
+    """生成到期的养护工单，返回本次新建数量。调用方负责 commit。
+
+    plan_id 用于页面上的「立即生成」：那一行点了只处理那一行，不顺带建同库其他到期计划。
+    """
     now = now or platform_now()
     stmt = select(MaintenancePlan).where(
         MaintenancePlan.enabled.is_(True),
@@ -89,6 +92,8 @@ def generate_due(db: Session, now: datetime | None = None, *, site_id: int | Non
     )
     if site_id is not None:
         stmt = stmt.where(MaintenancePlan.site_id == site_id)
+    if plan_id is not None:
+        stmt = stmt.where(MaintenancePlan.id == plan_id)
     created = 0
     for plan in db.scalars(stmt.order_by(MaintenancePlan.next_due_at)).all():
         due = plan.next_due_at

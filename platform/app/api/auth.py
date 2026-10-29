@@ -276,8 +276,6 @@ def update_user(
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="用户不存在")
-    if user.id == current.id and payload.get("active") is False:
-        raise HTTPException(status_code=422, detail="不能停用当前登录账号")
     if "full_name" in payload:
         user.full_name = str(payload["full_name"])[:128]
     if "role" in payload:
@@ -290,7 +288,24 @@ def update_user(
     if "site_ids" in payload:
         user.site_ids = [int(x) for x in payload["site_ids"]]
     if "active" in payload:
-        user.active = bool(payload["active"])
+        active = bool(payload["active"])
+        if not active and user.id == current.id:
+            raise HTTPException(status_code=422, detail="不能停用当前登录账号")
+        # 停用会把名下在办工作变成无人认领的悬空单。前端会先引导移交，但脚本和接口
+        # 客户端绕得过去，所以守卫放在后端：确认无人接手时显式传 force 才放行。
+        if not active and not bool(payload.get("force")):
+            work = _pending_work(db, user)
+            if work["total"] > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"{user.username} 名下还有 {work['total']} 项在办工作"
+                        f"（巡检 {work['inspection_tasks']}、隐患 {work['hazards']}、"
+                        f"工单 {work['maintenance_orders']}、督查 {work['supervision_issues']}）；"
+                        "请先把工作移交给接手人，确认无人接手时带 force=true 再停用。"
+                    ),
+                )
+        user.active = active
     db.commit()
     db.refresh(user)
     return UserOut.model_validate(user)

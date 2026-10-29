@@ -108,6 +108,27 @@ def test_calibration_requires_base_before_becoming_comparable(client, admin_head
     assert res.status_code == 200, res.text
     assert res.json()["calibrated_at"] is not None
     assert res.json()["calibrated_by"]
+
+    # 填了基值只代表「已配置」，水尺零点没经现场比测：换算值只能参考，
+    # 不能标成同基准可比，也不能给出与雷达/人工水位的偏差。
+    points = client.get(f"/api/video-gauge/points?site_id={site_id}", headers=admin_headers).json()
+    assert points[0]["calibration_status"] == "configured"
+    assert points[0]["comparable"] is False
+    configured_detail = client.get(
+        f"/api/video-gauge/points/{station['id']}?site_id={site_id}", headers=admin_headers
+    ).json()
+    assert configured_detail["compare"]["comparable"] is False
+    assert configured_detail["compare"]["video_converted"] is None
+    assert configured_detail["compare"]["deviation"] is None
+    assert "calibration_not_validated" in {item["code"] for item in configured_detail["diagnostics"]}
+
+    # 现场比测通过后才允许同基准比较。
+    validated = client.put(
+        f"/api/video-gauge/calibrations/{calibration_id}",
+        json={"status": "validated", "base_value_m": 183.645, "correction_m": 0.0},
+        headers=admin_headers,
+    )
+    assert validated.status_code == 200, validated.text
     points = client.get(f"/api/video-gauge/points?site_id={site_id}", headers=admin_headers).json()
     assert points[0]["comparable"] is True
     detail_after = client.get(f"/api/video-gauge/points/{station['id']}?site_id={site_id}", headers=admin_headers).json()

@@ -654,11 +654,13 @@ def monitoring_export(
     site_id: int,
     hours: int = Query(default=24, ge=1, le=24 * 31),
     limit: int = Query(default=20000, ge=1, le=100000),
+    station_id: int | None = Query(default=None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    """整站时段观测导出（CSV）。
+    """时段观测导出（CSV）。
 
+    带 station_id 时只导出该测站（对应页面的「单站分析」），否则导出整站。
     导出保留全部质量标记（含可疑、已剔除）：整编需要原始记录，隐藏或改写异常值都会让台账失真。
     超过上限时按时间正序截断，并通过响应头 X-Export-Truncated 明确告知，不静默丢数据。
     """
@@ -666,15 +668,18 @@ def monitoring_export(
     if site is None:
         raise HTTPException(status_code=404, detail="水库不存在")
     ensure_site_access(user, site_id)
+    if station_id is not None:
+        station = db.get(Station, station_id)
+        if station is None or station.site_id != site_id:
+            raise HTTPException(status_code=422, detail="测站不存在或不属于该水库")
     end = platform_now()
     start = end - timedelta(hours=hours)
-    rows = db.execute(
-        select(Measurement, Station)
-        .join(Station, Station.id == Measurement.station_id)
-        .where(Measurement.site_id == site_id, Measurement.ts >= start, Measurement.ts <= end)
-        .order_by(Measurement.ts, Station.id)
-        .limit(limit + 1)
-    ).all()
+    stmt = select(Measurement, Station).join(Station, Station.id == Measurement.station_id).where(
+        Measurement.site_id == site_id, Measurement.ts >= start, Measurement.ts <= end
+    )
+    if station_id is not None:
+        stmt = stmt.where(Measurement.station_id == station_id)
+    rows = db.execute(stmt.order_by(Measurement.ts, Station.id).limit(limit + 1)).all()
     truncated = len(rows) > limit
     rows = rows[:limit]
     lines = ["时间,测站编码,测站名称,指标,单位,数值,质量,来源"]

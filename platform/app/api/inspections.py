@@ -299,13 +299,23 @@ async def upload_task_photo(
     except Exception as exc:
         raise HTTPException(status_code=422, detail="无法识别的图片文件") from exc
 
+    # 重新编码会丢掉 EXIF，而「照片拍摄时间与填报时间偏离」这条防作弊判断就靠它，
+    # 所以先把 EXIF 读出来再随 JPEG 写回。个别格式没有 EXIF，按无处理。
+    exif_bytes = b""
+    try:
+        exif = image.getexif()
+        if exif:
+            exif_bytes = exif.tobytes()
+    except Exception:  # noqa: BLE001 - EXIF 异常不影响存图
+        exif_bytes = b""
+
     image = image.convert("RGB")
     image.thumbnail((2048, 2048))
     folder = Path(settings.upload_dir) / "inspections" / str(task.site_id)
     folder.mkdir(parents=True, exist_ok=True)
     filename = f"{uuid.uuid4().hex}.jpg"
     target = folder / filename
-    image.save(target, "JPEG", quality=85, optimize=True)
+    image.save(target, "JPEG", quality=85, optimize=True, **({"exif": exif_bytes} if exif_bytes else {}))
     return {
         "url": f"/uploads/inspections/{task.site_id}/{filename}",
         "width": image.width,

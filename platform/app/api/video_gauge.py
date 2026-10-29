@@ -66,7 +66,12 @@ def _calibration_for(db: Session, site_id: int, station_id: int) -> GaugeCalibra
 
 
 def _comparable(calibration: GaugeCalibration | None) -> bool:
-    return bool(calibration and calibration.base_value_m is not None and calibration.status in {"configured", "validated"})
+    """只有现场比测通过才允许与雷达/人工水位同基准比较。
+
+    configured 只代表基值与修正值已填，水尺零点并没有经过现场比测校验；
+    这时换算出的水位只能作参考，不能当同基准值参与偏差统计。
+    """
+    return bool(calibration and calibration.base_value_m is not None and calibration.status == "validated")
 
 
 def _latest_reading(db: Session, station_id: int) -> GaugeReading | None:
@@ -780,6 +785,10 @@ def _diagnostics_for(db: Session, site_id: int, station_id: int | None = None) -
         if calibration.status in {"sample", "uncalibrated"}:
             diagnostics.append(
                 GaugeDiagnosticOut(level="warn", code="calibration_pending", title=f"{name}：水尺标定未完成", detail="尚未填写水位基值与修正值，视频读数不与雷达/人工水位直接比较；需现场标定并比测。", station_id=calibration.station_id)
+            )
+        elif calibration.status == "configured":
+            diagnostics.append(
+                GaugeDiagnosticOut(level="warn", code="calibration_not_validated", title=f"{name}：已填基值但未现场比测", detail="换算出的水位只作参考，不与雷达/人工水位同基准比较；现场比测通过后才会参与偏差统计。", station_id=calibration.station_id)
             )
         since = platform_now() - timedelta(hours=24)
         rows = db.scalars(

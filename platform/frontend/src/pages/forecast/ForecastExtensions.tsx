@@ -158,6 +158,7 @@ export function InversionPage() {
         description="由水位过程反推入库流量，或按目标水位推演平均出库流量；不校核闸门泄流能力和下游约束。"
         extra={<Button icon={<ReloadOutlined />} onClick={() => void inflow.refetch()}>刷新入库反推</Button>}
       />
+      <Alert className="section-row" type="warning" showIcon message="估算值，非专业洪水预报，不得作为调度依据；对外发布须由水文机构或防汛指挥机构按权限发布" />
       <Row gutter={[16, 16]}>
         <Col xl={14} span={24}>
           <Card

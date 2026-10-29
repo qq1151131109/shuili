@@ -278,10 +278,14 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   conclusionItems.push({ text: <>近 24 小时待复核 <b>{pendingLabel}</b></>, tone: pendingCount ? 'warn' : undefined });
   async function exportWindow() {
     if (!siteId) return;
+    // 单站分析下只导这一个站，口径与页面统计一致；全站视图才导整库。
+    const scoped = view === 'detail' && selected ? selected.id : null;
     setExporting(true);
     try {
-      await download(`/api/monitoring/export?site_id=${siteId}&hours=${hours}`, `水情监测-${rangeLabel(hours)}.csv`);
-      message.success('已导出本站时段观测（含质量标记）');
+      const query = `/api/monitoring/export?site_id=${siteId}&hours=${hours}${scoped ? `&station_id=${scoped}` : ''}`;
+      const suffix = rangeLabel(hours);
+      await download(query, scoped ? `水情监测-${selected?.name || '本站'}-${suffix}.csv` : `水情监测-全库-${suffix}.csv`);
+      message.success(scoped ? `已导出${selected?.name || '本站'}时段观测（含质量标记）` : '已导出全库时段观测（含质量标记）');
     } catch (error) {
       message.error(error instanceof Error ? error.message : '导出失败');
     } finally {

@@ -344,6 +344,27 @@ def test_backfill_is_idempotent_and_quality_reports_gaps(client, admin_headers, 
     assert any(batch["batch_id"] == "bf-test-001" for batch in batches)
 
 
+def test_inspection_photo_keeps_exif_timestamp(client, admin_headers, inspector_headers, site_id):
+    """上传会重新编码，但拍摄时间必须留住——「照片与填报时间偏离」就靠这条 EXIF。"""
+    tasks = client.get(f"/api/inspection/tasks?site_id={site_id}", headers=admin_headers).json()
+    task_id = tasks[0]["id"]
+
+    exif = Image.Exif()
+    exif[36867] = "2026:10:01 08:30:00"  # DateTimeOriginal
+    buffer = io.BytesIO()
+    Image.new("RGB", (48, 32), (60, 90, 120)).save(buffer, "JPEG", exif=exif)
+    uploaded = client.post(
+        f"/api/inspection/tasks/{task_id}/photos",
+        files={"file": ("camera.jpg", buffer.getvalue(), "image/jpeg")},
+        headers=inspector_headers,
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    stored = client.get(uploaded.json()["url"])
+    assert stored.status_code == 200
+    taken = Image.open(io.BytesIO(stored.content)).getexif().get(36867)
+    assert taken == "2026:10:01 08:30:00", "重新编码后拍摄时间丢失，防作弊标记永远不会触发"
+
+
 def test_inspection_photo_upload(client, admin_headers, inspector_headers, viewer_headers, site_id):
     tasks = client.get(f"/api/inspection/tasks?site_id={site_id}", headers=admin_headers).json()
     task_id = tasks[0]["id"]
