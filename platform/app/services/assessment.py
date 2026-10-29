@@ -23,6 +23,7 @@ from ..models import (
     DutyShift,
     GateOperation,
     Hazard,
+    InspectionRecord,
     InspectionTask,
     MaintenanceOrder,
     MANUAL_SOURCE,
@@ -397,11 +398,26 @@ def _inspection(db: Session, site_id: int, begin: datetime, finish: datetime) ->
                 "status": "bad" if task.status != "done" else "warn",
             }
         )
+    # 补录率单独说明：补录本身不算错（断网、纸质记录都要补），但考核材料要能说清多少是事后补的。
+    backfill = db.scalar(
+        select(func.count())
+        .select_from(InspectionRecord)
+        .join(InspectionTask, InspectionTask.id == InspectionRecord.task_id)
+        .where(
+            InspectionTask.site_id == site_id,
+            InspectionTask.due_at.is_not(None),
+            InspectionTask.due_at >= begin,
+            InspectionTask.due_at < finish,
+            InspectionRecord.is_backfill.is_(True),
+        )
+    ) or 0
+    basis = f"到期 {len(tasks)} 个任务，按时完成 {timely} 个"
+    basis += f"；其中补录记录 {backfill} 条（记录时间与提交时间相差超过 12 小时）" if backfill else "；无补录记录"
     return {
         "code": "inspection",
         "rate": timely / len(tasks),
         "sample": len(tasks),
-        "basis": f"到期 {len(tasks)} 个任务，按时完成 {timely} 个",
+        "basis": basis,
         "detail": rows[:30],
     }
 

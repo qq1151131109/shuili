@@ -29,6 +29,7 @@ from ..schemas import (
     InspectionTrackPointOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles, visible_site_ids
+from ..services import inspection_integrity
 from ..services.attachments import save_attachment
 
 router = APIRouter(prefix="/api/inspection", tags=["inspection"])
@@ -347,6 +348,25 @@ def add_record(
         or payload.photo_url.startswith("https://")
     ):
         raise HTTPException(status_code=422, detail="照片地址不合法")
+    now = platform_now()
+    recorded_at = to_platform_naive(payload.recorded_at) or now
+    point = db.get(InspectionPoint, payload.point_id)
+    previous_row = db.execute(
+        select(InspectionRecord.lon, InspectionRecord.lat, InspectionRecord.recorded_at)
+        .where(InspectionRecord.task_id == task.id)
+        .order_by(InspectionRecord.recorded_at.desc())
+        .limit(1)
+    ).first()
+    is_backfill, flags = inspection_integrity.evaluate(
+        recorded_at=recorded_at,
+        submitted_at=now,
+        point_lon=point.lon if point else None,
+        point_lat=point.lat if point else None,
+        lon=payload.lon,
+        lat=payload.lat,
+        photo_url=payload.photo_url,
+        previous=tuple(previous_row) if previous_row else None,
+    )
     record = InspectionRecord(
         task_id=task.id,
         point_id=payload.point_id,
@@ -355,13 +375,15 @@ def add_record(
         photo_url=payload.photo_url,
         lon=payload.lon,
         lat=payload.lat,
-        recorded_at=to_platform_naive(payload.recorded_at) or platform_now(),
+        recorded_at=recorded_at,
+        submitted_at=now,
+        is_backfill=is_backfill,
+        flags=flags,
         recorded_by=user.username,
         client_uuid=payload.client_uuid,
     )
     db.add(record)
     if payload.status == "abnormal" and payload.create_hazard:
-        point = db.get(InspectionPoint, payload.point_id)
         db.add(
             Hazard(
                 site_id=task.site_id,

@@ -309,6 +309,12 @@ class InspectionRecord(Base):
     lat: Mapped[float | None] = mapped_column(Float)
     recorded_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
     recorded_by: Mapped[str] = mapped_column(String(64), default="")
+    # 记录发生时间由客户端回填（离线补录），提交时间是服务端写入、不可改：
+    # 两者相差过大即判为补录，考核与督查要能区分「实时巡的」和「事后补的」。
+    submitted_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now, index=True)
+    is_backfill: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # 防伪标记（只提示不拦截）：照片拍摄时间偏离、定位距点位过远、相邻点推算速度异常
+    flags: Mapped[list[str]] = mapped_column(JSON, default=list)
     # 移动端离线队列幂等键：断网重试/多端同步时不重复写入
     client_uuid: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
 

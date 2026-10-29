@@ -447,6 +447,9 @@ class InspectionRecordOut(ORMModel):
     lat: float | None
     recorded_at: datetime
     recorded_by: str
+    submitted_at: datetime
+    is_backfill: bool = False
+    flags: list[str] = []
     client_uuid: str | None
 
 

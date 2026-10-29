@@ -256,6 +256,9 @@ export interface InspectionRecord {
   lat?: number | null;
   recorded_at: string;
   recorded_by: string;
+  submitted_at?: string;
+  is_backfill?: boolean;
+  flags?: string[];
   client_uuid?: string | null;
 }
 
