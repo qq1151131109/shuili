@@ -199,6 +199,22 @@ def start_server(port: int, database: Path) -> subprocess.Popen:
     raise RuntimeError("服务启动超时")
 
 
+async def wait_twin_frame(page, wait_loaded: bool = True, attempts: int = 40):
+    """取同源的三维 iframe。三维按需加载，frame 建立后还要等 HUD 渲染出来才算可用。"""
+    for _ in range(attempts):
+        frame = next((f for f in page.frames if "/twin-app/" in (f.url or "")), None)
+        if frame is not None:
+            if not wait_loaded:
+                return frame
+            try:
+                await frame.locator('[data-testid="hud-header"]').wait_for(timeout=1000)
+                return frame
+            except Exception:
+                pass
+        await page.wait_for_timeout(500)
+    raise AssertionError("三维 iframe 未加载完成（HUD 头未出现）")
+
+
 async def run_browser(base_url: str) -> dict:
     from playwright.async_api import async_playwright
 
@@ -273,6 +289,18 @@ async def run_browser(base_url: str) -> dict:
         result["max_overflow"] = {"1440×900": max(desktop_overflow), "390×844": max(mobile_overflow)}
 
         # 顶栏常驻入口直接进全屏大屏，整屏只有三维画面。
+        # 先建第二座水库：只有一座时场景内的换库入口不渲染，换库通道就测不到。
+        login = httpx.post(f"{base_url}/api/auth/login", json={"username": "admin", "password": "admin123"}, timeout=10).json()
+        token = login.get("access_token") or login.get("token")
+        second = httpx.post(
+            f"{base_url}/api/sites",
+            json={"code": "E2E002", "name": "冒烟第二水库", "region": "", "reservoir_type": "small1"},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if second.status_code != 201:
+            raise AssertionError(f"建临时水库失败：{second.status_code} {second.text[:200]}")
+
         await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
         await page.wait_for_timeout(600)
         entry = page.locator('[data-testid="twin-entry"]')
@@ -288,6 +316,77 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("大屏未挂载三维 iframe")
         if await page.locator(".console-sider, .console-header").count():
             raise AssertionError("大屏仍渲染了控制台外壳")
+
+        # 场景内的三块 HUD 面板、剖面开关、换库与问数这四个入口只有静态检查，
+        # 静态检查自己写明「未执行浏览器验收」，这里补上真实点击。
+        frame = await wait_twin_frame(page)
+        for testid in ("tools-panel", "dispatch-panel", "fusion-panel"):
+            if not await frame.locator(f'[data-testid="{testid}"]').count():
+                raise AssertionError(f"三维场景缺少 {testid}")
+
+        # 面板是折叠的 <details>，按钮要先展开才可点。
+        await frame.evaluate("document.querySelector('[data-testid=tools-panel]').open = true")
+        slice_button = frame.locator('[data-testid="tool-slice"]')
+        await slice_button.click()
+        if await slice_button.get_attribute("aria-pressed") != "true":
+            raise AssertionError("分析工具的剖切开关点击后未生效")
+        await slice_button.click()
+        result["twin_tools"] = True
+
+        # 问数：场景里点按钮 → 父窗口开抽屉 → 发问时把画面上下文带给后端。
+        # 拦截聊天请求并直接回一个空事件流，既验证了上下文透传，又不真的调模型。
+        captured: dict[str, str] = {}
+
+        async def on_chat(route):
+            captured["body"] = route.request.post_data or ""
+            await route.fulfill(
+                status=200,
+                headers={"content-type": "text/event-stream"},
+                body="event: done\ndata: {}\n\n",
+            )
+
+        await page.route("**/api/assistant/chat", on_chat)
+        await frame.locator('[data-testid="open-assistant"]').click()
+        drawer = page.locator(".ant-drawer")
+        try:
+            await drawer.first.wait_for(timeout=10000)
+        except Exception:
+            raise AssertionError("三维场景的「问数」没有打开控制台助手抽屉")
+        await page.locator(".ant-drawer textarea").first.fill("当前水位多少")
+        await page.keyboard.press("Enter")
+        for _ in range(20):
+            if captured.get("body"):
+                break
+            await page.wait_for_timeout(300)
+        await page.unroute("**/api/assistant/chat")
+        if not captured.get("body"):
+            raise AssertionError("问数请求没有发出")
+        payload = json.loads(captured["body"])
+        if not str(payload.get("context") or "").startswith("水库："):
+            raise AssertionError(f"问数请求没有带上三维画面上下文：{payload.get('context')!r}")
+        result["twin_assistant_context"] = True
+        # 先关抽屉，否则后面的 Esc 会被抽屉吃掉，退不出大屏。
+        await page.locator(".ant-drawer-close").first.click()
+        await page.wait_for_timeout(600)
+
+        # 换库：场景内选中另一座水库 → 父窗口换 siteId → iframe 按新库重新授权。
+        frame = await wait_twin_frame(page)
+        site_select = frame.locator('[data-testid="site-switch"]')
+        await site_select.wait_for(timeout=10000)
+        await site_select.select_option(label="冒烟第二水库")
+        for _ in range(30):
+            await page.wait_for_timeout(500)
+            try:
+                frame = await wait_twin_frame(page, wait_loaded=False)
+                title = await frame.locator('[data-testid="hud-header"] h1').inner_text(timeout=1500)
+            except Exception:
+                continue
+            if "冒烟第二水库" in title:
+                result["twin_site_switch"] = True
+                break
+        else:
+            raise AssertionError("场景内换库后三维标题没有切到新水库")
+
         # 大屏的「返回后台」回到控制台，不留在三维里。
         await page.keyboard.press("Escape")
         await page.wait_for_selector(".console-header", timeout=10000)
