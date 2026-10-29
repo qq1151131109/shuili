@@ -524,15 +524,25 @@ def _inspection(db: Session, site_id: int, points: list[InspectionPoint]) -> dic
             }
         )
 
-    records: list[InspectionRecord] = []
+    # 只取需要的列：巡检记录的 flags 是 JSON 列，历史库里可能有脏值，
+    # 整行 ORM 加载会让一个坏字段把整个三维上下文打 500。
+    records = []
     if points:
-        records = db.scalars(
-            select(InspectionRecord)
+        records = db.execute(
+            select(
+                InspectionRecord.point_id,
+                InspectionRecord.status,
+                InspectionRecord.recorded_at,
+                InspectionRecord.recorded_by,
+                InspectionRecord.is_backfill,
+                InspectionRecord.lon,
+                InspectionRecord.lat,
+            )
             .where(InspectionRecord.point_id.in_([point.id for point in points]))
             .order_by(InspectionRecord.recorded_at.desc())
             .limit(500)
         ).all()
-    last_by_point: dict[int, InspectionRecord] = {}
+    last_by_point: dict[int, object] = {}
     for record in records:
         last_by_point.setdefault(record.point_id, record)
     point_payload = [
@@ -564,6 +574,19 @@ def _inspection(db: Session, site_id: int, points: list[InspectionPoint]) -> dic
         "track": track,
         "note": "巡检成果来自平台留痕；三维位置按点位经纬度示意配准，不是测绘坐标。",
     }
+
+
+def _inspection_safe(db: Session, site_id: int, points: list[InspectionPoint]) -> dict:
+    """巡检数据坏了也不能把整个三维上下文打掉；只缺这一块并说明原因。"""
+    try:
+        return _inspection(db, site_id, points)
+    except Exception:  # noqa: BLE001 - 场景取数要能降级
+        return {
+            "hazards": [],
+            "points": [],
+            "track": [],
+            "note": "巡检数据读取失败，暂不上图；其余场景数据不受影响。",
+        }
 
 
 def _dispatch(db: Session, site_id: int) -> dict:
@@ -741,7 +764,7 @@ def context(
         "derived": _derived(db, site, station_payloads),
         "objects": _objects(db, site.id, stations),
         "video_gauge": _video_gauge(db, site.id, list(stations)),
-        "inspection": _inspection(db, site.id, list(points_rows)),
+        "inspection": _inspection_safe(db, site.id, list(points_rows)),
         "dispatch": _dispatch(db, site.id),
         "sites": _sites(db, user),
         "assimilation": _assimilation(station_payloads),
