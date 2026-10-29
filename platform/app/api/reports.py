@@ -110,6 +110,25 @@ def operations_ledger(
     return _xlsx_response(buffer, f"operations_{year}_{month:02d}.xlsx")
 
 
+@router.get("/topics.xlsx")
+def topics_ledger(
+    site_id: int,
+    year: int | None = None,
+    month: int | None = None,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """专题台账：督查问题、病险认定、降等报废、白蚁检查、入侵告警、溃坝下游对象。"""
+    site = _get_site(db, user, site_id)
+    now = platform_now()
+    year = year or now.year
+    month = month or now.month
+    if not 1 <= month <= 12:
+        raise HTTPException(status_code=422, detail="月份必须在 1-12 之间")
+    buffer = reports.topics_report(db, site, year, month)
+    return _xlsx_response(buffer, f"topics_{year}_{month:02d}.xlsx")
+
+
 @router.get("/integrity.html", response_class=HTMLResponse)
 def integrity_report(
     site_id: int,

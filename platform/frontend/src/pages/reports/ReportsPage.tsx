@@ -56,6 +56,14 @@ export function ReportsPage() {
         { key: 'operations', title: '运行台账 Excel', note: '调度 / 闸门 / 放水 / 应急 · 四个工作表', path: `/api/reports/operations.xlsx?site_id=${siteId}&year=${year}&month=${monthNo}`, name: '运行台账.xlsx' },
       ],
     },
+    {
+      key: 'topics',
+      title: '专题台账',
+      description: '督查、病险、降等、白蚁、入侵与溃坝下游对象',
+      files: [
+        { key: 'topics', title: '专题台账 Excel', note: '督查问题 / 病险认定 / 降等报废 / 白蚁检查 / 入侵告警 / 下游对象 · 六个工作表', path: `/api/reports/topics.xlsx?site_id=${siteId}&year=${year}&month=${monthNo}`, name: '专题台账.xlsx' },
+      ],
+    },
   ], [siteId, water, rain, year, monthNo]);
 
   async function push(path: string, title: string) {

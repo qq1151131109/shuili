@@ -272,6 +272,8 @@ export function VideoGaugePage() {
   const [recognizeForm] = Form.useForm();
   const [reviewForm] = Form.useForm();
   const [calibrationForm] = Form.useForm();
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [calibrationCreateForm] = Form.useForm();
 
   const points = useQuery({
     queryKey: ['video-gauge-points', siteId],
@@ -307,6 +309,10 @@ export function VideoGaugePage() {
     lastSite.current = siteId;
     setSelected(null);
     setImageMode('video');
+    // 切站时清掉上一库的复核/历史弹窗，避免把旧站点读数带到新站点
+    setReviewing(null);
+    setHistoryReading(null);
+    setCalibrationOpen(false);
   }, [siteId]);
   useEffect(() => {
     if (selected != null && points.data && !points.data.some((item) => item.station_id === selected)) {
@@ -367,6 +373,18 @@ export function VideoGaugePage() {
       await qc.invalidateQueries({ queryKey: ['gauge-reviews'] });
     },
     onError: (error) => message.error(error instanceof Error ? error.message : '复核失败'),
+  });
+
+  const createCalibration = useMutation({
+    mutationFn: (values: Record<string, unknown>) =>
+      api<GaugeCalibration>('/api/video-gauge/calibrations', { method: 'POST', body: jsonBody({ site_id: siteId, ...values }) }),
+    onSuccess: async () => {
+      message.success('标定已创建');
+      setCalibrationOpen(false);
+      calibrationCreateForm.resetFields();
+      await refresh();
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '创建失败'),
   });
 
   const saveCalibration = useMutation({
@@ -644,7 +662,18 @@ export function VideoGaugePage() {
                 </Col>
                 <Col xl={10} span={24}>
                   <Card title={`水尺标定${point ? ` · ${point.station_name}` : ''}`} size="small" loading={detail.isLoading}>
-                    {!calibration ? <Empty description="尚未配置水尺标定" /> : (
+                    {!calibration ? (
+                      <Empty description="尚未配置水尺标定">
+                        {canReview && point?.channel_id ? (
+                          <Button type="primary" onClick={() => {
+                            calibrationCreateForm.setFieldsValue({ gauge_type: 'decimal_e', unit: 'm', correction_m: 0, status: 'uncalibrated', scene_name: point.station_name });
+                            setCalibrationOpen(true);
+                          }}>新建标定</Button>
+                        ) : (
+                          <Typography.Text type="secondary">先为水尺点位绑定视频通道，再登记标定。</Typography.Text>
+                        )}
+                      </Empty>
+                    ) : (
                       <>
                         <Space wrap className="section-row">
                           <Tag color={CALIBRATION_STATUS[calibration.status]?.color}>{CALIBRATION_STATUS[calibration.status]?.text || calibration.status}</Tag>
@@ -675,6 +704,22 @@ export function VideoGaugePage() {
                         <Typography.Paragraph type="secondary" className="vg-note">
                           同一测站多场景、阶梯水尺按预置位标定，将在接入云台后启用；当前只登记单场景。其他尺型需要现场样本与标定验证。
                         </Typography.Paragraph>
+                        {(detail.data?.calibrations || []).length > 1 && (
+                          <Table
+                            rowKey="id"
+                            size="small"
+                            pagination={false}
+                            className="section-row"
+                            dataSource={detail.data?.calibrations || []}
+                            columns={[
+                              { title: '场景', dataIndex: 'scene_name', render: (v: string) => v || '—' },
+                              { title: '尺型', dataIndex: 'gauge_type', render: (v: string) => GAUGE_TYPE[v] || v },
+                              { title: '状态', dataIndex: 'status', render: (v: string) => <Tag color={CALIBRATION_STATUS[v]?.color}>{CALIBRATION_STATUS[v]?.text || v}</Tag> },
+                              { title: '标定时间', dataIndex: 'calibrated_at', render: (v: string | null) => v ? formatBusinessTime(v) : '未标定' },
+                            ]}
+                            locale={{ emptyText: '暂无标定历史' }}
+                          />
+                        )}
                       </>
                     )}
                   </Card>
@@ -748,6 +793,27 @@ export function VideoGaugePage() {
           ]}
           locale={{ emptyText: '尚无复核记录' }}
         />
+      </Modal>
+
+      <Modal title="新建水尺标定" open={calibrationOpen} onCancel={() => setCalibrationOpen(false)} onOk={() => void calibrationCreateForm.submit()}
+        okText="保存标定" confirmLoading={createCalibration.isPending} destroyOnClose>
+        <Form name="gauge-calibration-create" form={calibrationCreateForm} layout="vertical" onFinish={(values) => createCalibration.mutate({
+          ...values,
+          station_id: point?.station_id,
+          channel_id: point?.channel_id,
+        })}>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="gauge_type" label="水尺类型"><Select options={Object.entries(GAUGE_TYPE).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="status" label="标定状态"><Select options={Object.entries(CALIBRATION_STATUS).map(([value, item]) => ({ value, label: item.text }))} /></Form.Item></Col>
+          </Row>
+          <Row gutter={12}>
+            <Col span={12}><Form.Item name="base_value_m" label="水位基值（m）" extra="水尺 0 米处的高程"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="correction_m" label="修正值（m）"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>
+          </Row>
+          <Form.Item name="scene_name" label="场景名称"><Input placeholder="例如：坝前水尺" /></Form.Item>
+          <Form.Item name="note" label="标定说明"><Input.TextArea rows={2} /></Form.Item>
+          <Typography.Text type="secondary">启用比测（已配置/已验证）前必须填写水位基值；标定只登记现场结果，平台不做自动识别。</Typography.Text>
+        </Form>
       </Modal>
 
       <Modal title="人工复核" open={Boolean(reviewing)} onCancel={() => setReviewing(null)} onOk={() => void reviewForm.submit()} okText="保存复核" confirmLoading={review.isPending} destroyOnClose>

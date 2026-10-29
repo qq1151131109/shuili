@@ -1,10 +1,11 @@
 import { Alert, Button, Card, Col, DatePicker, Form, Input, Modal, Row, Select, Space, Statistic, Switch, Table, Tag, Typography, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { api, jsonBody } from '../../api/client';
+import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime } from '../../utils/display';
@@ -80,6 +81,7 @@ export function TermitePage() {
   const canWrite = user?.role === 'admin' || user?.role === 'manager';
   const canCheck = canWrite || user?.role === 'inspector';
   const [pointOpen, setPointOpen] = useState(false);
+  const [editingPoint, setEditingPoint] = useState<Point | null>(null);
   const [checking, setChecking] = useState<Point | null>(null);
   const [pointForm] = Form.useForm();
   const [checkForm] = Form.useForm();
@@ -115,6 +117,23 @@ export function TermitePage() {
     onSuccess: () => { message.success('监测点已登记'); setPointOpen(false); pointForm.resetFields(); refresh(); },
     onError: fail,
   });
+  const updatePoint = useMutation({
+    mutationFn: (payload: { id: number; values: Record<string, unknown> }) =>
+      api(`/api/termite/points/${payload.id}`, { method: 'PATCH', body: jsonBody(payload.values) }),
+    onSuccess: () => { message.success('监测点已更新'); setPointOpen(false); setEditingPoint(null); pointForm.resetFields(); refresh(); },
+    onError: fail,
+  });
+  function openPoint(row?: Point) {
+    pointForm.resetFields();
+    setEditingPoint(row || null);
+    pointForm.setFieldsValue(row ? {
+      code: row.code, name: row.name, kind: row.kind, location: row.location,
+      installed_on: row.installed_on ? dayjs(row.installed_on) : null,
+      device_status: row.device_status, hazard_level: row.hazard_level,
+      lon: row.lon, lat: row.lat, note: row.note,
+    } : { kind: 'pile', device_status: 'normal', hazard_level: 'none' });
+    setPointOpen(true);
+  }
   const createCheck = useMutation({
     mutationFn: (values: Record<string, unknown>) =>
       api('/api/termite/checks', {
@@ -143,7 +162,7 @@ export function TermitePage() {
         description="监测桩与诱杀装置台账、检查记录和防治工单联动。设备数据未接入时，检查结论来自人工登记。"
         extra={
           <Space wrap>
-            <Button icon={<PlusOutlined />} onClick={() => { pointForm.resetFields(); pointForm.setFieldsValue({ kind: 'pile', status: 'normal', hazard_level: 'none' }); setPointOpen(true); }} disabled={!canWrite}>
+            <Button icon={<PlusOutlined />} onClick={() => openPoint()} disabled={!canWrite}>
               登记监测点
             </Button>
           </Space>
@@ -167,7 +186,8 @@ export function TermitePage() {
         <Col xs={12} xl={6}><Card size="small"><Statistic title="未闭环防治工单" value={body?.open_orders ?? 0} /></Card></Col>
       </Row>
 
-      <Card size="small" className="section-row" title={`监测点 ${pointRows.length} 个`} loading={points.isLoading}>
+      <Card size="small" className="section-row" title={`监测点 ${pointRows.length} 个`} loading={points.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('白蚁监测点.csv', ['编号', '名称', '类型', '位置', '装置状态', '危害等级', '最近检查'], pointRows.map((row) => [row.code, row.name, KINDS[row.kind] || row.kind, row.location, DEVICE_STATUS[row.device_status]?.text || row.device_status, HAZARD[row.hazard_level]?.text || row.hazard_level, row.last_checked_on || '未检查']))}>导出 CSV</Button>}>
+        <QueryFailureText label="监测点" query={points} />
         <Table<Point>
           rowKey="id"
           size="small"
@@ -195,23 +215,29 @@ export function TermitePage() {
             },
             { title: '最近检查', dataIndex: 'last_checked_on', width: 112, render: (value: string | null) => value || '未检查' },
             {
-              title: '操作', width: 108,
-              render: (_v, row) =>
-                canCheck ? (
-                  <Button type="link" size="small" onClick={() => {
-                    checkForm.resetFields();
-                    checkForm.setFieldsValue({ checked_on: dayjs(), result: 'normal', severity: 'none', create_order: false });
-                    setChecking(row);
-                  }}>登记检查</Button>
-                ) : (
-                  <Typography.Text type="secondary">—</Typography.Text>
-                ),
+              title: '操作', width: 132,
+              render: (_v, row) => {
+                if (!canWrite && !canCheck) return <Typography.Text type="secondary">—</Typography.Text>;
+                return (
+                  <Space size={0} wrap>
+                    {canWrite && <Button type="link" size="small" onClick={() => openPoint(row)}>编辑</Button>}
+                    {canCheck && (
+                      <Button type="link" size="small" onClick={() => {
+                        checkForm.resetFields();
+                        checkForm.setFieldsValue({ checked_on: dayjs(), result: undefined, severity: undefined, create_order: false });
+                        setChecking(row);
+                      }}>登记检查</Button>
+                    )}
+                  </Space>
+                );
+              },
             },
           ]}
         />
       </Card>
 
-      <Card size="small" className="section-row" title={`检查记录 ${checkRows.length} 条`} loading={checks.isLoading}>
+      <Card size="small" className="section-row" title={`检查记录 ${checkRows.length} 条`} loading={checks.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('白蚁检查记录.csv', ['检查日期', '监测点', '结果', '危害等级', '处置措施', '检查人'], checkRows.map((row) => [row.checked_on, nameOf.get(row.point_id) || `#${row.point_id}`, RESULTS[row.result]?.text || row.result, HAZARD[row.severity]?.text || row.severity, row.action, row.recorded_by]))}>导出 CSV</Button>}>
+        <QueryFailureText label="检查记录" query={checks} />
         <Table<Check>
           rowKey="id"
           size="small"
@@ -241,11 +267,20 @@ export function TermitePage() {
         <Typography.Paragraph type="secondary" className="termite-note">{body?.note || '检查结论来自人工登记。'}</Typography.Paragraph>
       </Card>
 
-      <Modal open={pointOpen} title="登记白蚁监测点" okText="保存" cancelText="取消" confirmLoading={createPoint.isPending}
-        onCancel={() => setPointOpen(false)} onOk={() => pointForm.submit()} destroyOnClose width={620}>
-        <Form form={pointForm} layout="vertical" onFinish={(values) => createPoint.mutate({ ...values, installed_on: toStr(values.installed_on) })}>
+      <Modal open={pointOpen} title={editingPoint ? `编辑监测点 · ${editingPoint.code}` : '登记白蚁监测点'} okText="保存" cancelText="取消"
+        confirmLoading={createPoint.isPending || updatePoint.isPending}
+        onCancel={() => { setPointOpen(false); setEditingPoint(null); }} onOk={() => pointForm.submit()} destroyOnClose width={620}>
+        <Form form={pointForm} layout="vertical" onFinish={(values) => {
+          const payload = { ...values, installed_on: toStr(values.installed_on) };
+          if (editingPoint) {
+            delete payload.code;
+            updatePoint.mutate({ id: editingPoint.id, values: payload });
+          } else {
+            createPoint.mutate(payload);
+          }
+        }}>
           <Row gutter={12}>
-            <Col span={12}><Form.Item name="code" label="编号" rules={[{ required: true, message: '请填写编号' }]}><Input maxLength={64} placeholder="BY-01" /></Form.Item></Col>
+            <Col span={12}><Form.Item name="code" label="编号" rules={[{ required: true, message: '请填写编号' }]}><Input maxLength={64} placeholder="BY-01" disabled={Boolean(editingPoint)} /></Form.Item></Col>
             <Col span={12}><Form.Item name="kind" label="类型"><Select options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
           </Row>
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请填写名称' }]}><Input maxLength={128} placeholder="坝左端监测桩" /></Form.Item>

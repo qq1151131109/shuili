@@ -157,23 +157,26 @@ def seed_if_empty(db: Session) -> bool:
 
 def _seed_forecast_parameters(db: Session, site: Site) -> None:
     """演示库给一套未率定的 SCS-CN 参数，页面明确标注未率定。"""
-    if site.code != "QS001":
-        return
     exists = db.scalars(
         select(ForecastParameter.id).where(ForecastParameter.site_id == site.id)
     ).first()
     if exists is not None:
         return
+    # 兄弟水库用略有差异的参数，避免多库对比时三座水库曲线完全重合
+    profile = {
+        "DEMO-LF": {"runoff_coeff": 0.62, "curve_number": 78, "baseflow_m3s": 0.8},
+        "DEMO-ST": {"runoff_coeff": 0.48, "curve_number": 85, "baseflow_m3s": 1.6},
+    }.get(site.code, {"runoff_coeff": 0.55, "curve_number": 82, "baseflow_m3s": 1.2})
     db.add(
         ForecastParameter(
             site_id=site.id,
             model="scs_cn",
-            runoff_coeff=0.55,
-            curve_number=82,
+            runoff_coeff=profile["runoff_coeff"],
+            curve_number=profile["curve_number"],
             initial_abstraction_ratio=0.2,
             pa_max_mm=60.0,
             pa_decay_k=0.9,
-            baseflow_m3s=1.2,
+            baseflow_m3s=profile["baseflow_m3s"],
             calibrated=False,
             note="演示参数，未用实测场次率定；页面按未率定提示。",
         )

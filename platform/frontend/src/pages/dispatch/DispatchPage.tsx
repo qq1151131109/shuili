@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime, formatValue } from '../../utils/display';
@@ -267,6 +268,8 @@ export function DispatchPage() {
       </Card>
 
       <Card className="section-row" size="small">
+        <QueryFailureText label="调度计划" query={plans} />
+        <QueryFailureText label="调度指令" query={orders} />
         <Tabs
           activeKey={tab}
           onChange={changeTab}

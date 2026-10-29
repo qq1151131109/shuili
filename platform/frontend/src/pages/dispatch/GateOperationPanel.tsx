@@ -202,12 +202,13 @@ export function GateOperationPanel({
       level_down_before: null,
       level_up_after: null,
       level_down_after: null,
-      flow_regime: 'steady',
-      device_before: 'normal',
-      device_after: 'normal',
+      // 流态、设备状态与检查项必须由执行人现场逐项确认，不能预填“正常/已检查”
+      flow_regime: undefined,
+      device_before: undefined,
+      device_after: undefined,
       abnormal: '',
       measures: '',
-      checklist: CHECKLIST_ITEMS.map((item) => item.key),
+      checklist: [],
       signature: actorName,
       note: '',
     });

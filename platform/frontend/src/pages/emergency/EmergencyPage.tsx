@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { KnowledgeDocument } from '../../types/api';
@@ -218,6 +219,7 @@ export function EmergencyPage() {
 
           {active.length > 0 && (
             <Card className="section-row" size="small" title={`进行中的响应 ${active.length} 起`}>
+              <QueryFailureText label="应急响应" query={events} />
               <Space direction="vertical" style={{ width: '100%' }} size={12}>
                 {active.map((item) => (
                   <Card key={item.id} size="small" type="inner" title={<Space wrap><AlertOutlined style={{ color: '#bd3d39' }} /><span>{item.title}</span><Tag color={LEVELS[item.level]?.color}>{LEVELS[item.level]?.text || item.level}</Tag><Tag color="processing">响应中</Tag></Space>} extra={canManage && <Space>
@@ -249,6 +251,8 @@ export function EmergencyPage() {
           ) : null}
 
           <Card className="section-row" size="small" title={`预案与演练资料 ${materials.length} 份`}>
+            <QueryFailureText label="预案与演练资料" query={records} />
+            <QueryFailureText label="知识库预案" query={docs} />
             <Table
               rowKey="key"
               size="small"
@@ -269,6 +273,7 @@ export function EmergencyPage() {
           </Card>
 
           <Card className="section-row" size="small" title={`响应记录 ${rows.length} 起`}>
+            <QueryFailureText label="响应记录" query={events} />
             <Table
               rowKey="id"
               size="small"

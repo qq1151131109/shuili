@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import './dam-condition.css';
@@ -190,6 +191,7 @@ export function DangerousPage() {
       </Card>
 
       <Card size="small" className="section-row" title={`病险认定记录 ${rows.length} 条`} loading={defects.isLoading}>
+        <QueryFailureText label="病险认定记录" query={defects} />
         <Table<Defect>
           rowKey="id"
           size="small"
@@ -338,6 +340,8 @@ export function DecommissionPage() {
       </Row>
 
       <Card size="small" className="section-row" title={`降等报废申请 ${rows.length} 条`} loading={requests.isLoading}>
+        <QueryFailureText label="降等报废申请" query={requests} />
+        <QueryFailureText label="降等报废概况" query={summary} />
         <Table<Decommission>
           rowKey="id"
           size="small"

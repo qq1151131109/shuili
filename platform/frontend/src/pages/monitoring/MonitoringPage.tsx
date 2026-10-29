@@ -161,7 +161,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   });
   const rain24hGrade = grade24h(areal.data?.window_totals?.['24h']);
   const abnormal = (quality.data || []).filter((item) => item.station_id === selected?.id && dayjs(item.ts).valueOf() >= dayjs().subtract(hours, 'hour').valueOf());
-  const sourceLabels: Record<string, string> = { video: '视频水位', 'demo-refresh': '演示遥测', seed: '演示遥测', sl651: 'SL651', manual: '人工', api: '接口' };
+  const sourceLabels: Record<string, string> = { video: '视频水位', 'demo-refresh': '演示遥测', 'demo-heartbeat': '演示遥测', 'demo-full': '演示补数', seed: '演示遥测', sl651: 'SL651', 'sl651-tcp': 'SL651（TCP）', manual: '人工', api: '接口' };
   const sources = Array.from(new Set(points.map((point) => point.source).filter((value): value is string => Boolean(value))));
   const chartRef = React.useRef<ReactECharts>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -538,7 +538,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
             { title: '指标', dataIndex: 'metric', width: 80, render: (value: string) => enumLabel(value) },
             { title: '值', dataIndex: 'value', width: 90 },
             { title: '质量', dataIndex: 'quality', width: 75, render: (value: string) => <Tag color={value === 'ok' ? 'success' : value === 'bad' ? 'error' : 'warning'}>{QUALITY_LABELS[value] || value}</Tag> },
-            { title: '来源', dataIndex: 'source', width: 105 },
+            { title: '来源', dataIndex: 'source', width: 105, render: (value: string) => sourceLabels[value] || enumLabel(value) },
             { title: '报文', dataIndex: 'raw', render: (value: unknown) => <Typography.Text code style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{JSON.stringify(value)}</Typography.Text> },
           ]}
         />

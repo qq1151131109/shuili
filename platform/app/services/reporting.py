@@ -194,6 +194,37 @@ def _sign(body: str, key: str) -> str:
     return hmac.new(key.encode(), body.encode(), hashlib.sha256).hexdigest()
 
 
+def _receipt_error(response: httpx.Response) -> str:
+    """解析省级平台回执：只有明确成功码才算发送成功。
+
+    合同字段未固定，因此只在响应体能解析出 code/errcode/success 字段时判定；
+    纯文本或非 JSON 回执仍按 HTTP 2xx 视为已接收，并在页面上保留“不代表对方已入库”的提示。
+    """
+    text = (getattr(response, "text", "") or "").strip()
+    if not text:
+        return ""
+    parser = getattr(response, "json", None)
+    if not callable(parser):
+        return ""
+    try:
+        body = parser()
+    except Exception:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    for key in ("success", "ok"):
+        if key in body and body[key] is False:
+            return f"回执 {key}=false：{body.get('message') or body.get('msg') or ''}"[:255]
+    for key in ("code", "errcode", "statusCode", "status_code"):
+        if key not in body:
+            continue
+        value = body[key]
+        if str(value).lower() in {"0", "200", "success", "ok", "true"}:
+            continue
+        return f"回执 {key}={value}：{body.get('message') or body.get('msg') or ''}"[:255]
+    return ""
+
+
 def _post(
     url: str,
     body: str,
@@ -214,7 +245,7 @@ def _post(
         with httpx.Client(timeout=max(1, timeout), transport=transport) as client:
             response = client.post(url, content=body.encode("utf-8"), headers=headers)
         if 200 <= response.status_code < 300:
-            return response.status_code, ""
+            return response.status_code, _receipt_error(response)
         return response.status_code, response.text[:255]
     except Exception as exc:
         return None, str(exc)[:255]

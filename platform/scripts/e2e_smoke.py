@@ -47,6 +47,16 @@ VIEWS = {
     "duty/briefing": "值班一页纸",
     "supply": "生态流量核定",
     "multi-site": "多库总览",
+    "assessment": "历史存档",
+    "supervision": "问题清单",
+    "monitoring/termite": "监测点",
+    "monitoring/intrusion": "告警记录",
+    "forecast/dambreak": "溃坝影响",
+    "dangerous": "病险",
+    "decommission": "降等报废",
+    "monitoring/quality": "质量",
+    "management": "管理台账",
+    "knowledge": "知识库",
 }
 
 

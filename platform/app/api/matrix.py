@@ -14,10 +14,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
-from ..services import station_status
+from ..services import notifications, station_status
 from ..db import get_db
 from ..models import (
     Alarm,
+    AlarmRule,
     Asset,
     DikeSegment,
     EmergencyResource,
@@ -125,6 +126,16 @@ def overview(
         if appraisal.valid_until and appraisal.valid_until < (platform_now() + timedelta(days=90)).date()
     ]
     video_assets = [asset for asset in assets if asset.category == "video"]
+    rule_count = db.scalar(
+        select(func.count(AlarmRule.id)).where(AlarmRule.site_id == site_id)
+    ) or 0
+    notify_ready = notifications.alarm_channel_configured()
+    if rule_count == 0:
+        warn_status, warn_note = "gap", "未登记预警规则；阈值、四级与叫应都无从触发"
+    elif not notify_ready:
+        warn_status, warn_note = "partial", "规则与四级已建；Webhook/短信/语音均未配置，叫应仍靠人工"
+    else:
+        warn_status, warn_note = "ok", "阈值、四级、确认/关闭已实现，至少一个自动通知通道已配置"
 
     now = platform_now()
     cutoff = now - timedelta(hours=24)
@@ -138,6 +149,14 @@ def overview(
 
     online, station_total, online_rate_value = station_status.online_counts(stations)
     online_rate = online_rate_value if online_rate_value is not None else 0.0
+    if not stations:
+        weather_status = "gap"
+    elif online_rate >= 0.95:
+        weather_status = "ok"
+    elif online_rate > 0:
+        weather_status = "partial"
+    else:
+        weather_status = "gap"
     type_counts = Counter(station.type for station in stations)
     alarm_by_level = {str(level): 0 for level in (1, 2, 3, 4)}
     for alarm in alarms:
@@ -213,9 +232,9 @@ def overview(
         {
             "key": "warn",
             "name": "预警机制",
-            "value": f"{len(alarms)} 条未闭环",
-            "status": "ok",
-            "note": "阈值、四级、确认/关闭已实现；Webhook/短信叫应可配",
+            "value": f"{len(alarms)} 条未闭环 · {rule_count} 条规则",
+            "status": warn_status,
+            "note": warn_note,
         },
         {
             "key": "prevent",
@@ -315,7 +334,7 @@ def overview(
                 "全天候",
                 f"{round(online_rate * 100)}%",
                 f"在线率；视频通道登记 {len(video_assets)} 路，GB28181 未接入" if video_assets else "在线率；视频通道未接入",
-                "partial",
+                weather_status,
             ),
         },
         "sizhi": {
@@ -330,7 +349,7 @@ def overview(
                 "水量平衡 + 面雨量 + 水位流量曲线；非专业洪水预报，不作调度依据",
                 "partial",
             ),
-            "warning": _card("预警", f"{len(alarms)} 条", "阈值/四级/确认关闭/Webhook/短信叫应", "ok"),
+            "warning": _card("预警", f"{len(alarms)} 条 · {rule_count} 条规则", warn_note, warn_status),
             "rehearsal": _card(
                 "预演",
                 f"{drill_count} 条演练" if drill_count else "可做闸门情景预演",
@@ -341,7 +360,7 @@ def overview(
                 "预案",
                 f"{plan_count} 条" if plan_count else f"知识库 {len(knowledge_plan)} 篇",
                 "预案台账已登记" if plan_count else ("知识库有预案文本，未正式归档" if knowledge_plan else "责任人已登记；预案电子文本未上传"),
-                "ok" if plan_count else ("partial" if knowledge_plan else "partial"),
+                "ok" if plan_count else ("partial" if knowledge_plan else "gap"),
             ),
         },
         "siguan": {
@@ -355,7 +374,7 @@ def overview(
                 "管好资源",
                 f"{site.total_capacity or '-'} 万m³",
                 f"库容/特征水位已登记；应急资源 {len(resources)} 项",
-                "partial",
+                "ok" if resources and site.total_capacity else "partial" if resources or site.total_capacity else "gap",
             ),
             "fund": _card("管好资金", f"{funding_count} 条" if funding_count else "未接入", "资金台账已登记" if funding_count else "无资金台账", "ok" if funding_count else "gap"),
             "team": _card(

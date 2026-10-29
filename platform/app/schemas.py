@@ -2124,6 +2124,17 @@ class DamBreakTargetCreate(BaseModel):
     note: str = Field(default="", max_length=4000)
 
 
+class DamBreakTargetUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    kind: str | None = Field(default=None, pattern="^(village|school|hospital|factory|road|bridge|farmland)$")
+    lon: float | None = Field(default=None, ge=-180, le=180)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    population: int | None = Field(default=None, ge=0, le=1_000_000)
+    distance_km: float | None = Field(default=None, ge=0, le=500)
+    ground_elevation: float | None = Field(default=None, ge=-500, le=9000)
+    note: str | None = Field(default=None, max_length=4000)
+
+
 class DamBreakTargetOut(ORMModel):
     id: int
     site_id: int

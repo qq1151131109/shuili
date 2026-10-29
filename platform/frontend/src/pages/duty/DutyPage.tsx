@@ -1,11 +1,12 @@
-import { CheckCircleOutlined, PhoneOutlined, PlusOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, DownloadOutlined, PhoneOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api, jsonBody } from '../../api/client';
+import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime } from '../../utils/display';
@@ -203,7 +204,8 @@ export function DutyPage() {
         </Card>
       )}
 
-      <Card className="section-row" size="small" title={`值班与交接 ${shiftRows.length} 条`}>
+      <Card className="section-row" size="small" title={`值班与交接 ${shiftRows.length} 条`} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('值班记录.csv', ['日期', '班次', '带班领导', '电话', '值班人员', '状态', '交接事项'], shiftRows.map((row) => [row.shift_date, SHIFT_TYPES[row.shift_type] || row.shift_type, row.leader, row.leader_phone, row.members, SHIFT_STATUS[row.status]?.text || row.status, row.handover_note]))}>导出 CSV</Button>}>
+        <QueryFailureText label="值班与交接" query={shifts} />
         <Table
           rowKey="id"
           size="small"
@@ -236,7 +238,8 @@ export function DutyPage() {
         />
       </Card>
 
-      <Card className="section-row" size="small" title={`叫应台账 ${calloutRows.length} 条`} extra={<Typography.Text type="secondary">{summary.data?.note || '叫应率＝已应答 ÷ 已通知'}</Typography.Text>}>
+      <Card className="section-row" size="small" title={`叫应台账 ${calloutRows.length} 条`} extra={<Space><Typography.Text type="secondary">{summary.data?.note || '叫应率＝已应答 ÷ 已通知'}</Typography.Text><Button icon={<DownloadOutlined />} onClick={() => exportCsv('叫应台账.csv', ['通知时间', '被叫应人', '岗位', '电话', '渠道', '应答', '应答时间', '方式'], calloutRows.map((row) => [formatBusinessTime(row.notified_at), row.person_name, row.person_role, row.phone, CHANNELS[row.channel] || row.channel, row.answered ? '已应答' : '未应答', row.answered_at ? formatBusinessTime(row.answered_at) : '', ANSWER_METHODS[row.answer_method] || row.answer_method]))}>导出 CSV</Button></Space>}>
+        <QueryFailureText label="叫应台账" query={callouts} />
         <Table
           rowKey="id"
           size="small"

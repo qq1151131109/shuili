@@ -74,7 +74,7 @@ from .security import decode_token, ensure_site_access, user_from_scoped_token, 
 from .seed import seed_if_empty
 from .services.ingest import mark_stale_stations
 from .services.audit import AuditMiddleware
-from .services import alarm_engine, forecast_jobs, leases, observability
+from .services import alarm_engine, demo_heartbeat, forecast_jobs, leases, observability, station_status
 from .services import reporting as reporting_service
 
 
@@ -137,6 +137,22 @@ async def _forecast_loop() -> None:
         await asyncio.sleep(max(60, settings.forecast_job_interval_minutes * 60))
 
 
+async def _demo_heartbeat_loop() -> None:
+    """演示库心跳：按采样间隔补齐演示站点观测，保持在线率与最新读数稳定。"""
+    await asyncio.sleep(5)
+
+    def _tick() -> int:
+        with SessionLocal() as db:
+            return demo_heartbeat.tick(db)
+
+    while True:
+        try:
+            await asyncio.to_thread(_tick)
+        except Exception:
+            logger.exception("演示数据心跳失败")
+        await asyncio.sleep(max(60, settings.demo_heartbeat_minutes * 60))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if settings.use_alembic:
@@ -160,8 +176,11 @@ async def lifespan(app: FastAPI):
         report_task = asyncio.create_task(_province_report_loop())
     escalation_task = asyncio.create_task(_alarm_escalation_loop())
     forecast_task = asyncio.create_task(_forecast_loop()) if settings.forecast_job_enabled else None
+    heartbeat_task = (
+        asyncio.create_task(_demo_heartbeat_loop()) if settings.demo_heartbeat_minutes > 0 else None
+    )
     yield
-    for task in (report_task, escalation_task, forecast_task):
+    for task in (report_task, escalation_task, forecast_task, heartbeat_task):
         if task is not None:
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -357,11 +376,9 @@ def create_app() -> FastAPI:
                     .select_from(Alarm)
                     .where(Alarm.status.in_(["open", "acked"]))
                 ) or 0
-                online_stations = db.scalar(
-                    select(func.count())
-                    .select_from(Station)
-                    .where(Station.status == "online")
-                ) or 0
+                online_stations = station_status.online_counts(
+                    list(db.scalars(select(Station)).all())
+                )[0]
             observability.set_gauge("ros_database_up", 1)
         except Exception:
             open_alarms = online_stations = 0
@@ -444,7 +461,7 @@ def create_app() -> FastAPI:
         authorization = request.headers.get("Authorization", "")
         cookie_token = request.cookies.get("ros_upload")
         if authorization.lower().startswith("bearer "):
-            user = user_from_token(authorization[7:].strip(), db)
+            user = user_from_token(authorization[7:].strip(), db, path=request.url.path)
         elif cookie_token:
             user = user_from_scoped_token(cookie_token, db, "upload")
         else:

@@ -24,7 +24,7 @@ from ..models import (
     Site,
     Station,
 )
-from . import rag
+from . import rag, station_status
 
 LEVEL_LABELS = {1: "红色/特别严重", 2: "橙色/严重", 3: "黄色/较重", 4: "蓝色/一般"}
 
@@ -66,7 +66,7 @@ def _context(db: Session, site: Site, question: str = "") -> dict:
         "water": water,
         "rain": rain,
         "stations": stations,
-        "online": sum(1 for station in stations if station.status == "online"),
+        "online": station_status.online_counts(stations)[0],
         "alarms": alarms,
         "tasks": tasks,
         "hazards": hazards,

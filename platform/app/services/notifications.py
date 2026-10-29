@@ -197,6 +197,33 @@ def _aliyun_send(phones: list[str], text: str, timeout: float) -> tuple[int | No
         return None, (str(exc) or type(exc).__name__)[:255], ",".join(phones)
 
 
+def _receipt_error(response: httpx.Response) -> str:
+    """通用 Webhook 回执：能解析出 ok/success/code 且为失败时，不记为发送成功。"""
+    text = (getattr(response, "text", "") or "").strip()
+    if not text:
+        return ""
+    parser = getattr(response, "json", None)
+    if not callable(parser):
+        return ""
+    try:
+        body = parser()
+    except Exception:
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    for key in ("success", "ok"):
+        if key in body and body[key] is False:
+            return f"回执 {key}=false：{body.get('message') or body.get('msg') or ''}"[:255]
+    for key in ("code", "errcode", "statusCode", "status_code"):
+        if key not in body:
+            continue
+        value = body[key]
+        if str(value).lower() in {"0", "200", "success", "ok", "true"}:
+            continue
+        return f"回执 {key}={value}：{body.get('message') or body.get('msg') or ''}"[:255]
+    return ""
+
+
 def _generic_send(phones: list[str], text: str, timeout: float) -> tuple[int | None, str, str]:
     headers = {"Content-Type": "application/json"}
     if settings.sms_api_key:
@@ -214,7 +241,7 @@ def _generic_send(phones: list[str], text: str, timeout: float) -> tuple[int | N
             timeout=max(1, timeout),
         )
         if 200 <= response.status_code < 300:
-            return response.status_code, "", ",".join(phones)
+            return response.status_code, _receipt_error(response), ",".join(phones)
         return response.status_code, (response.text or f"HTTP {response.status_code}")[:255], ",".join(phones)
     except Exception as exc:
         return None, (str(exc) or type(exc).__name__)[:255], ",".join(phones)
@@ -270,6 +297,11 @@ def send_sms(
     return log
 
 
+def alarm_channel_configured() -> bool:
+    """是否至少有一个可用的自动通知通道（Webhook / 短信 / 语音）。"""
+    return bool(settings.alarm_webhook_url) or sms_configured() or voice_configured()
+
+
 def voice_provider() -> str:
     if settings.voice_provider:
         return settings.voice_provider.strip().lower()
@@ -321,7 +353,7 @@ def _generic_voice_send(
             timeout=max(1, timeout),
         )
         if 200 <= response.status_code < 300:
-            return response.status_code, "", ",".join(phones)
+            return response.status_code, _receipt_error(response), ",".join(phones)
         return response.status_code, (response.text or f"HTTP {response.status_code}")[:255], ",".join(phones)
     except Exception as exc:
         return None, (str(exc) or type(exc).__name__)[:255], ",".join(phones)

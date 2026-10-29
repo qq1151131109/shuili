@@ -59,6 +59,7 @@ test-frontend:
 demo-data:
 	cd platform && $(PY) scripts/refresh_demo.py
 	cd platform && $(PY) scripts/seed_appendix_demo.py
+	cd platform && $(PY) scripts/seed_demo_full.py
 
 demo-multi-site:
 	cd platform && $(PY) scripts/seed_multi_site_demo.py

@@ -16,7 +16,7 @@ import logging
 from .config import settings
 from .db import SessionLocal, init_db
 from .services import sl651
-from .services.ingest import ingest_one, resolve_station
+from .services.ingest import AmbiguousStation, ingest_one, resolve_station
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sl651.server")
@@ -25,7 +25,14 @@ logger = logging.getLogger("sl651.server")
 def process_frame(frame: bytes) -> dict:
     parsed = sl651.parse_frame(frame)
     with SessionLocal() as db:
-        station = resolve_station(db, parsed.station_code)
+        try:
+            station = resolve_station(db, parsed.station_code)
+        except AmbiguousStation:
+            return {
+                "station_code": parsed.station_code,
+                "error": "测站编码在多个水库重复，请配置按库设备密钥",
+                "ingested": 0,
+            }
         if station is None:
             return {"station_code": parsed.station_code, "error": "测站未登记", "ingested": 0}
         quality = "ok" if parsed.crc_ok else "suspect"

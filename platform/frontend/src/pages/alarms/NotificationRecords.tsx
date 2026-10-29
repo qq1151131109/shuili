@@ -7,6 +7,14 @@ import type { NotificationChannels, NotificationLog } from '../../types/api';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
 import { errorText, nextCursor, POLL_INTERVAL, retryFeedback } from './helpers';
 
+function channelLabel(value: unknown) {
+  // 后端会写 sms:<provider> / voice:<provider>，展示时拆开，避免直接裸露 provider 代码
+  const raw = String(value ?? '');
+  const [base, provider] = raw.split(':');
+  const label = enumLabel(base);
+  return provider ? `${label}（${provider}）` : label;
+}
+
 export function QueryFailure({ label, query }: { label: string; query: { isError: boolean; error: unknown; data?: unknown; refetch: () => unknown } }) {
   return query.isError ? <Alert type="error" showIcon message={`${label}失败${query.data !== undefined ? '，保留上次成功缓存' : ''}`} description={errorText(query.error)} action={<Button size="small" onClick={() => void query.refetch()}>重试</Button>} /> : null;
 }
@@ -69,7 +77,7 @@ export function NotificationRecords({ siteId, alarmId, manageable, showChannels 
     <div className="alarm-desktop-table"><Table<Log> rowKey="id" loading={logs.isLoading} pagination={false} dataSource={rows} scroll={{ x: 850 }} columns={[
       { title: '关联', render: (_: unknown, row) => <>{alarmLink(row)}<div>通知 #{row.id}</div></> },
       { title: '时间', dataIndex: 'created_at', render: formatBusinessTime },
-      { title: '通道', dataIndex: 'channel', render: enumLabel },
+      { title: '通道', dataIndex: 'channel', render: channelLabel },
       { title: '接收人 / 目标', dataIndex: 'target', render: (value) => value || '未提供' },
       { title: '发送结果', dataIndex: 'status', render: status },
       { title: '错误 / 响应码', render: (_: unknown, row) => <>{row.error || '—'}{row.response_code != null && `（${row.response_code}）`}</> },
@@ -77,7 +85,7 @@ export function NotificationRecords({ siteId, alarmId, manageable, showChannels 
     ]} /></div>
     <div className="alarm-mobile-list">{rows.map((row) => <Card size="small" key={row.id} className="alarm-mobile-card">
       <Space wrap>{alarmLink(row)}<span>通知 #{row.id}</span>{status(row.status)}</Space>
-      <div>{formatBusinessTime(row.created_at)} · {enumLabel(row.channel)}</div><div>接收人 / 目标：{row.target || '未提供'}</div><div>错误：{row.error || '—'} · 响应码：{row.response_code ?? '—'}</div>{retryButton(row)}
+      <div>{formatBusinessTime(row.created_at)} · {channelLabel(row.channel)}</div><div>接收人 / 目标：{row.target || '未提供'}</div><div>错误：{row.error || '—'} · 响应码：{row.response_code ?? '—'}</div>{retryButton(row)}
     </Card>)}{!rows.length && !logs.isLoading && <Empty description={logs.isError ? '通知记录未能加载' : '暂无通知记录'} />}</div>
     {logs.hasNextPage ? <Button loading={logs.isFetchingNextPage} disabled={logs.isFetching} onClick={() => void logs.fetchNextPage()}>加载更早通知</Button> : rows.length > 0 && <Typography.Text type="secondary">已加载全部通知记录</Typography.Text>}
   </Space>;

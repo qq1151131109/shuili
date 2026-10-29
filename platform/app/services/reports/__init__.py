@@ -6,6 +6,7 @@ from .docx import hydrology_report_docx, integrity_report_docx
 from .hydrology import hydrology_report_html
 from .integrity import integrity_report_html
 from .ledger import operations_ledger_report
+from .topics import topics_report
 from .xlsx import rainfall_report, safety_report, water_level_report
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "integrity_report_html",
     "operations_ledger_report",
     "rainfall_report",
+    "topics_report",
     "safety_report",
     "water_level_report",
 ]

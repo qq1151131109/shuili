@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime, formatValue } from '../../utils/display';
@@ -233,6 +234,8 @@ export function SupplyPage() {
           <Alert className="section-row" type="info" showIcon message={data?.note || '放水记录为人工登记，未标计量的记录不等同于计量水量。'} description={ecological?.note} />
 
           <Card className="section-row" size="small">
+            <QueryFailureText label="供水计划" query={plans} />
+            <QueryFailureText label="放水记录" query={releases} />
             <Tabs
               activeKey={tab}
               onChange={setTab}

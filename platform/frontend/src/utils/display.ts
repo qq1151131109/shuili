@@ -36,8 +36,20 @@ const ENUM_LABELS: Record<string, string> = {
   enabled: '已启用', disabled: '未启用', active: '启用', inactive: '停用', online: '在线', offline: '离线', material: '物资', equipment: '设备', system: '制度', training: '培训', funding: '资金', drill: '演练', review: '复核',
   dam: '大坝', upstream_slope: '上游坝坡', downstream_slope: '下游坝坡', outlet: '放水涵管', toe: '坝脚', dike: '堤防', spillway: '溢洪道', power: '供电', other: '其他', rate: '变化率', trend: '趋势', threshold: '阈值', forecast: '外推预警', 'forecast-rainfall': '预报雨量预警', compound: '复合条件',
   controlled: '已管控', resolved: '已解决', ongoing: '进行中', wecom: '企业微信', webhook: '通知接口', sms: '短信', email: '邮件',
-  seed: '演示种子', 'demo-refresh': '演示刷新', sl651: 'SL651 报文', manual: '人工录入', api: '接口接入',
+  seed: '演示种子', 'demo-refresh': '演示刷新', 'demo-heartbeat': '演示心跳', 'demo-full': '演示补数',
+  sl651: 'SL651 报文', 'sl651-tcp': 'SL651 报文（TCP）', manual: '人工录入', api: '接口接入',
+  slope: '边坡',
 };
+
+export const RESERVOIR_TYPES: Record<string, string> = {
+  large: '大型', large1: '大(1)型', large2: '大(2)型', medium: '中型', small1: '小(1)型', small2: '小(2)型',
+};
+
+/** 水库规模：优先按规模档位显示，未知值原样返回，避免把 medium 当成严重程度“一般”。 */
+export function reservoirTypeLabel(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '未登记';
+  return RESERVOIR_TYPES[String(value)] || String(value);
+}
 
 export function fieldLabel(value: unknown): string {
   const key = String(value ?? '');

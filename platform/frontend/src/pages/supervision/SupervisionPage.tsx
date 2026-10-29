@@ -1,10 +1,11 @@
 import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { api, jsonBody } from '../../api/client';
+import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime } from '../../utils/display';
@@ -61,6 +62,9 @@ type Summary = {
 };
 
 const KINDS: Record<string, string> = { superior: '上级检查', special: '专项督查', self: '自查', flood: '汛前检查' };
+const TASK_KINDS: Record<string, string> = {
+  superior: '上级检查', special: '专项督查', self: '自查', flood: '防汛检查',
+};
 const TASK_STATUS: Record<string, { text: string; color: string }> = {
   planned: { text: '待开展', color: 'default' },
   in_progress: { text: '进行中', color: 'processing' },
@@ -93,6 +97,7 @@ export function SupervisionPage() {
   const [closing, setClosing] = useState<Issue | null>(null);
   const [taskForm] = Form.useForm();
   const [issueForm] = Form.useForm();
+  const [editingIssue, setEditingIssue] = useState<Issue | null>(null);
   const [closeForm] = Form.useForm();
 
   const summary = useQuery({
@@ -136,6 +141,22 @@ export function SupervisionPage() {
     onSuccess: () => { message.success('问题已登记'); setIssueOpen(false); issueForm.resetFields(); refresh(); },
     onError: fail,
   });
+  const updateIssue = useMutation({
+    mutationFn: (payload: { id: number; values: Record<string, unknown> }) =>
+      api(`/api/supervision/issues/${payload.id}`, { method: 'PATCH', body: jsonBody(payload.values) }),
+    onSuccess: () => { message.success('问题已更新'); setIssueOpen(false); setEditingIssue(null); issueForm.resetFields(); refresh(); },
+    onError: fail,
+  });
+  function openIssue(row?: Issue) {
+    issueForm.resetFields();
+    setEditingIssue(row || null);
+    issueForm.setFieldsValue(row ? {
+      title: row.title, category: row.category, severity: row.severity,
+      due_on: row.due_on ? dayjs(row.due_on) : null, responsible: row.responsible,
+      task_id: row.task_id ?? undefined, description: row.description,
+    } : { severity: 'medium', category: 'engineering' });
+    setIssueOpen(true);
+  }
   const rectify = useMutation({
     mutationFn: (issueId: number) => api(`/api/supervision/issues/${issueId}/rectify`, { method: 'POST' }),
     onSuccess: () => { message.success('已转为整改中'); refresh(); },
@@ -166,7 +187,7 @@ export function SupervisionPage() {
             <Button icon={<PlusOutlined />} onClick={() => { taskForm.resetFields(); taskForm.setFieldsValue({ kind: 'superior', status: 'in_progress', started_on: dayjs() }); setTaskOpen(true); }} disabled={!canWrite}>
               登记督查
             </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { issueForm.resetFields(); issueForm.setFieldsValue({ severity: 'medium', category: 'engineering' }); setIssueOpen(true); }} disabled={!canReport}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openIssue()} disabled={!canReport}>
               登记问题
             </Button>
           </Space>
@@ -198,7 +219,8 @@ export function SupervisionPage() {
         />
       )}
 
-      <Card size="small" className="section-row" title={`督查任务 ${taskRows.length} 次`} loading={tasks.isLoading}>
+      <Card size="small" className="section-row" title={`督查任务 ${taskRows.length} 次`} loading={tasks.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('督查任务.csv', ['名称', '类型', '来源', '组长', '成员', '计划', '开始', '结束', '状态'], taskRows.map((row) => [row.title, TASK_KINDS[row.kind] || row.kind, row.source, row.leader, row.members, row.planned_on, row.started_on, row.ended_on, TASK_STATUS[row.status]?.text || row.status]))}>导出 CSV</Button>}>
+        <QueryFailureText label="督查任务" query={tasks} />
         <Table<Task>
           rowKey="id"
           size="small"
@@ -255,7 +277,8 @@ export function SupervisionPage() {
         />
       </Card>
 
-      <Card size="small" className="section-row" title={`问题清单 ${issueRows.length} 项`} loading={issues.isLoading}>
+      <Card size="small" className="section-row" title={`问题清单 ${issueRows.length} 项`} loading={issues.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('督查问题.csv', ['问题', '类别', '等级', '责任人', '整改期限', '状态', '整改措施', '销号时间'], issueRows.map((row) => [row.title, CATEGORIES[row.category] || row.category, SEVERITIES[row.severity]?.text || row.severity, row.responsible, row.due_on, ISSUE_STATUS[row.status]?.text || row.status, row.rectification, row.closed_at ? formatBusinessTime(row.closed_at) : '']))}>导出 CSV</Button>}>
+        <QueryFailureText label="问题清单" query={issues} />
         <Table<Issue>
           rowKey="id"
           size="small"
@@ -305,6 +328,7 @@ export function SupervisionPage() {
                     {row.status === 'open' && (
                       <Button type="link" size="small" onClick={() => rectify.mutate(row.id)}>开始整改</Button>
                     )}
+                    <Button type="link" size="small" onClick={() => openIssue(row)}>编辑</Button>
                     {canWrite && (
                       <Button type="link" size="small" onClick={() => { closeForm.resetFields(); setClosing(row); }}>销号</Button>
                     )}
@@ -348,10 +372,15 @@ export function SupervisionPage() {
         </Form>
       </Modal>
 
-      <Modal open={issueOpen} title="登记督查问题" okText="保存" cancelText="取消" confirmLoading={createIssue.isPending}
-        onCancel={() => setIssueOpen(false)} onOk={() => issueForm.submit()} destroyOnClose width={640}>
-        <Form form={issueForm} layout="vertical" onFinish={(values) => createIssue.mutate({ ...values, due_on: toStr(values.due_on), task_id: values.task_id ?? null })}>
-          <Form.Item name="title" label="问题" rules={[{ required: true, message: '请填写问题' }]}>
+      <Modal open={issueOpen} title={editingIssue ? `编辑问题 · ${editingIssue.title}` : '登记督查问题'} okText="保存" cancelText="取消"
+        confirmLoading={createIssue.isPending || updateIssue.isPending}
+        onCancel={() => { setIssueOpen(false); setEditingIssue(null); }} onOk={() => issueForm.submit()} destroyOnClose width={720}>
+        <Form form={issueForm} layout="vertical" onFinish={(values) => {
+          const payload = { ...values, due_on: toStr(values.due_on), task_id: values.task_id ?? null };
+          if (editingIssue) updateIssue.mutate({ id: editingIssue.id, values: payload });
+          else createIssue.mutate(payload);
+        }}>
+          <Form.Item name="title" label="问题标题" rules={[{ required: true, message: '请填写问题标题' }]}>
             <Input maxLength={200} placeholder="例如：启闭机室应急照明缺失" />
           </Form.Item>
           <Row gutter={12}>

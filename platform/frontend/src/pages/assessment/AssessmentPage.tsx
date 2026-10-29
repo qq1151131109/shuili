@@ -176,6 +176,12 @@ export function AssessmentPage() {
     void qc.invalidateQueries({ queryKey: ['assessment-runs'] });
   };
 
+  const deleteRun = useMutation({
+    mutationFn: (id: number) => api(`/api/assessment/runs/${id}`, { method: 'DELETE' }),
+    onSuccess: () => { message.success('历史存档已删除'); refreshAll(); },
+    onError: (error) => message.error(error instanceof Error ? error.message : '删除失败'),
+  });
+
   const saveRun = useMutation({
     mutationFn: () =>
       api<RunRow>('/api/assessment/runs', {
@@ -573,11 +579,19 @@ export function AssessmentPage() {
                   },
                   {
                     title: '操作',
-                    width: 62,
+                    width: user?.role === 'admin' ? 118 : 62,
                     render: (_v, row) => (
-                      <Button type="link" size="small" onClick={() => setRunDetail(row)}>
-                        明细
-                      </Button>
+                      <Space size={0}>
+                        <Button type="link" size="small" onClick={() => setRunDetail(row)}>明细</Button>
+                        {user?.role === 'admin' && (
+                          <Button type="link" size="small" danger onClick={() => Modal.confirm({
+                            title: '删除这条历史存档？',
+                            content: `${row.period_start} 至 ${row.period_end} 的考核快照将被删除，不能恢复。`,
+                            okText: '删除', okButtonProps: { danger: true }, cancelText: '取消',
+                            onOk: () => deleteRun.mutate(row.id),
+                          })}>删除</Button>
+                        )}
+                      </Space>
                     ),
                   },
                 ]}

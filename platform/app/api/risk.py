@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections import Counter
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
 from ..db import get_db
 from ..models import (
     Alarm,
+    AlarmRule,
     DisposalRecord,
     EmergencyResource,
     Hazard,
@@ -29,6 +30,7 @@ from ..schemas import (
     RiskSourceOut,
 )
 from ..security import ensure_site_access, get_current_user, require_roles
+from ..services import notifications
 from ..services.patch import apply_patch
 
 router = APIRouter(prefix="/api/risk", tags=["risk"])
@@ -273,6 +275,16 @@ def board(
             ManagementRecord.site_id == site_id, ManagementRecord.category == "review"
         )
     ).all()
+    rule_count = db.scalar(
+        select(func.count(AlarmRule.id)).where(AlarmRule.site_id == site_id)
+    ) or 0
+    notify_ready = notifications.alarm_channel_configured()
+    if rule_count == 0:
+        warn_status, warn_note = "gap", "未登记预警规则；阈值、四级与叫应都无从触发"
+    elif not notify_ready:
+        warn_status, warn_note = "partial", "规则与四级已建；Webhook/短信/语音均未配置，叫应仍靠人工"
+    else:
+        warn_status, warn_note = "ok", "阈值、四级、确认/关闭已实现，至少一个自动通知通道已配置"
     now = platform_now()
     by_level = Counter(source.risk_level for source in sources if source.status != "closed")
     by_category = Counter(source.category for source in sources if source.status != "closed")
@@ -318,9 +330,9 @@ def board(
         card(
             "warn",
             "预警机制",
-            f"{len(alarms)} 条未闭环",
-            "ok",
-            "阈值/四级/确认关闭/短信叫应",
+            f"{len(alarms)} 条未闭环 · {rule_count} 条规则",
+            warn_status,
+            warn_note,
         ),
         card(
             "prevent",

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..config import platform_now
 from ..db import get_db
 from ..models import DamBreakTarget, Site, User
-from ..schemas import DamBreakTargetCreate, DamBreakTargetOut
+from ..schemas import DamBreakTargetCreate, DamBreakTargetOut, DamBreakTargetUpdate
 from ..security import ensure_site_access, get_current_user, require_roles
 
 router = APIRouter(prefix="/api/dam-break", tags=["dam-break"])
@@ -70,6 +70,24 @@ def create_target(
     _site(db, user, payload.site_id)
     target = DamBreakTarget(**payload.model_dump(), created_at=platform_now())
     db.add(target)
+    db.commit()
+    db.refresh(target)
+    return target
+
+
+@router.patch("/targets/{target_id}", response_model=DamBreakTargetOut)
+def update_target(
+    target_id: int,
+    payload: DamBreakTargetUpdate,
+    user: User = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+) -> DamBreakTarget:
+    target = db.get(DamBreakTarget, target_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="下游对象不存在")
+    ensure_site_access(user, target.site_id)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(target, field, value)
     db.commit()
     db.refresh(target)
     return target

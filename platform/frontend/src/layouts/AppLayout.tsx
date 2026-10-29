@@ -1,5 +1,5 @@
 import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, DeploymentUnitOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined } from '@ant-design/icons';
-import { Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
@@ -64,7 +64,7 @@ const groups: NavGroup[] = [
 
 export function AppLayout({ pathname, onNavigate, children }: { pathname: string; onNavigate: (path: string, options?: { state?: unknown }) => void; children: ReactNode }) {
   const { user, logout } = useAuth();
-  const { sites, siteId, setSiteId } = useSite();
+  const { sites, siteId, setSiteId, error: sitesError } = useSite();
   const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<{ demo_data?: boolean; twin_app?: boolean }>('/api/meta'), staleTime: 300_000 });
   const [collapsed, setCollapsed] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -174,7 +174,18 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
           <Select aria-label="选择水库" value={siteId ?? undefined} placeholder="选择水库" options={sites.map((site) => ({ value: site.id, label: site.name }))} onChange={setSiteId} style={{ minWidth: 150 }} />
           <Dropdown menu={{ items: menuItems }}><Button type="text"><Avatar size="small" style={{ background: '#0f6b87' }}>{user?.full_name?.slice(0, 1) || '水'}</Avatar> {user?.full_name || user?.username}</Button></Dropdown>
         </Space></div>
-        <Content className="console-content">{children}</Content>
+        <Content className="console-content">
+          {sitesError && (
+            <Alert
+              className="section-row"
+              type="error"
+              showIcon
+              message="水库列表加载失败"
+              description={`${sitesError}。当前页面不会显示任何水库数据，请检查网络或后端服务后刷新。`}
+            />
+          )}
+          {children}
+        </Content>
       </Layout>
     </Layout>
     <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />

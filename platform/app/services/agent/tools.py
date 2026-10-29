@@ -21,6 +21,7 @@ from ...models import (
     Station,
 )
 from .. import rag
+from .. import station_status as status_service
 
 LEVEL_LABELS = {1: "红色/特别严重", 2: "橙色/严重", 3: "黄色/较重", 4: "蓝色/一般"}
 
@@ -117,10 +118,10 @@ def dike_overview(db: Session, site: Site) -> str:
 
 def station_status(db: Session, site: Site) -> str:
     stations = db.scalars(select(Station).where(Station.site_id == site.id)).all()
-    online = [station for station in stations if station.status == "online"]
-    offline = [station.name for station in stations if station.status != "online"]
+    online_count, total, _ = status_service.online_counts(stations)
+    offline = [station.name for station in stations if not status_service.station_is_online(station)]
     detail = f"离线：{'、'.join(offline)}" if offline else "全部在线"
-    return f"{site.name} 共 {len(stations)} 个测站，在线 {len(online)} 个；{detail}。"
+    return f"{site.name} 共 {total} 个测站，在线 {online_count} 个；{detail}。"
 
 
 def maintenance_summary(db: Session, site: Site) -> str:

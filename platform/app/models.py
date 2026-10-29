@@ -93,7 +93,7 @@ class Station(Base):
     range_max: Mapped[float | None] = mapped_column(Float)
     accuracy: Mapped[str] = mapped_column(String(64), default="")
     expected_interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
-    status: Mapped[str] = mapped_column(String(16), default="online")
+    status: Mapped[str] = mapped_column(String(16), default="offline")
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime)
     # 测站考证表：现场属性、高程基面、管理单位与考证记录
     address: Mapped[str] = mapped_column(String(255), default="")

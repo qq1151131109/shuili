@@ -12,10 +12,26 @@ from ..models import IngestBatch, Measurement, Station, User
 from ..schemas import BackfillIn, IngestBatchOut, MeasurementBatchIn, MeasurementIn, Sl651In
 from ..security import ensure_site_access, get_current_user, require_ingest_key, visible_site_ids
 from ..services import sl651
-from ..services.ingest import ingest_many, ingest_one, resolve_station, resolve_stations
+from ..services.ingest import (
+    AmbiguousStation,
+    ingest_many,
+    ingest_one,
+    resolve_station,
+    resolve_stations,
+)
 from ..services.metrics import unit_for
 
 router = APIRouter(prefix="/api/ingest", tags=["ingest"])
+
+
+def _resolve_or_409(db: Session, code: str, scope: list[int] | None):
+    try:
+        return resolve_station(db, code, site_ids=scope)
+    except AmbiguousStation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"测站编码 {exc.code} 在多个水库重复，请为该站配置按库设备密钥（INGEST_SITE_KEYS）",
+        ) from exc
 
 
 def _alarm_brief(alarms) -> list[dict]:
@@ -35,9 +51,13 @@ def _alarm_brief(alarms) -> list[dict]:
     ]
 
 
-@router.post("/measurements", dependencies=[Depends(require_ingest_key)])
-def ingest_measurement(payload: MeasurementIn, db: Session = Depends(get_db)) -> dict:
-    station = resolve_station(db, payload.station_code)
+@router.post("/measurements")
+def ingest_measurement(
+    payload: MeasurementIn,
+    scope: list[int] | None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> dict:
+    station = _resolve_or_409(db, payload.station_code, scope)
     if station is None:
         raise HTTPException(status_code=404, detail=f"测站不存在: {payload.station_code}")
     result = ingest_one(
@@ -58,14 +78,24 @@ def ingest_measurement(payload: MeasurementIn, db: Session = Depends(get_db)) ->
     }
 
 
-@router.post("/measurements/batch", dependencies=[Depends(require_ingest_key)])
-def ingest_batch(payload: MeasurementBatchIn, db: Session = Depends(get_db)) -> dict:
+@router.post("/measurements/batch")
+def ingest_batch(
+    payload: MeasurementBatchIn,
+    scope: list[int] | None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> dict:
     ingested = 0
     duplicates = 0
     all_alarms = []
     errors = []
     # 先一次性解析测站，再按测站分组批量写入，避免逐条查询
-    stations = resolve_stations(db, [item.station_code for item in payload.items])
+    try:
+        stations = resolve_stations(db, [item.station_code for item in payload.items], site_ids=scope)
+    except AmbiguousStation as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"测站编码 {exc.code} 在多个水库重复，请为该站配置按库设备密钥（INGEST_SITE_KEYS）",
+        ) from exc
     grouped: dict[int, tuple[Station, list[dict]]] = {}
     for item in payload.items:
         station = stations.get(item.station_code)
@@ -95,8 +125,12 @@ def ingest_batch(payload: MeasurementBatchIn, db: Session = Depends(get_db)) -> 
     }
 
 
-@router.post("/backfill", dependencies=[Depends(require_ingest_key)])
-def backfill(payload: BackfillIn, db: Session = Depends(get_db)) -> dict:
+@router.post("/backfill")
+def backfill(
+    payload: BackfillIn,
+    scope: list[int] | None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> dict:
     if not payload.items:
         raise HTTPException(status_code=422, detail="补传批次不能为空")
     existing = db.scalars(select(IngestBatch).where(IngestBatch.batch_id == payload.batch_id)).first()
@@ -111,7 +145,7 @@ def backfill(payload: BackfillIn, db: Session = Depends(get_db)) -> dict:
             "alarms": [],
         }
 
-    station = resolve_station(db, payload.station_code)
+    station = _resolve_or_409(db, payload.station_code, scope)
     if station is None:
         raise HTTPException(status_code=404, detail=f"测站不存在: {payload.station_code}")
 
@@ -256,13 +290,17 @@ def data_quality(
     }
 
 
-@router.post("/sl651", dependencies=[Depends(require_ingest_key)])
-def ingest_sl651(payload: Sl651In, db: Session = Depends(get_db)) -> dict:
+@router.post("/sl651")
+def ingest_sl651(
+    payload: Sl651In,
+    scope: list[int] | None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> dict:
     try:
         frame = sl651.parse_frame(payload.hex)
     except sl651.Sl651Error as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    station = resolve_station(db, frame.station_code)
+    station = _resolve_or_409(db, frame.station_code, scope)
     if station is None:
         raise HTTPException(status_code=404, detail=f"帧内测站编码未登记: {frame.station_code}")
     quality = "ok" if frame.crc_ok else "suspect"

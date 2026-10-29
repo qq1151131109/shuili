@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useSite } from '../../sites/SiteProvider';
-import { enumLabel, formatBusinessTime } from '../../utils/display';
+import { enumLabel, formatBusinessTime, reservoirTypeLabel } from '../../utils/display';
 import type { Alarm, Overview, TimeSeries } from '../../types/api';
 
 const levelMeta: Record<number, { color: string; label: string }> = {
@@ -23,7 +23,7 @@ function fmt(value: number | null | undefined, unit = '') {
 }
 
 export function MeetingPage() {
-  const { siteId, site, stations } = useSite();
+  const { siteId, site, stations, stationsError } = useSite();
   const navigate = useNavigate();
   const [now, setNow] = useState(dayjs());
   const overview = useQuery({
@@ -68,7 +68,7 @@ export function MeetingPage() {
   const rain = data?.latest_rainfall?.value ?? null;
   const flood = site.flood_limit_level ?? null;
   const crest = site.crest_elevation ?? null;
-  const offline = stations.filter((station) => station.status !== 'online');
+  const offline = stations.filter((station) => station.online === false || (station.online === undefined && station.status !== 'online'));
   const waterPoints = (waterSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
   const rainPoints = (rainSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
   const maxWater = Math.max(...waterPoints.map((point) => point.value), ...(flood !== null ? [flood] : []));
@@ -95,7 +95,7 @@ export function MeetingPage() {
         <Space size={12}>
           <Button type="text" className="meeting-exit" icon={<ArrowLeftOutlined />} onClick={() => navigate('/overview')}>退出会商</Button>
           <Typography.Title level={2} className="meeting-title">{site.name} · 会商视图</Typography.Title>
-          <Tag color="blue">{site.reservoir_type === 'medium' ? '中型水库' : site.reservoir_type || '水库'}</Tag>
+          <Tag color="blue">{reservoirTypeLabel(site.reservoir_type)}水库</Tag>
         </Space>
         <Space size={16}>
           <Typography.Text className="meeting-muted">数据更新 {data?.latest_water_level ? formatBusinessTime(data.latest_water_level.ts) : '暂无数据'}</Typography.Text>
@@ -107,7 +107,7 @@ export function MeetingPage() {
         <div className="meeting-kpi"><span>当前水位</span><strong className={water !== null && flood !== null && water >= flood ? 'meeting-danger' : ''}>{fmt(water, 'm')}</strong><small>{water !== null && flood !== null ? (water >= flood ? `超汛限 ${(water - flood).toFixed(2)} m` : `低于汛限 ${(flood - water).toFixed(2)} m`) : '汛限未登记'}</small></div>
         <div className="meeting-kpi"><span>距坝顶</span><strong>{water !== null && crest !== null ? fmt(crest - water, 'm') : '暂无数据'}</strong><small>坝顶 {fmt(crest, 'm')}</small></div>
         <div className="meeting-kpi"><span>最新雨量</span><strong>{fmt(rain, 'mm')}</strong><small>{data?.latest_rainfall?.station_name || '暂无雨量站'}</small></div>
-        <div className="meeting-kpi"><span>未闭环预警</span><strong className={data?.open_alarms ? 'meeting-danger' : ''}>{data?.open_alarms ?? '—'}</strong><small>{offline.length ? `${offline.length} 个测站离线` : '测站全部在线'}</small></div>
+        <div className="meeting-kpi"><span>未闭环预警</span><strong className={data?.open_alarms ? 'meeting-danger' : ''}>{data?.open_alarms ?? '—'}</strong><small>{stationsError ? '测站状态加载失败' : stations.length === 0 ? '尚未接入测站' : offline.length ? `${offline.length} 个测站离线` : '测站全部在线'}</small></div>
       </div>
 
       <div className="meeting-main">

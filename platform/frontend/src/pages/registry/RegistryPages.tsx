@@ -9,11 +9,9 @@ import { PageHeader } from '../../components/PageChrome';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal, Site } from '../../types/api';
-import { formatBusinessTime, formatValue } from '../../utils/display';
+import { formatBusinessTime, formatValue, reservoirTypeLabel } from '../../utils/display';
 
-const RESERVOIR_TYPE: Record<string, string> = {
-  large1: '大(1)型', large2: '大(2)型', medium: '中型', small1: '小(1)型', small2: '小(2)型',
-};
+
 
 const APPRAISAL_CATEGORY: Record<string, string> = {
   registration: '注册登记',
@@ -39,7 +37,7 @@ export function RegistryPage() {
               { title: '编码', dataIndex: 'code', width: 120 },
               { title: '名称', dataIndex: 'name', width: 160 },
               { title: '地区', dataIndex: 'region', render: (value) => value || '—' },
-              { title: '类型', dataIndex: 'reservoir_type', width: 100, render: (value) => RESERVOIR_TYPE[value] || value || '—' },
+              { title: '类型', dataIndex: 'reservoir_type', width: 100, render: (value) => reservoirTypeLabel(value) || '—' },
               { title: '总库容', dataIndex: 'total_capacity', width: 120, render: (value) => value == null ? '—' : `${formatValue(value, 0)} 万m³` },
               { title: '正常蓄水位', dataIndex: 'normal_level', width: 120, render: (value) => value == null ? '—' : `${formatValue(value, 2)} m` },
               { title: '汛限水位', dataIndex: 'flood_limit_level', width: 120, render: (value) => value == null ? '—' : `${formatValue(value, 2)} m` },

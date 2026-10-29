@@ -68,6 +68,8 @@ class Settings:
     bootstrap_site_name: str = os.getenv("BOOTSTRAP_SITE_NAME", "")
     # 设备侧上报使用 API Key；生产环境必须改掉
     ingest_api_key: str = os.getenv("INGEST_API_KEY", "dev-ingest-key")
+    # 一库一钥：JSON 映射 {"水库编码或ID": "密钥"}；按库密钥只能写入指定水库
+    ingest_site_keys: str = os.getenv("INGEST_SITE_KEYS", "")
     sl651_tcp_host: str = os.getenv("SL651_TCP_HOST", "0.0.0.0")
     sl651_tcp_port: int = _int("SL651_TCP_PORT", 9500)
     upload_dir: str = os.getenv("UPLOAD_DIR", "./uploads")
@@ -92,6 +94,9 @@ class Settings:
     forecast_job_interval_minutes: int = _int("FORECAST_JOB_INTERVAL_MINUTES", 30)
     forecast_job_initial_delay_seconds: int = _int("FORECAST_JOB_INITIAL_DELAY_SECONDS", 20)
     forecast_run_min_interval_minutes: int = _int("FORECAST_RUN_MIN_INTERVAL_MINUTES", 15)
+    # 演示库心跳：按采样间隔补齐演示站点观测，避免演示 20 分钟后全部判离线。
+    # 生产库（SEED_DEMO=0）默认为 0，不启动。
+    demo_heartbeat_minutes: int = _int("DEMO_HEARTBEAT_MINUTES", 5 if _bool("SEED_DEMO", True) else 0)
     weather_auto_fetch: bool = _bool("WEATHER_AUTO_FETCH", True)
     forecast_auto_warning: bool = _bool("FORECAST_AUTO_WARNING", True)
     # 通用语音网关：未配置时只记录“未配置”，不伪造拨打成功

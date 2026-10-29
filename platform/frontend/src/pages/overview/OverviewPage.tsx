@@ -125,7 +125,7 @@ function sinceLabel(lastSeen?: string | null): string {
 }
 
 export function OverviewPage() {
-  const { siteId, site, stations, sites, setSiteId } = useSite();
+  const { siteId, site, stations, sites, setSiteId, stationsError } = useSite();
   const navigate = useNavigate();
   const stationStripRef = useRef<HTMLDivElement>(null);
   const overview = useQuery({
@@ -183,7 +183,7 @@ export function OverviewPage() {
   const floodDiff = water !== null && flood !== null ? flood - water : null;
   const crestDiff = water !== null && crest !== null ? crest - water : null;
   const online = stations.filter((station) => station.status === 'online').length;
-  const offline = stations.filter((station) => station.status !== 'online');
+  const offline = stations.filter((station) => station.online === false || (station.online === undefined && station.status !== 'online'));
   const lastUpdate = data?.latest_water_level?.ts || data?.latest_rainfall?.ts;
   const waterPoints = (waterSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
   const rainPoints = (rainSeries.data?.points || []).filter((point) => Number.isFinite(point.value));
@@ -194,7 +194,13 @@ export function OverviewPage() {
       : flood !== null
         ? `低于汛限 ${Math.max(0, flood - water).toFixed(2)} m`
         : '特征水位未登记';
-  const stationConclusion = offline.length ? `${offline.length} 个测站离线` : '测站全部在线';
+  const stationConclusion = stationsError
+    ? '测站状态加载失败'
+    : stations.length === 0
+      ? '尚未接入测站'
+      : offline.length
+        ? `${offline.length} 个测站离线`
+        : '测站全部在线';
   const alarmConclusion = data?.open_alarms ? `${data.open_alarms} 条预警未闭环` : '当前无未闭环预警';
   const unacked = alarmStats.isError ? undefined : alarmStats.data?.open_only;
   const highAlarms = [...(priorityAlarms.data || [])].sort((a, b) => a.level - b.level || b.id - a.id);

@@ -1,10 +1,11 @@
 import { Alert, Button, Card, Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { api, jsonBody } from '../../api/client';
+import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { formatBusinessTime } from '../../utils/display';
@@ -144,7 +145,8 @@ export function IntrusionPage() {
         </Col>
       </Row>
 
-      <Card size="small" className="section-row" title={`告警记录 ${rows.length} 条`} loading={events.isLoading}>
+      <Card size="small" className="section-row" title={`告警记录 ${rows.length} 条`} loading={events.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('入侵告警.csv', ['发生时间', '类型', '来源', '置信度', '状态', '处置人', '说明'], rows.map((row) => [formatBusinessTime(row.occurred_at), TYPES[row.event_type] || row.event_type, SOURCE[row.source]?.text || row.source, row.confidence == null ? '' : `${Math.round(row.confidence * 100)}%`, STATUS[row.status]?.text || row.status, row.handled_by, row.note]))}>导出 CSV</Button>}>
+        <QueryFailureText label="告警记录" query={events} />
         <Table<Event>
           rowKey="id"
           size="small"

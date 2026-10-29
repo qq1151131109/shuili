@@ -20,6 +20,8 @@ type TargetRow = {
   below_normal_level: boolean;
   below_crest: boolean;
   population: number | null;
+  lon: number | null;
+  lat: number | null;
   note: string;
 };
 
@@ -57,6 +59,7 @@ export function DamBreakPage() {
   const qc = useQueryClient();
   const canWrite = user?.role === 'admin' || user?.role === 'manager';
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<TargetRow | null>(null);
   const [form] = Form.useForm();
 
   const analysis = useQuery({
@@ -74,6 +77,22 @@ export function DamBreakPage() {
     onSuccess: () => { message.success('下游对象已登记'); setOpen(false); form.resetFields(); refresh(); },
     onError: fail,
   });
+  const update = useMutation({
+    mutationFn: (payload: { id: number; values: Record<string, unknown> }) =>
+      api(`/api/dam-break/targets/${payload.id}`, { method: 'PATCH', body: jsonBody(payload.values) }),
+    onSuccess: () => { message.success('下游对象已更新'); setOpen(false); setEditing(null); form.resetFields(); refresh(); },
+    onError: fail,
+  });
+  const openCreate = () => { form.resetFields(); setEditing(null); form.setFieldsValue({ kind: 'village' }); setOpen(true); };
+  const openEdit = (row: TargetRow) => {
+    setEditing(row);
+    form.setFieldsValue({
+      name: row.name, kind: row.kind, distance_km: row.distance_km,
+      ground_elevation: row.ground_elevation, population: row.population,
+      lon: row.lon, lat: row.lat, note: row.note,
+    });
+    setOpen(true);
+  };
   const remove = useMutation({
     mutationFn: (id: number) => api(`/api/dam-break/targets/${id}`, { method: 'DELETE' }),
     onSuccess: () => { message.success('已删除'); refresh(); },
@@ -88,7 +107,7 @@ export function DamBreakPage() {
       <PageHeader
         title="溃坝影响分析"
         description="下游影响对象台账，以及地坪高程与正常蓄水位/坝顶的静态判读。平台没有溃坝洪水演进模型，不计算淹没范围、水深与到达时间。"
-        extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); form.setFieldsValue({ kind: 'village' }); setOpen(true); }} disabled={!canWrite}>登记下游对象</Button>}
+        extra={<Button type="primary" icon={<PlusOutlined />} onClick={openCreate} disabled={!canWrite}>登记下游对象</Button>}
       />
 
       {analysis.isError && <Alert type="error" showIcon message="分析结果加载失败" description={analysis.error instanceof Error ? analysis.error.message : '请求失败'} />}
@@ -170,11 +189,14 @@ export function DamBreakPage() {
               title: '操作', width: 76,
               render: (_v, row) =>
                 canWrite ? (
+                  <Space size={0}>
+                  <Button type="link" size="small" onClick={() => openEdit(row)}>编辑</Button>
                   <Button type="link" size="small" danger onClick={() => Modal.confirm({
                     title: `删除「${row.name}」？`, content: '删除后不再参与下游影响统计。',
                     okText: '删除', cancelText: '取消', okButtonProps: { danger: true },
                     onOk: () => remove.mutate(row.id),
                   })}>删除</Button>
+                  </Space>
                 ) : (
                   <Typography.Text type="secondary">—</Typography.Text>
                 ),
@@ -184,9 +206,10 @@ export function DamBreakPage() {
         <Typography.Paragraph type="secondary" className="dambreak-note">{body?.note || '判读只做高程与距离比较。'}</Typography.Paragraph>
       </Card>
 
-      <Modal open={open} title="登记下游影响对象" okText="保存" cancelText="取消" confirmLoading={create.isPending}
-        onCancel={() => setOpen(false)} onOk={() => form.submit()} destroyOnClose width={620}>
-        <Form form={form} layout="vertical" onFinish={(values) => create.mutate(values)}>
+      <Modal open={open} title={editing ? `编辑下游对象 · ${editing.name}` : '登记下游影响对象'} okText="保存" cancelText="取消"
+        confirmLoading={create.isPending || update.isPending}
+        onCancel={() => { setOpen(false); setEditing(null); }} onOk={() => form.submit()} destroyOnClose width={620}>
+        <Form form={form} layout="vertical" onFinish={(values) => (editing ? update.mutate({ id: editing.id, values }) : create.mutate(values))}>
           <Row gutter={12}>
             <Col span={12}><Form.Item name="name" label="名称" rules={[{ required: true, message: '请填写名称' }]}><Input maxLength={128} placeholder="下游李家村" /></Form.Item></Col>
             <Col span={12}><Form.Item name="kind" label="类型"><Select options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>

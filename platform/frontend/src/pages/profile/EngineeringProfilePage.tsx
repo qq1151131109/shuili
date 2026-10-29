@@ -9,16 +9,14 @@ import { CapacityPage } from '../registry/RegistryPages';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal } from '../../types/api';
-import { formatBusinessTime } from '../../utils/display';
+import { formatBusinessTime, reservoirTypeLabel } from '../../utils/display';
 import {
   APPRAISAL_CATEGORIES, LEDGER_CATEGORIES, LEVEL_FIELDS, REQUIRED_LEDGER_CATEGORIES, RESPONSIBILITY_ROLES,
   appraisalValidity, archiveGaps, attachmentUrl, categoryDateLabel, groupAppraisals, latestAppraisal,
 } from './helpers';
 import type { ArchiveGap } from './helpers';
 
-const reservoirTypeLabels: Record<string, string> = {
-  large1: '大(1)型', large2: '大(2)型', medium: '中型水库', small1: '小(1)型', small2: '小(2)型',
-};
+
 
 type OpsSummary = {
   generated_at?: string;
@@ -245,7 +243,7 @@ export function EngineeringProfilePage({ initialTab = 'archive' }: { initialTab?
             <Descriptions.Item label="所在河流">{site.river || '未登记'}</Descriptions.Item>
             <Descriptions.Item label="建成年份">{site.built_year || '未登记'}</Descriptions.Item>
             <Descriptions.Item label="管理单位">{site.manager || '未登记'}</Descriptions.Item>
-            <Descriptions.Item label="工程类型">{reservoirTypeLabels[site.reservoir_type || ''] || site.reservoir_type || '未登记'}</Descriptions.Item>
+            <Descriptions.Item label="工程类型">{reservoirTypeLabel(site.reservoir_type)}</Descriptions.Item>
             <Descriptions.Item label="集雨面积">{fmtLevel(site.catchment_area_km2, 'km²')}</Descriptions.Item>
             <Descriptions.Item label="水面面积">{fmtLevel(site.surface_area_km2, 'km²')}</Descriptions.Item>
           </Descriptions>
@@ -439,7 +437,7 @@ export function EngineeringProfilePage({ initialTab = 'archive' }: { initialTab?
         title={`${site.name} · 一库一档`}
         description="登记信息、责任体系、安全鉴定与档案缺口；检查、交接时可直接打印"
         extra={<Space wrap>
-          <Tag color="blue">{reservoirTypeLabels[site.reservoir_type || ''] || site.reservoir_type || '水库'}</Tag>
+          <Tag color="blue">{reservoirTypeLabel(site.reservoir_type)}</Tag>
           {site.safety_category ? <Tag color="success">{site.safety_category}</Tag> : <Tag color="warning">安全类别未登记</Tag>}
           {appraisalsKnown
             ? (ledgerKnown

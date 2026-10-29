@@ -5,19 +5,20 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import os
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import get_db
-from .models import User
+from .models import Site, User
 
 PBKDF2_ITERATIONS = 600_000
 WEAK_PASSWORDS = {"12345678", "123456789", "password", "admin123", "qwerty123", "11111111"}
@@ -138,11 +139,15 @@ def _user_from_payload(payload: dict, db: Session) -> User:
     return user
 
 
-def user_from_token(token: str, db: Session) -> User:
+def user_from_token(token: str, db: Session, *, path: str = "") -> User:
     payload = decode_token(token)
-    # 刷新令牌和附件令牌不能当作业务访问令牌使用；孪生令牌仍允许读取 /api/twin。
-    if payload.get("scope") in {"refresh", "upload"}:
+    scope = payload.get("scope")
+    # 刷新令牌和附件令牌不能当作业务访问令牌使用。
+    if scope in {"refresh", "upload"}:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效凭证")
+    # 孪生令牌只用于 iframe 读取 /api/twin/*，不能调用其他业务接口。
+    if scope == "twin" and not path.startswith("/api/twin"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="孪生令牌不能访问业务接口")
     return _user_from_payload(payload, db)
 
 
@@ -154,12 +159,13 @@ def user_from_scoped_token(token: str, db: Session, scope: str) -> User:
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> User:
     if credentials is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="未登录")
-    return user_from_token(credentials.credentials, db)
+    return user_from_token(credentials.credentials, db, path=request.url.path)
 
 
 def require_roles(*roles: str) -> Callable:
@@ -171,10 +177,50 @@ def require_roles(*roles: str) -> Callable:
     return dependency
 
 
-def require_ingest_key(x_api_key: str | None = Header(default=None)) -> None:
-    """设备/网关上报使用独立 API Key，不复用用户令牌。"""
-    if not x_api_key or not hmac.compare_digest(x_api_key, settings.ingest_api_key):
+def _ingest_site_keys() -> dict[str, str]:
+    """解析 INGEST_SITE_KEYS：{"水库编码或ID": "密钥"}。解析失败时按未配置处理。"""
+    raw = (settings.ingest_site_keys or "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        str(key).strip(): value
+        for key, value in data.items()
+        if isinstance(value, str) and value.strip()
+    }
+
+
+def require_ingest_key(
+    x_api_key: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> list[int] | None:
+    """设备/网关上报鉴权。
+
+    返回该密钥允许写入的水库 ID 列表；返回 None 表示使用全局密钥（不限定水库，
+    但测站编码跨库重复时会拒绝写入，避免写错库）。
+    """
+    if not x_api_key:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的设备密钥")
+    site_ids: list[int] = []
+    for site_key, secret in _ingest_site_keys().items():
+        if not hmac.compare_digest(x_api_key, secret):
+            continue
+        if site_key.isdigit():
+            site_ids.append(int(site_key))
+            continue
+        site = db.scalars(select(Site).where(Site.code == site_key)).first()
+        if site is not None:
+            site_ids.append(site.id)
+    if site_ids:
+        return sorted(set(site_ids))
+    if hmac.compare_digest(x_api_key, settings.ingest_api_key):
+        return None
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的设备密钥")
 
 
 def visible_site_ids(user: User) -> list[int] | None:

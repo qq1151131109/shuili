@@ -88,9 +88,15 @@ def create_event(
     return event
 
 
-@router.post("/ingest", response_model=IntrusionEventOut, status_code=201, dependencies=[Depends(require_ingest_key)])
-def ingest_event(payload: IntrusionEventCreate, db: Session = Depends(get_db)) -> IntrusionEvent:
+@router.post("/ingest", response_model=IntrusionEventOut, status_code=201)
+def ingest_event(
+    payload: IntrusionEventCreate,
+    scope: list[int] | None = Depends(require_ingest_key),
+    db: Session = Depends(get_db),
+) -> IntrusionEvent:
     """视频平台推送：使用设备密钥，source 固定 vms，不参与用户权限。"""
+    if scope is not None and payload.site_id not in scope:
+        raise HTTPException(status_code=403, detail="该设备密钥无权向此水库推送事件")
     site = db.get(Site, payload.site_id)
     if site is None:
         raise HTTPException(status_code=404, detail="水库不存在")

@@ -16,28 +16,49 @@ from . import observability
 from .alarm_engine import evaluate_readings
 
 
-def resolve_station(db: Session, code: str) -> Station | None:
-    return db.scalars(
-        select(Station).where(or_(Station.telemetry_code == code, Station.code == code))
-    ).first()
+class AmbiguousStation(Exception):
+    """同一测站编码在多个水库存在，且调用方没有限定水库。"""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
-def resolve_stations(db: Session, codes: list[str]) -> dict[str, Station]:
+def resolve_station(
+    db: Session, code: str, site_ids: list[int] | None = None
+) -> Station | None:
+    stmt = select(Station).where(or_(Station.telemetry_code == code, Station.code == code))
+    if site_ids is not None:
+        stmt = stmt.where(Station.site_id.in_(site_ids))
+    rows = db.scalars(stmt.limit(2)).all()
+    if len(rows) > 1:
+        # 失败关闭：宁可拒绝写入，也不要把数据写到另一座水库。
+        raise AmbiguousStation(code)
+    return rows[0] if rows else None
+
+
+def resolve_stations(
+    db: Session, codes: list[str], site_ids: list[int] | None = None
+) -> dict[str, Station]:
     """一次查询解析多个测站编码，供批量接入使用。"""
     codes = [code for code in {code for code in codes if code}]
     if not codes:
         return {}
-    rows = db.scalars(
-        select(Station).where(
-            or_(Station.telemetry_code.in_(codes), Station.code.in_(codes))
-        )
-    ).all()
+    stmt = select(Station).where(
+        or_(Station.telemetry_code.in_(codes), Station.code.in_(codes))
+    )
+    if site_ids is not None:
+        stmt = stmt.where(Station.site_id.in_(site_ids))
+    rows = db.scalars(stmt).all()
     mapping: dict[str, Station] = {}
     for station in rows:
-        if station.code:
-            mapping[station.code] = station
-        if station.telemetry_code:
-            mapping[station.telemetry_code] = station
+        for key in (station.code, station.telemetry_code):
+            if not key:
+                continue
+            existing = mapping.get(key)
+            if existing is not None and existing.id != station.id:
+                raise AmbiguousStation(key)
+            mapping[key] = station
     return mapping
 
 

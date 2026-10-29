@@ -13,6 +13,7 @@ from ..models import InspectionRoute, InspectionTask, Measurement, Site, Station
 from ..schemas import MeasurementQualityUpdate
 from ..security import ensure_site_access, get_current_user, require_roles
 from ..services import quality as quality_service
+from ..services import station_status
 
 router = APIRouter(prefix="/api", tags=["quality"])
 
@@ -117,7 +118,7 @@ def create_quality_inspection(
     missing = 0
     offline = 0
     for station in stations:
-        if station.status != "online":
+        if not station_status.station_is_online(station):
             offline += 1
         if station.metric == "video":
             continue

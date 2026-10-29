@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { QrModal } from '../../components/QrModal';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, formatBusinessTime } from '../../utils/display';
@@ -90,6 +91,7 @@ export function InspectionSetupPage() {
             label: `巡检点位（${points.data?.length || 0}）`,
             children: (
               <Card extra={<Space><Button icon={<DownloadOutlined />} onClick={() => exportCsv('巡检点位.csv', ['编码', '名称', '类别', '二维码令牌', '经度', '纬度', '状态'], (points.data || []).map((point) => [point.code, point.name, enumLabel(point.category), point.qr_token, point.lon ?? '', point.lat ?? '', point.active ? '启用' : '停用']))}>导出 CSV</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setPointOpen(true)}>新增点位</Button></Space>}>
+                <QueryFailureText label="巡检点位" query={points} />
                 <Table<InspectionPoint>
                   rowKey="id" loading={points.isLoading} dataSource={points.data || []} scroll={{ x: 946 }}
                   columns={[
@@ -111,6 +113,7 @@ export function InspectionSetupPage() {
             label: `巡检路线（${routes.data?.length || 0}）`,
             children: (
               <Card extra={<Button type="primary" icon={<PlusOutlined />} onClick={() => setRouteOpen(true)}>新增路线</Button>}>
+                <QueryFailureText label="巡检路线" query={routes} />
                 <Table<InspectionRoute>
                   rowKey="id" loading={routes.isLoading} dataSource={routes.data || []} pagination={false}
                   columns={[
@@ -129,6 +132,7 @@ export function InspectionSetupPage() {
             label: `巡检任务（${tasks.data?.length || 0}）`,
             children: (
               <Card extra={<Space><Button icon={<DownloadOutlined />} onClick={() => exportCsv('巡检任务.csv', ['路线', '类型', '负责人', '开始时间', '截止时间', '状态', '说明'], (tasks.data || []).map((task) => [routeName(task.route_id), enumLabel(task.type), task.assignee, formatBusinessTime(task.start_at), formatBusinessTime(task.due_at), enumLabel(task.status), task.notes]))}>导出 CSV</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setTaskOpen(true)}>新建任务</Button></Space>}>
+                <QueryFailureText label="巡检任务" query={tasks} />
                 <Table<InspectionTask>
                   rowKey="id" loading={tasks.isLoading} dataSource={tasks.data || []} scroll={{ x: 900 }}
                   columns={[

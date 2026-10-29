@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { api, exportCsv, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
 import { QrModal } from '../../components/QrModal';
+import { QueryFailureText } from '../../components/QueryState';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import { enumLabel, fieldLabel, formatBusinessTime, formatValue } from '../../utils/display';
@@ -95,6 +96,9 @@ export function OperationsPage() {
   const [partForm] = Form.useForm();
   const [contractForm] = Form.useForm();
   const [curveForm] = Form.useForm();
+  const [editingCheck, setEditingCheck] = useState<any>(null);
+  const [editingContract, setEditingContract] = useState<ServiceContract | null>(null);
+  const [runHistoryFor, setRunHistoryFor] = useState<any>(null);
 
   const summary = useQuery({ queryKey: ['operations-summary', siteId], queryFn: () => api<any>(`/api/ops/summary?site_id=${siteId}`), enabled: Boolean(siteId) });
   const assets = useQuery({ queryKey: ['ops-assets', siteId], queryFn: () => api<Asset[]>(`/api/ops/assets?site_id=${siteId}`), enabled: Boolean(siteId) });
@@ -106,6 +110,7 @@ export function OperationsPage() {
   const curves = useQuery({ queryKey: ['ops-curves', siteId], queryFn: () => api<DischargeCurve[]>(`/api/ops/curves?site_id=${siteId}`), enabled: Boolean(siteId) });
   const discharge = useQuery({ queryKey: ['ops-discharge', siteId], queryFn: () => api<any>(`/api/ops/discharge?site_id=${siteId}`), enabled: Boolean(siteId) });
   const gate = useQuery({ queryKey: ['ops-gate', siteId], queryFn: () => api<any>(`/api/ops/gate?site_id=${siteId}`), enabled: Boolean(siteId) });
+  const checkRuns = useQuery({ queryKey: ['ops-check-runs', siteId], queryFn: () => api<any[]>(`/api/ops/platform-check-runs?site_id=${siteId}&limit=100`), enabled: Boolean(siteId) });
   const canEdit = user?.role === 'admin' || user?.role === 'manager';
   const canRequest = canEdit || user?.role === 'inspector';
 
@@ -180,9 +185,48 @@ export function OperationsPage() {
     }
   }
   async function createOrder(values: any) { try { await api('/api/ops/maintenance', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('工单已创建'); setMaintenanceOpen(false); maintenanceForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
-  async function createCheck(values: any) { try { await api('/api/ops/platform-checks', { method: 'POST', body: jsonBody({ ...values, site_id: siteId, checklist: values.checklist ? values.checklist.split('\n').filter(Boolean) : [] }) }); message.success('巡检计划已创建'); setCheckOpen(false); checkForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
+  function openCheck(row?: any) {
+    setEditingCheck(row || null);
+    checkForm.resetFields();
+    checkForm.setFieldsValue(row ? { ...row, checklist: (row.checklist || []).join('\n') } : { frequency: 'weekly' });
+    setCheckOpen(true);
+  }
+  async function saveCheck(values: any) {
+    try {
+      const payload = { ...values, checklist: values.checklist ? String(values.checklist).split('\n').map((item: string) => item.trim()).filter(Boolean) : [] };
+      if (editingCheck) {
+        await api(`/api/ops/platform-checks/${editingCheck.id}`, { method: 'PATCH', body: jsonBody(payload) });
+      } else {
+        await api('/api/ops/platform-checks', { method: 'POST', body: jsonBody({ ...payload, site_id: siteId }) });
+      }
+      message.success(editingCheck ? '巡检计划已更新' : '巡检计划已创建');
+      setCheckOpen(false);
+      setEditingCheck(null);
+      checkForm.resetFields();
+      await refresh();
+    } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); }
+  }
   async function createPart(values: any) { try { await api('/api/ops/spare-parts', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('备件已登记'); setPartOpen(false); partForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
-  async function createContract(values: any) { try { await api('/api/ops/contracts', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('服务合同已登记'); setContractOpen(false); contractForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
+  function openContract(row?: ServiceContract) {
+    setEditingContract(row || null);
+    contractForm.resetFields();
+    contractForm.setFieldsValue(row || { response_hours: 24 });
+    setContractOpen(true);
+  }
+  async function saveContract(values: any) {
+    try {
+      if (editingContract) {
+        await api(`/api/ops/contracts/${editingContract.id}`, { method: 'PATCH', body: jsonBody(values) });
+      } else {
+        await api('/api/ops/contracts', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) });
+      }
+      message.success(editingContract ? '服务合同已更新' : '服务合同已登记');
+      setContractOpen(false);
+      setEditingContract(null);
+      contractForm.resetFields();
+      await refresh();
+    } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); }
+  }
   async function createCurve(values: any) { try { await api('/api/ops/curves', { method: 'POST', body: jsonBody({ ...values, site_id: siteId }) }); message.success('放水曲线已登记'); setCurveOpen(false); curveForm.resetFields(); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '保存失败'); } }
   async function action(path: string, body?: unknown) { try { await api(path, { method: 'POST', ...(body ? { body: jsonBody(body) } : {}) }); message.success('操作已完成'); await refresh(); } catch (e) { message.error(e instanceof Error ? e.message : '操作失败'); } }
 
@@ -294,9 +338,16 @@ export function OperationsPage() {
                   </Col>
                   <Col xs={24} xxl={10}>
                     <Card title={`平台巡检计划 ${checks.data?.length || 0} 项`} loading={checks.isLoading}>
+                      <QueryFailureText label="平台巡检计划" query={checks} />
                       <Table rowKey="id" pagination={{ pageSize: 5 }} dataSource={checks.data || []} columns={[
                         { title: '计划', dataIndex: 'name' }, { title: '频率', dataIndex: 'frequency', width: 64, render: text }, { title: '负责人', dataIndex: 'assignee', width: 108, render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', width: 76, render: text },
-                        ...(canEdit ? [{ title: '操作', render: (_: unknown, row: any) => <Button type="link" onClick={() => { setRunningCheck(row); runForm.setFieldsValue({ result: 'ok', findings: '', duration_minutes: 0 }); }}>执行</Button> }] : []),
+                        { title: '操作', width: 150, render: (_: unknown, row: any) => (
+                          <Space size={0} wrap>
+                            {canEdit && <Button type="link" size="small" onClick={() => openCheck(row)}>编辑</Button>}
+                            {canEdit && <Button type="link" size="small" onClick={() => { setRunningCheck(row); runForm.setFieldsValue({ result: undefined, findings: '', duration_minutes: undefined }); }}>执行</Button>}
+                            <Button type="link" size="small" onClick={() => setRunHistoryFor(row)}>历史</Button>
+                          </Space>
+                        ) },
                       ]} />
                     </Card>
                   </Col>
@@ -316,13 +367,14 @@ export function OperationsPage() {
                     ...(canEdit ? [{ title: '操作', render: (_: unknown, row: SparePart) => <Button type="link" onClick={() => { const value = window.prompt(`调整「${row.name}」库存数量`, String(row.quantity)); if (value === null) return; const quantity = Number(value); if (!Number.isFinite(quantity) || quantity < 0) { message.error('请输入有效数量'); return; } void api(`/api/ops/spare-parts/${row.id}`, { method: 'PATCH', body: jsonBody({ quantity }) }).then(() => { message.success('库存已调整'); void refresh(); }).catch((error) => message.error(error instanceof Error ? error.message : '调整失败')); }}>调整库存</Button> }] : []),
                   ]} />
                 </Card>
-                <Card title={`服务合同 ${contracts.data?.length || 0} 项`} loading={contracts.isLoading} extra={canEdit && <Button icon={<PlusOutlined />} onClick={() => setContractOpen(true)}>登记合同</Button>}>
+                <Card title={`服务合同 ${contracts.data?.length || 0} 项`} loading={contracts.isLoading} extra={canEdit && <Button icon={<PlusOutlined />} onClick={() => openContract()}>登记合同</Button>}>
                   <Table<ServiceContract> rowKey="id" dataSource={contracts.data || []} scroll={{ x: 1000 }} columns={[
                     { title: '服务商', dataIndex: 'provider' }, { title: '范围', dataIndex: 'scope', render: (v) => v || '—' },
                     { title: '联系人', dataIndex: 'contact', render: (v) => v || '—' }, { title: '电话', dataIndex: 'phone', render: (v) => v || '—' },
                     { title: '响应时限', dataIndex: 'response_hours', render: (v) => `${v} 小时` },
                     { title: '到期', dataIndex: 'end_date', render: (v) => v || '—' },
                     { title: '状态', dataIndex: 'status', render: (v) => <Tag color={v === 'expired' ? 'error' : v === 'expiring' ? 'warning' : 'success'}>{v === 'expired' ? '已到期' : v === 'expiring' ? '临期' : '有效'}</Tag> },
+                    ...(canEdit ? [{ title: '操作', width: 76, render: (_: unknown, row: ServiceContract) => <Button type="link" size="small" onClick={() => openContract(row)}>编辑</Button> }] : []),
                   ]} />
                 </Card>
               </Space>,
@@ -423,8 +475,18 @@ export function OperationsPage() {
       <Modal title={maintenance ? '工单验收' : '创建维护工单'} open={maintenanceOpen} onCancel={() => { setMaintenanceOpen(false); setMaintenance(undefined); }} onOk={() => void (maintenance ? action(`/api/ops/maintenance/${maintenance.id}/complete`, maintenanceForm.getFieldsValue()).then(() => { setMaintenanceOpen(false); setMaintenance(undefined); }) : maintenanceForm.submit())} okText={maintenance ? '完成验收' : '保存'}>
         <Form form={maintenanceForm} layout="vertical" onFinish={createOrder}>{maintenance ? <><Form.Item name="score" label="验收评分"><InputNumber min={0} max={100} /></Form.Item><Form.Item name="acceptance_note" label="验收说明"><Input.TextArea /></Form.Item></> : <><Form.Item name="title" label="工单标题" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="category" label="类别" initialValue="repair"><Select options={[{ value: 'repair', label: '维修' }, { value: 'inspection', label: '检查' }]} /></Form.Item><Form.Item name="assignee" label="负责人"><Input /></Form.Item><Form.Item name="description" label="问题描述"><Input.TextArea /></Form.Item></>}</Form>
       </Modal>
-      <Modal title="新建平台巡检计划" open={checkOpen} onCancel={() => setCheckOpen(false)} onOk={() => void checkForm.submit()} okText="保存">
-        <Form form={checkForm} layout="vertical" onFinish={createCheck}><Form.Item name="name" label="计划名称" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="frequency" label="频率" initialValue="weekly"><Select options={['daily', 'weekly', 'monthly'].map((v) => ({ value: v, label: text(v) }))} /></Form.Item><Form.Item name="assignee" label="负责人"><Input /></Form.Item><Form.Item name="checklist" label="检查项"><Input.TextArea placeholder="每行一项" /></Form.Item></Form>
+      <Modal title={editingCheck ? `编辑巡检计划 · ${editingCheck.name}` : '新建平台巡检计划'} open={checkOpen} onCancel={() => { setCheckOpen(false); setEditingCheck(null); }} onOk={() => void checkForm.submit()} okText="保存">
+        <Form form={checkForm} layout="vertical" onFinish={saveCheck}><Form.Item name="name" label="计划名称" rules={[{ required: true }]}><Input /></Form.Item><Form.Item name="frequency" label="频率" initialValue="weekly"><Select options={['daily', 'weekly', 'monthly'].map((v) => ({ value: v, label: text(v) }))} /></Form.Item><Form.Item name="assignee" label="负责人"><Input /></Form.Item><Form.Item name="status" label="状态" initialValue="active"><Select options={[{ value: 'active', label: '启用' }, { value: 'inactive', label: '停用' }]} /></Form.Item><Form.Item name="checklist" label="检查项"><Input.TextArea rows={4} placeholder="每行一项" /></Form.Item></Form>
+      </Modal>
+      <Modal title={`巡检历史 · ${runHistoryFor?.name || ''}`} open={Boolean(runHistoryFor)} footer={null} onCancel={() => setRunHistoryFor(null)} width={760}>
+        <QueryFailureText label="巡检历史" query={checkRuns} />
+        <Table rowKey="id" size="small" loading={checkRuns.isLoading} pagination={{ pageSize: 8 }} dataSource={(checkRuns.data || []).filter((row: any) => !runHistoryFor || row.plan_id === runHistoryFor.id)} columns={[
+          { title: '执行时间', dataIndex: 'run_at', render: (v: string) => formatBusinessTime(v) },
+          { title: '结果', dataIndex: 'result', width: 96, render: (v: string) => <Tag color={v === 'ok' ? 'success' : v === 'issue' ? 'warning' : 'error'}>{v === 'ok' ? '正常' : v === 'issue' ? '发现问题' : v}</Tag> },
+          { title: '发现', dataIndex: 'findings', render: (v: string) => v || '—' },
+          { title: '耗时', dataIndex: 'duration_minutes', width: 90, render: (v: number) => `${v} 分钟` },
+          { title: '执行人', dataIndex: 'created_by', width: 110, render: (v: string) => v || '—' },
+        ]} locale={{ emptyText: '还没有执行记录' }} />
       </Modal>
       <Modal title="登记备件" open={partOpen} onCancel={() => setPartOpen(false)} onOk={() => void partForm.submit()} okText="保存">
         <Form form={partForm} layout="vertical" onFinish={createPart} initialValues={{ unit: '件', quantity: 0, min_quantity: 0 }}>
@@ -434,8 +496,8 @@ export function OperationsPage() {
           <Form.Item name="location" label="存放位置"><Input /></Form.Item>
         </Form>
       </Modal>
-      <Modal title="登记服务合同" open={contractOpen} onCancel={() => setContractOpen(false)} onOk={() => void contractForm.submit()} okText="保存">
-        <Form form={contractForm} layout="vertical" onFinish={createContract} initialValues={{ response_hours: 24 }}>
+      <Modal title={editingContract ? `编辑服务合同 · ${editingContract.provider}` : '登记服务合同'} open={contractOpen} onCancel={() => { setContractOpen(false); setEditingContract(null); }} onOk={() => void contractForm.submit()} okText="保存">
+        <Form form={contractForm} layout="vertical" onFinish={saveContract} initialValues={{ response_hours: 24 }}>
           <Form.Item name="provider" label="服务商" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="scope" label="服务范围"><Input.TextArea rows={2} /></Form.Item>
           <Row gutter={12}><Col span={12}><Form.Item name="contact" label="联系人"><Input /></Form.Item></Col><Col span={12}><Form.Item name="phone" label="电话"><Input /></Form.Item></Col></Row>
