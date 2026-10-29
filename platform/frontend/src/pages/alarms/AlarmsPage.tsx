@@ -148,6 +148,11 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
     <Button size="small" type="link" onClick={() => showDetail(row.id)}>详情</Button>
   </Space>;
   const stationName = (row: AlarmRecord) => stations.find((station) => station.id === row.station_id)?.name || `测站 #${row.station_id}`;
+  // 预警文案由后端拼成「站名 + 情况」，站名已在同一单元格单独强调，去掉重复前缀免得整行折行。
+  const alarmDetail = (row: AlarmRecord) => {
+    const label = stationName(row);
+    return row.message.startsWith(label) ? row.message.slice(label.length).trim() : row.message;
+  };
   const valueText = (row: AlarmRecord) => `${row.value} ${stations.find((station) => station.id === row.station_id)?.unit || row.unit || ''}`;
   const summary = [
     { label: '历史预警总数', value: stats.data?.total_alarms, status: 'all' },
@@ -187,20 +192,21 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
             <label>起始<Input type="datetime-local" aria-label="起始时间（北京时间）" value={businessDateInput(filters.start)} onChange={(event) => updateFilters({ start: event.target.value || undefined })} /></label>
             <label>结束<Input type="datetime-local" aria-label="结束时间（北京时间）" value={businessDateInput(filters.end)} onChange={(event) => updateFilters({ end: event.target.value || undefined })} /></label>
           </div></details>
-          <Typography.Text type="secondary" className="alarm-list-scope">已加载 {rows.length} 条 · 按已加载记录的等级和确认状态排序；更多历史请继续加载。</Typography.Text>
+          <Typography.Text type="secondary" className="alarm-list-scope">已加载 {rows.length} 条 · 按等级与确认状态排序</Typography.Text>
         </div>
         {invalidFilter && <Alert type="warning" showIcon message={invalidFilter} />}
         <QueryFailure label="预警列表查询" query={alarms} />
-        {(canAck || manageable) && <Space className="alarm-batch-bar" wrap><Typography.Text>已选 {selectedKeys.length} 条</Typography.Text>{canAck && <Button disabled={!selectedKeys.length || busyIds.length > 0} loading={busyIds.length > 1} onClick={() => batch('ack')}>批量确认知悉</Button>}{manageable && <Button danger disabled={!selectedKeys.length || busyIds.length > 0} onClick={() => batch('close')}>批量完成处置</Button>}</Space>}
+        {selectedKeys.length > 0 && <Space className="alarm-batch-bar" wrap><Typography.Text>已选 {selectedKeys.length} 条</Typography.Text>{canAck && <Button disabled={busyIds.length > 0} loading={busyIds.length > 1} onClick={() => batch('ack')}>批量确认知悉</Button>}{manageable && <Button danger disabled={busyIds.length > 0} onClick={() => batch('close')}>批量完成处置</Button>}</Space>}
         <div className="alarm-desktop-table"><Table<AlarmRecord> rowKey="id" loading={alarms.isLoading} pagination={false} dataSource={invalidFilter ? [] : rows} scroll={{ x: 900 }} onRow={(row) => ({ onClick: () => showDetail(row.id) })} rowClassName="clickable-row" rowSelection={canAck ? { selectedRowKeys: selectedKeys, onChange: (keys) => setSelection({ query, keys }) } : undefined} locale={{ emptyText: alarms.isError ? '请求失败，请重试' : '当前筛选下暂无预警' }} columns={[
           { title: '级别', dataIndex: 'level', width: 80, render: levelTag },
-          { title: '测站 / 内容', render: (_: unknown, row) => <><strong>{stationName(row)}</strong><div>#{row.id} · {row.message}</div></> },
+          { title: '测站 / 内容', render: (_: unknown, row) => <><strong>{stationName(row)}</strong><div>#{row.id} · {alarmDetail(row)}</div></> },
           { title: '触发值', width: 108, render: (_: unknown, row) => valueText(row) },
-          { title: '触发时间', dataIndex: 'triggered_at', render: formatBusinessTime },
+          { title: '触发时间', dataIndex: 'triggered_at', width: 160, render: formatBusinessTime },
           { title: '状态', dataIndex: 'status', render: statusTag }, { title: '操作', width: 244, render: (_: unknown, row) => actions(row) },
         ]} /></div>
         <div className="alarm-mobile-list">{!invalidFilter && rows.map((row) => <Card className="alarm-mobile-card" size="small" key={row.id}>
           <Space wrap>{canAck && <Checkbox aria-label={`选择预警${row.id}`} checked={selectedKeys.includes(row.id)} onChange={(event) => setSelection({ query, keys: event.target.checked ? [...selectedKeys, row.id] : selectedKeys.filter((id) => id !== row.id) })} />}{levelTag(row.level)}{statusTag(row.status)}<span>#{row.id}</span></Space>
+          {/* 卡片里站名排在文案下面，去掉前缀会先看不到站名，所以移动端保留原文。 */}
           <Typography.Paragraph strong>{row.message}</Typography.Paragraph><div>{stationName(row)} · 触发值 {valueText(row)}</div><div>{formatBusinessTime(row.triggered_at)}</div>{actions(row)}
         </Card>)}{alarms.isLoading && <Spin />}{!rows.length && !alarms.isLoading && <Empty description={alarms.isError ? '请求失败，请重试' : '当前筛选下暂无预警'} />}</div>
         {alarms.hasNextPage && !invalidFilter ? <Button loading={alarms.isFetchingNextPage} disabled={alarms.isFetching} onClick={() => void alarms.fetchNextPage()}>加载更早预警</Button> : rows.length > 0 && <Typography.Text type="secondary">已加载当前筛选的全部记录</Typography.Text>}
