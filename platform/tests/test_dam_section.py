@@ -189,3 +189,44 @@ def test_correlation_rejects_water_level_station(client, admin_headers):
         assert "渗压测点" in body["reason"]
     finally:
         _drop_site(site_id)
+
+
+def test_integrity_report_includes_safety_chapter(client, admin_headers):
+    """整编报告要出安全监测专章：断面、特征值、浸润线快照与相关摘要。"""
+    site_id, _, pressure_ids = _make_site()
+    try:
+        client.post("/api/safety/sections", json=_section_payload(site_id, pressure_ids), headers=admin_headers)
+        now = platform_now()
+        html = client.get(
+            f"/api/reports/integrity.html?site_id={site_id}&year={now.year}&month={now.month}",
+            headers=admin_headers,
+        ).text
+        assert "六、安全监测" in html
+        assert "6.1 渗压测点本期特征值" in html
+        assert "6.2 月末浸润线快照" in html
+        assert "6.3 渗压—库水位相关摘要" in html
+        assert "测试断面" in html
+        assert "测压管水位" in html
+        assert "不是渗流计算" in html
+        docx = client.get(
+            f"/api/reports/integrity.docx?site_id={site_id}&year={now.year}&month={now.month}",
+            headers=admin_headers,
+        )
+        assert docx.status_code == 200
+        assert len(docx.content) > 5000
+    finally:
+        _drop_site(site_id)
+
+
+def test_integrity_report_without_section_states_reason(client, admin_headers):
+    site_id, _, _ = _make_site()
+    try:
+        now = platform_now()
+        html = client.get(
+            f"/api/reports/integrity.html?site_id={site_id}&year={now.year}&month={now.month}",
+            headers=admin_headers,
+        ).text
+        assert "六、安全监测" in html
+        assert "本期未登记安全监测断面" in html
+    finally:
+        _drop_site(site_id)

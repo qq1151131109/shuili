@@ -147,7 +147,79 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
     else:
         document.add_paragraph("本期无可用过程线数据。")
 
-    document.add_heading("七、预警与巡检", level=1)
+    document.add_heading("七、安全监测", level=1)
+    if ctx["safety_sections"]:
+        section_table = document.add_table(rows=1, cols=6)
+        section_table.style = "Table Grid"
+        for index, header in enumerate(["断面", "断面编码", "坝轴线桩号(m)", "坝顶高程(m)", "断面测点", "设计浸润线折点"]):
+            section_table.rows[0].cells[index].text = header
+        for row in ctx["safety_sections"]:
+            cells = section_table.add_row().cells
+            values = [
+                row["name"], row["code"],
+                row["chainage"] if row["chainage"] is not None else "-",
+                row["crest"] if row["crest"] is not None else "-",
+                row["station_count"], row["design_points"],
+            ]
+            for index, value in enumerate(values):
+                cells[index].text = str(value)
+
+        document.add_heading("7.1 渗压测点本期特征值", level=2)
+        station_table = document.add_table(rows=1, cols=9)
+        station_table.style = "Table Grid"
+        for index, header in enumerate(["断面", "测点", "沿断面位置(m)", "测点高程(m)", "最小(kPa)", "最大(kPa)", "平均(kPa)", "样本", "本期预警"]):
+            station_table.rows[0].cells[index].text = header
+        for row in ctx["safety_station_rows"]:
+            cells = station_table.add_row().cells
+            values = [
+                row["section"], row["name"],
+                row["offset"] if row["offset"] is not None else "-",
+                row["elevation"] if row["elevation"] is not None else "-",
+                row["min"], row["max"], row["avg"], row["count"], row["alarms"],
+            ]
+            for index, value in enumerate(values):
+                cells[index].text = str(value)
+        if not ctx["safety_station_rows"]:
+            document.add_paragraph("本期没有归属断面的渗压测点。")
+
+        document.add_heading("7.2 月末浸润线快照", level=2)
+        phreatic_table = document.add_table(rows=1, cols=9)
+        phreatic_table.style = "Table Grid"
+        for index, header in enumerate(["断面", "测点", "位置(m)", "高程(m)", "渗压(kPa)", "压力水头(m)", "测压管水位(m)", "设计(m)", "差值(m)"]):
+            phreatic_table.rows[0].cells[index].text = header
+        for row in ctx["safety_phreatic_rows"]:
+            cells = phreatic_table.add_row().cells
+            values = [
+                row["section"], row["name"], row["offset_m"], row["elevation"], row["pressure_kpa"],
+                row["head_m"], row["water_elevation"],
+                row["design_elevation"] if row["design_elevation"] is not None else "-",
+                row["delta_m"] if row["delta_m"] is not None else "-",
+            ]
+            for index, value in enumerate(values):
+                cells[index].text = str(value)
+        if not ctx["safety_phreatic_rows"]:
+            document.add_paragraph("月末没有可用浸润线测点。")
+
+        document.add_heading("7.3 渗压—库水位相关摘要", level=2)
+        correlation_table = document.add_table(rows=1, cols=6)
+        correlation_table.style = "Table Grid"
+        for index, header in enumerate(["断面", "测点", "小时样本", "相关系数 r", "回归斜率(kPa/m)", "说明"]):
+            correlation_table.rows[0].cells[index].text = header
+        for row in ctx["safety_correlation_rows"]:
+            cells = correlation_table.add_row().cells
+            values = [
+                row["section"], row["name"],
+                row["samples"] if row["samples"] is not None else "-",
+                row["r"] if row["r"] is not None else "-",
+                row["slope"] if row["slope"] is not None else "-",
+                "可用" if row["available"] else (row["reason"] or "样本不足"),
+            ]
+            for index, value in enumerate(values):
+                cells[index].text = str(value)
+    safety_note = document.add_paragraph(ctx["safety_note"])
+    safety_note.runs[0].font.size = Pt(9)
+
+    document.add_heading("八、预警与巡检", level=1)
     if ctx["alarms"]:
         alarm_table = document.add_table(rows=1, cols=4)
         alarm_table.style = "Table Grid"
@@ -166,7 +238,7 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
         f"逾期 {ctx['inspection_overdue']} 个。"
     )
 
-    document.add_heading("八、结论与建议", level=1)
+    document.add_heading("九、结论与建议", level=1)
     if not ctx["has_measurements"]:
         document.add_paragraph("本期无有效观测数据，无法判断监测数据是否平稳；请核查测站通信、供电与数据接入后再行整编。")
     elif ctx["alarm_count"] == 0:
@@ -181,7 +253,7 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
         "对未闭环隐患和重大危险源落实管控责任人及复核时限。"
     )
 
-    document.add_heading("九、附录", level=1)
+    document.add_heading("十、附录", level=1)
     document.add_heading("附录 A 数据质量统计", level=2)
     quality_table = document.add_table(rows=1, cols=7)
     quality_table.style = "Table Grid"
@@ -262,7 +334,7 @@ def integrity_report_docx(db: Session, site: Site, year: int, month: int) -> Byt
     )
 
     document.add_page_break()
-    document.add_heading("十、签署与盖章", level=1)
+    document.add_heading("十一、签署与盖章", level=1)
     sign_table = document.add_table(rows=4, cols=4)
     sign_table.style = "Table Grid"
     sign_rows = [

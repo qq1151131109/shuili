@@ -67,7 +67,41 @@ INTEGRITY_TEMPLATE = Environment(autoescape=True).from_string(
 <p class="note">本期无可用过程线数据。</p>
 {% endfor %}
 
-<h2>六、预警与巡检</h2>
+<h2>六、安全监测</h2>
+{% if safety_sections %}
+<table><tr><th>断面</th><th>断面编码</th><th>坝轴线桩号(m)</th><th>坝顶高程(m)</th><th>断面测点</th><th>设计浸润线折点</th></tr>
+{% for row in safety_sections %}
+<tr><td>{{ row.name }}</td><td>{{ row.code }}</td><td>{{ row.chainage if row.chainage is not none else '-' }}</td><td>{{ row.crest if row.crest is not none else '-' }}</td><td>{{ row.station_count }}</td><td>{{ row.design_points }}</td></tr>
+{% endfor %}
+</table>
+<h3>6.1 渗压测点本期特征值</h3>
+<table><tr><th>断面</th><th>测点</th><th>沿断面位置(m)</th><th>测点高程(m)</th><th>最小(kPa)</th><th>最大(kPa)</th><th>平均(kPa)</th><th>样本</th><th>本期预警</th></tr>
+{% for row in safety_station_rows %}
+<tr><td>{{ row.section }}</td><td>{{ row.name }}</td><td>{{ row.offset if row.offset is not none else '-' }}</td><td>{{ row.elevation if row.elevation is not none else '-' }}</td><td>{{ row.min }}</td><td>{{ row.max }}</td><td>{{ row.avg }}</td><td>{{ row.count }}</td><td>{{ row.alarms }}</td></tr>
+{% else %}
+<tr><td colspan="9">本期没有归属断面的渗压测点</td></tr>
+{% endfor %}
+</table>
+<h3>6.2 月末浸润线快照</h3>
+<table><tr><th>断面</th><th>测点</th><th>位置(m)</th><th>高程(m)</th><th>渗压(kPa)</th><th>压力水头(m)</th><th>测压管水位(m)</th><th>设计(m)</th><th>差值(m)</th></tr>
+{% for row in safety_phreatic_rows %}
+<tr><td>{{ row.section }}</td><td>{{ row.name }}</td><td>{{ row.offset_m }}</td><td>{{ row.elevation }}</td><td>{{ row.pressure_kpa }}</td><td>{{ row.head_m }}</td><td>{{ row.water_elevation }}</td><td>{{ row.design_elevation if row.design_elevation is not none else '-' }}</td><td>{{ row.delta_m if row.delta_m is not none else '-' }}</td></tr>
+{% else %}
+<tr><td colspan="9">月末没有可用浸润线测点</td></tr>
+{% endfor %}
+</table>
+<h3>6.3 渗压—库水位相关摘要</h3>
+<table><tr><th>断面</th><th>测点</th><th>小时样本</th><th>相关系数 r</th><th>回归斜率(kPa/m)</th><th>说明</th></tr>
+{% for row in safety_correlation_rows %}
+<tr><td>{{ row.section }}</td><td>{{ row.name }}</td><td>{{ row.samples if row.samples is not none else '-' }}</td><td>{{ row.r if row.r is not none else '-' }}</td><td>{{ row.slope if row.slope is not none else '-' }}</td><td>{{ '可用' if row.available else (row.reason or '样本不足') }}</td></tr>
+{% endfor %}
+</table>
+<p class="note">{{ safety_note }}</p>
+{% else %}
+<p class="note">{{ safety_note }}</p>
+{% endif %}
+
+<h2>七、预警与巡检</h2>
 <table><tr><th>时间</th><th>级别</th><th>内容</th><th>状态</th></tr>
 {% for a in alarms %}
 <tr><td>{{ a.triggered_at }}</td><td>{{ a.level }} 级</td><td>{{ a.message }}</td><td>{{ a.status }}</td></tr>
@@ -77,7 +111,7 @@ INTEGRITY_TEMPLATE = Environment(autoescape=True).from_string(
 </table>
 <p class="note">巡检任务：{{ inspection_total }} 个，已完成 {{ inspection_done }} 个，逾期 {{ inspection_overdue }} 个。</p>
 
-<h2>七、附录</h2>
+<h2>八、附录</h2>
 <h3>附录 A 数据质量统计</h3>
 <table><tr><th>测站</th><th>项目</th><th>采样间隔</th><th>应有样本</th><th>实际样本</th><th>缺失</th><th>完整率</th></tr>
 {% for row in quality_rows %}
@@ -121,7 +155,7 @@ INTEGRITY_TEMPLATE = Environment(autoescape=True).from_string(
 </table>
 <p class="note">本期可疑值 {{ quality_suspect }} 条、剔除值 {{ quality_bad }} 条；统计与过程线仅使用质量标记为 ok 的数据。</p>
 
-<h2>八、结论与建议</h2>
+<h2>九、结论与建议</h2>
 {% if not has_measurements %}
 <p>本期无有效观测数据，无法判断监测数据是否平稳；请核查测站通信、供电与数据接入后再行整编。</p>
 {% else %}
@@ -130,7 +164,7 @@ INTEGRITY_TEMPLATE = Environment(autoescape=True).from_string(
 <p>本期平均数据完整率 {{ (quality_average * 100) | round(1) }}%；未闭环隐患 {{ hazard_count }} 项，重大危险源 {{ risk_major }} 项。建议对完整率偏低测站核查通信与供电，对未闭环隐患和重大危险源落实管控责任人及复核时限。</p>
 <p class="note">本报告由平台自动生成，数据来源于接入测站。整编分析结论需人工复核，不作为调度决策唯一依据。</p>
 
-<h2>九、签署与盖章</h2>
+<h2>十、签署与盖章</h2>
 <div class="sign">
   <div><b>编制人</b><br><br>日期：____年__月__日</div>
   <div><b>校核人</b><br><br>日期：____年__月__日</div>

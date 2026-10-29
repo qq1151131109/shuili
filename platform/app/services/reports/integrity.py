@@ -20,8 +20,107 @@ from ...models import (
     Site,
     Station,
 )
+from .. import safety
 from .common import _chart_png, _daily_values, _month_bounds
 from .templates import INTEGRITY_TEMPLATE
+
+def _safety_context(db: Session, site: Site, start, end, days: int) -> dict:
+    """安全监测专章：断面与测点、本期特征值、浸润线快照与渗压—库水位相关摘要。
+
+    浸润线取月末快照（at=end），相关分析只用本期数据，避免报告月份与数据错位。
+    """
+    sections = safety.sections_for_site(db, site.id)
+    if not sections:
+        return {
+            "has_safety": False,
+            "safety_sections": [],
+            "safety_station_rows": [],
+            "safety_phreatic_rows": [],
+            "safety_correlation_rows": [],
+            "safety_note": (
+                "本期未登记安全监测断面，报告不输出浸润线与相关分析；"
+                "断面、测点高程与沿断面位置在“大坝安全”页登记后可自动纳入。"
+            ),
+        }
+    section_rows: list[dict] = []
+    station_rows: list[dict] = []
+    phreatic_rows: list[dict] = []
+    correlation_rows: list[dict] = []
+    for section in sections:
+        stations = safety.section_stations(db, section)
+        section_rows.append(
+            {
+                "name": section.name,
+                "code": section.code or "-",
+                "chainage": section.chainage_m,
+                "crest": section.crest_elevation,
+                "station_count": len(stations),
+                "design_points": len(section.design_phreatic or []),
+                "note": section.note,
+            }
+        )
+        snapshot = safety.phreatic(db, site, section, hours=days * 24, at=end)
+        for point in snapshot["points"]:
+            phreatic_rows.append({"section": section.name, **point})
+        for station in stations:
+            if station.metric != "pore_pressure":
+                continue
+            stats = db.execute(
+                select(
+                    func.count(Measurement.id),
+                    func.min(Measurement.value),
+                    func.max(Measurement.value),
+                    func.avg(Measurement.value),
+                ).where(
+                    Measurement.station_id == station.id,
+                    Measurement.metric == station.metric,
+                    Measurement.quality == "ok",
+                    Measurement.ts >= start,
+                    Measurement.ts <= end,
+                )
+            ).one()
+            alarm_count = db.scalar(
+                select(func.count(Alarm.id)).where(
+                    Alarm.site_id == site.id,
+                    Alarm.station_id == station.id,
+                    Alarm.triggered_at >= start,
+                    Alarm.triggered_at <= end,
+                )
+            ) or 0
+            station_rows.append(
+                {
+                    "section": section.name,
+                    "name": station.name,
+                    "offset": station.section_offset_m,
+                    "elevation": station.elevation,
+                    "count": stats[0] or 0,
+                    "min": round(stats[1], 3) if stats[1] is not None else "-",
+                    "max": round(stats[2], 3) if stats[2] is not None else "-",
+                    "avg": round(stats[3], 3) if stats[3] is not None else "-",
+                    "alarms": alarm_count,
+                }
+            )
+            result = safety.correlation(db, site, station, days=days, end=end)
+            correlation_rows.append(
+                {
+                    "section": section.name,
+                    "name": station.name,
+                    "samples": result.get("samples"),
+                    "r": result.get("pearson_r"),
+                    "slope": result.get("slope_kpa_per_m"),
+                    "available": result["available"],
+                    "reason": result.get("reason"),
+                }
+            )
+    return {
+        "has_safety": bool(station_rows),
+        "safety_sections": section_rows,
+        "safety_station_rows": station_rows,
+        "safety_phreatic_rows": phreatic_rows,
+        "safety_correlation_rows": correlation_rows,
+        "safety_note": safety.NOTE,
+    }
+
 
 def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
     start, end = _month_bounds(year, month)
@@ -190,6 +289,7 @@ def _integrity_context(db: Session, site: Site, year: int, month: int) -> dict:
         "quality_average": round(
             sum(row["completeness"] for row in quality_rows) / len(quality_rows), 4
         ) if quality_rows else 0.0,
+        **_safety_context(db, site, start, end, days),
     }
 
 

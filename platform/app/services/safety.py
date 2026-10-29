@@ -48,18 +48,17 @@ def section_stations(db: Session, section: DamSection) -> list[Station]:
     )
 
 
-def _latest_ok(db: Session, station: Station, cutoff) -> Measurement | None:
-    return db.scalars(
-        select(Measurement)
-        .where(
-            Measurement.station_id == station.id,
-            Measurement.metric == station.metric,
-            Measurement.quality == "ok",
-            Measurement.ts >= cutoff,
-        )
-        .order_by(Measurement.ts.desc(), Measurement.id.desc())
-        .limit(1)
-    ).first()
+def _latest_ok(db: Session, station: Station, cutoff, until=None) -> Measurement | None:
+    stmt = select(Measurement).where(
+        Measurement.station_id == station.id,
+        Measurement.metric == station.metric,
+        Measurement.quality == "ok",
+        Measurement.ts >= cutoff,
+    )
+    if until is not None:
+        # 整编报告按月末取快照，不能把月末之后的数据算进本期。
+        stmt = stmt.where(Measurement.ts <= until)
+    return db.scalars(stmt.order_by(Measurement.ts.desc(), Measurement.id.desc()).limit(1)).first()
 
 
 def pressure_head_m(value_kpa: float) -> float:
@@ -92,9 +91,9 @@ def design_elevation_at(points: list[dict] | None, offset_m: float) -> float | N
     return None
 
 
-def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0) -> dict:
-    now = platform_now()
-    cutoff = now - timedelta(hours=max(1.0, hours))
+def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0, *, at=None) -> dict:
+    reference = at or platform_now()
+    cutoff = reference - timedelta(hours=max(1.0, hours))
     stations = section_stations(db, section)
     points: list[dict] = []
     skipped: list[dict] = []
@@ -110,7 +109,7 @@ def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0) 
                 }
             )
             continue
-        latest = _latest_ok(db, station, cutoff)
+        latest = _latest_ok(db, station, cutoff, until=reference)
         if latest is None:
             skipped.append(
                 {
@@ -146,7 +145,7 @@ def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0) 
     reservoir_level = None
     reservoir_ts = None
     if level_station is not None:
-        latest_level = _latest_ok(db, level_station, cutoff)
+        latest_level = _latest_ok(db, level_station, cutoff, until=reference)
         if latest_level is not None:
             reservoir_level = round(float(latest_level.value), 3)
             reservoir_ts = latest_level.ts.isoformat()
@@ -162,6 +161,7 @@ def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0) 
             "note": section.note,
         },
         "hours": hours,
+        "at": reference.isoformat(),
         "available": len(points) >= 2,
         "points": points,
         "skipped": skipped,
@@ -197,8 +197,8 @@ def _hourly(db: Session, station: Station, start, end) -> dict[str, float]:
     return {key: sum(values) / len(values) for key, values in buckets.items()}
 
 
-def correlation(db: Session, site: Site, station: Station, days: int = 90) -> dict:
-    now = platform_now()
+def correlation(db: Session, site: Site, station: Station, days: int = 90, *, end=None) -> dict:
+    now = end or platform_now()
     start = now - timedelta(days=max(1, days))
     level_station = db.scalars(
         select(Station)
