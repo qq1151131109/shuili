@@ -36,6 +36,8 @@
 .rt-root small { font-size: 10px; font-weight: 400; color: var(--rt-muted); }
 .rt-root [data-tone='warn'] { --rt-tone: var(--rt-warn); }
 .rt-root [data-tone='danger'] { --rt-tone: var(--rt-danger); }
+.rt-root [data-tone='stale'] { --rt-tone: var(--rt-muted); }
+.rt-station[data-stale='1'] .rt-station-meta b { color: var(--rt-muted); }
 .rt-canvas { position: absolute; inset: 0; }
 .rt-panel, .rt-header { border: 1px solid var(--rt-line); border-radius: 12px; background: var(--rt-panel); box-shadow: 0 8px 24px rgba(5, 15, 23, 0.12); backdrop-filter: blur(12px); }
 .rt-header { position: absolute; top: max(18px, env(safe-area-inset-top)); left: max(20px, env(safe-area-inset-left)); right: max(20px, env(safe-area-inset-right)); height: 68px; padding: 0 18px; display: flex; align-items: center; gap: 24px; z-index: 3; }

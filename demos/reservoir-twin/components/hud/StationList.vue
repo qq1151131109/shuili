@@ -16,9 +16,10 @@
                 class="rt-station"
                 :class="{ 'is-active': selectedId === station.id }"
                 :data-tone="station.tone"
+                :data-stale="station.stale ? '1' : null"
                 :data-testid="`station-${station.id}`"
                 :aria-pressed="selectedId === station.id"
-                :aria-label="`${station.name} ${station.text} ${station.unit}，${station.source || '数据来源未提供'}，${station.tone === 'normal' ? (mode === 'platform' ? '平台正常' : '情景正常') : (mode === 'platform' ? '平台预警' : '情景告警')}，查看详情`"
+                :aria-label="`${station.name} ${station.text} ${station.unit}，${station.source || '数据来源未提供'}，${toneText(station)}，查看详情`"
                 @click="$emit('select', station.id)"
             >
                 <span class="rt-station-meta"><b>{{ station.name }}</b><small :title="station.source">{{ station.source || '数据来源未提供' }}</small></span>
@@ -26,7 +27,7 @@
                 <span class="rt-station-dot" aria-hidden="true" />
             </button>
         </div>
-        <p class="rt-panel-foot">{{ mode === 'platform' ? `平台 API · ${updatedAt || '等待数据'}` : (playing ? '演示计算 · 每秒推进 5 分钟' : '模拟快照 · 播放后更新') }}<span v-if="group === 'more'"> · 雨量 / 更多位移 / 出库</span></p>
+        <p class="rt-panel-foot">{{ mode === 'platform' ? `平台 API · ${updatedAt || '等待数据'}` : (playing ? '演示计算 · 每秒推进 5 分钟' : '模拟快照 · 播放后更新') }}<span v-if="group === 'more'"> · 其余平台测站</span></p>
     </aside>
 </template>
 
@@ -40,6 +41,12 @@ const props = defineProps({
     updatedAt: { type: String, default: '' },
 })
 defineEmits(['select'])
+/** 灰态单独说，不要笼统归到“平台预警”里。 */
+function toneText(station) {
+    if (station.tone === 'stale') return props.mode === 'platform' ? '数据陈旧或离线' : '数据待更新'
+    if (station.tone === 'warn' || station.tone === 'danger') return props.mode === 'platform' ? '平台预警' : '情景告警'
+    return props.mode === 'platform' ? '平台正常' : '情景正常'
+}
 // 仅对列表视图分组，保持 stations 中实体顺序和每一条原始读数不变。
 const keyIds = ['level', 'tailwater', 'gate', 'disp', 'seepage', 'seep']
 const group = ref('key')

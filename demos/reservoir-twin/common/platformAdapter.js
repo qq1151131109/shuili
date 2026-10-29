@@ -27,6 +27,19 @@ const METRIC_TO_STATION = {
   flow: 'out',
 }
 
+// 额外测站的名称与配色按指标取，和主测点保持同一套语义。
+const METRIC_META = {
+  water_level: { label: '库水位', color: '#5fe3ff', kind: 'level' },
+  water_level_down: { label: '下游水位', color: '#72d8ed', kind: 'level' },
+  rainfall: { label: '雨量', color: '#7fd4ff', kind: 'rain' },
+  gate: { label: '闸门开度', color: '#ffd166', kind: 'gate' },
+  gate_load: { label: '启闭机荷重', color: '#ffd166', kind: 'gate' },
+  pore_pressure: { label: '坝体渗压', color: '#8affc1', kind: 'seep' },
+  displacement: { label: '位移', color: '#c3a6ff', kind: 'disp' },
+  flow: { label: '出库流量', color: '#ffa46b', kind: 'out' },
+  video: { label: '视频', color: '#9fb4c7', kind: 'video' },
+}
+
 export function configurePlatform({ baseUrl, token, siteId }) {
   if (!baseUrl || !token || !siteId) return false
   state.baseUrl = String(baseUrl).replace(/\/$/, '')
@@ -100,18 +113,72 @@ function sourceText(platform, trust) {
 }
 
 /**
+ * 预警等级优先，其次才是陈旧/离线灰态。
+ * 顺序不能反：一个超汛限测站即使电流中断，也不该只显示灰色。
+ */
+function dataTone(platform, trust, hasValue) {
+  if (!hasValue) return 'stale'
+  if (platform.tone === 'warn' || platform.tone === 'danger') return platform.tone
+  if (trust.stale || platform.status === 'offline') return 'stale'
+  return platform.tone || 'normal'
+}
+
+/** 平台里没有固定锚点的测站：保留真实站码、名称、读数与时效。 */
+function extraStation(platform) {
+  const meta = METRIC_META[platform.metric]
+    || { label: platform.metric_label || '平台测点', color: '#9fb4c7', kind: 'misc' }
+  const trust = staleness(platform)
+  const hasValue = platform.value !== null && platform.value !== undefined && Number.isFinite(Number(platform.value))
+  const value = hasValue ? Number(platform.value) : null
+  const decimals = platform.decimals ?? 2
+  const series = Array.isArray(platform.series) ? platform.series : []
+  return {
+    id: `p${platform.id}`,
+    platformId: platform.id,
+    metric: platform.metric,
+    metricLabel: platform.metric_label || meta.label,
+    code: platform.code || '',
+    name: platform.name || meta.label,
+    unit: platform.unit || '',
+    decimals,
+    color: meta.color,
+    kind: meta.kind,
+    description: `平台测点 · ${platform.metric_label || meta.label}`,
+    location: '位置按测站类型示意布点，非实测坐标',
+    simulated: false,
+    source: hasValue ? sourceText(platform, trust) : '平台（暂无数据）',
+    stale: trust.stale || !hasValue,
+    dataAgeMinutes: Number.isFinite(trust.age) ? trust.age : null,
+    qualityNote: platform.quality_note || '',
+    value,
+    text: hasValue ? value.toFixed(decimals) : '—',
+    tone: dataTone(platform, trust, hasValue),
+    platform,
+    history: series.map((point) => point.value),
+    updatedAt: platform.ts || '',
+  }
+}
+
+/**
  * 把平台上下文/快照合并进演示测点。
  * @param {object} payload /api/twin/context 或 /api/twin/snapshot 响应
  * @param {Array} demoStations buildStationReadings 生成的本地测点
  * @returns {{stations: Array, series: Object, seriesPoints: Object, site: object, alarms: Array}}
  */
 export function mergeSnapshot(payload, demoStations) {
+  const demoIds = new Set(demoStations.map((item) => item.id))
   const byMetric = new Map()
   for (const platformStation of payload.stations || []) {
     const id = METRIC_TO_STATION[platformStation.metric]
-    if (!id || byMetric.has(id)) continue
+    // 没有对应演示测点时不能当作主测点吞掉，否则这个站在三维里直接消失。
+    if (!id || !demoIds.has(id) || byMetric.has(id)) continue
     byMetric.set(id, platformStation)
   }
+  // 同一个指标下其余的测站不再丢弃，按类型放到位示意图里。
+  const primaryIds = new Set([...byMetric.values()].map((item) => item.id))
+  const extraStations = (payload.stations || [])
+    .filter((item) => !primaryIds.has(item.id))
+    .map(extraStation)
 
   const series = {}
   const seriesPoints = {}
@@ -127,6 +194,10 @@ export function mergeSnapshot(payload, demoStations) {
     series[demo.id] = (platform.series || []).map((point) => point.value)
     return {
       ...demo,
+      // 站名与站码以平台为准，避免三维里出现平台查不到的演示编号。
+      name: platform.name || demo.name,
+      code: platform.code || demo.code,
+      platformId: platform.id,
       simulated: false,
       source: sourceText(platform, trust),
       stale: trust.stale,
@@ -134,7 +205,7 @@ export function mergeSnapshot(payload, demoStations) {
       qualityNote: platform.quality_note || '',
       value,
       text: value.toFixed(decimals),
-      tone: platform.tone || 'normal',
+      tone: dataTone(platform, trust, true),
       platform,
       history: series[demo.id],
       updatedAt: platform.ts,
@@ -143,6 +214,7 @@ export function mergeSnapshot(payload, demoStations) {
 
   return {
     stations,
+    extraStations,
     series,
     seriesPoints,
     site: payload.site,

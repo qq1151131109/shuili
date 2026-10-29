@@ -253,7 +253,9 @@ for (const elevation of [167.3125, 168.3125]) {
   assert.equal(water.visible, true)
 }
 const source = await readFile(resolve(root, 'components/world/ReservoirWorld.vue'), 'utf8')
-const syncSource = source.slice(source.indexOf('function syncTailwater()'), source.indexOf('\nfunction buildStations()'))
+// 边界用 buildStation( 而不是旧名 buildStations()：改名后 slice 会吃掉整份文件。
+const syncSource = source.slice(source.indexOf('function syncTailwater()'), source.indexOf('\nfunction buildStation('))
+assert(syncSource.length > 200 && syncSource.length < 4000, `syncTailwater 片段长度异常：${syncSource.length}`)
 const syncCamera = new THREE.PerspectiveCamera()
 syncCamera.position.set(-17, 4.4, 137)
 const syncControl = { target: new THREE.Vector3(-28.62, -1.1, 125), update() {} }

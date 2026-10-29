@@ -17,6 +17,8 @@ export const TWIN_STATION_OPTIONS = [
 ]
 
 const STATION_IDS = new Set(TWIN_STATION_OPTIONS.map((item) => item.id))
+// 额外测站在三维里的 id 是 p<平台站 id>，深链接要原样传给 iframe。
+const PLATFORM_STATION_ID = /^p\d+$/
 
 /** 平台测点指标映射到三维场景测点；未映射时返回 null，不猜测位置。 */
 export function twinStationIdForMetric(metric: string | null | undefined): string | null {
@@ -27,10 +29,12 @@ export function twinStationIdForMetric(metric: string | null | undefined): strin
 export function normalizeTwinStation(value: string | null | undefined): string | null {
     if (!value) return null
     if (STATION_IDS.has(value)) return value
+    if (PLATFORM_STATION_ID.test(value)) return value
     return twinStationIdForMetric(value)
 }
 
 export function twinStationLabel(value: string | null | undefined): string {
     const id = normalizeTwinStation(value)
+    if (id && PLATFORM_STATION_ID.test(id)) return '平台测点'
     return TWIN_STATION_OPTIONS.find((item) => item.id === id)?.label ?? '未映射测点'
 }

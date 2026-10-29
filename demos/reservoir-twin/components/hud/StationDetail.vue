@@ -20,6 +20,8 @@
             <div v-if="station.location"><dt>示意位置</dt><dd data-testid="detail-location">{{ station.location }}</dd></div>
             <div><dt>{{ mode === 'platform' ? '预警阈值' : '情景阈值' }}</dt><dd>{{ mode === 'platform' ? '见平台预警规则' : limitText }}</dd></div>
             <div><dt>读数更新于</dt><dd data-testid="detail-updated-at">{{ updatedAt }}</dd></div>
+            <div v-if="station.platformId"><dt>平台站码</dt><dd data-testid="detail-code">{{ station.code }}</dd></div>
+            <div v-if="station.stale || station.qualityNote"><dt>数据状态</dt><dd data-testid="detail-quality">{{ station.qualityNote || staleText }}</dd></div>
             <div><dt>数据来源</dt><dd>{{ station.source || (mode === 'platform' ? '平台 API' : '本地演示计算') }}</dd></div>
         </dl>
         <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
@@ -40,9 +42,14 @@ const props = defineProps({
     mode: { type: String, default: 'demo' },
 })
 defineEmits(['close', 'view-scene'])
-const toneColor = computed(() => props.station.tone === 'danger' ? '#e9a49a' : props.station.tone === 'warn' ? '#ddbc86' : '#83bfae')
+const toneColor = computed(() => props.station.tone === 'danger' ? '#e9a49a' : props.station.tone === 'warn' ? '#ddbc86' : props.station.tone === 'stale' ? '#9fb0b8' : '#83bfae')
+const staleText = computed(() => {
+    const age = props.station.dataAgeMinutes
+    return Number.isFinite(age) ? `数据 ${age < 60 ? `${Math.round(age)} 分钟` : `${(age / 60).toFixed(1)} 小时`}前，非实时` : '数据陈旧或离线'
+})
 const toneLabel = computed(() => {
     if (props.mode === 'platform') {
+        if (props.station.tone === 'stale') return '平台读数 · 陈旧或离线'
         return props.station.tone === 'danger' ? '平台预警 · 严重/特别严重'
             : props.station.tone === 'warn' ? '平台预警 · 一般/较重' : '平台读数 · 正常'
     }

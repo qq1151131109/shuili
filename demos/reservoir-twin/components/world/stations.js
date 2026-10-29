@@ -4,6 +4,8 @@ const TONE_COLORS = {
   normal: '#76d4c0',
   warn: '#ffb454',
   danger: '#ff5f5f',
+  // 数据陈旧或离线：降饱和，不和正常读数抢注意力。
+  stale: '#8fa3ad',
 }
 
 const LABEL_W = 512

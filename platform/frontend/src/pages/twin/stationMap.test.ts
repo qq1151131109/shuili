@@ -17,11 +17,13 @@ describe('数字孪生测点映射', () => {
   it('深链接同时接受三维测点 id 和平台指标', () => {
     expect(normalizeTwinStation('level')).toBe('level');
     expect(normalizeTwinStation('rainfall')).toBe('rain');
+    expect(normalizeTwinStation('p12')).toBe('p12');
     expect(normalizeTwinStation('unknown')).toBeNull();
   });
 
   it('中文标签用于平台选择器', () => {
     expect(twinStationLabel('water_level_down')).toBe('下游尾水');
+    expect(twinStationLabel('p12')).toBe('平台测点');
     expect(twinStationLabel('unknown')).toBe('未映射测点');
   });
 });

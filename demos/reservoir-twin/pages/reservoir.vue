@@ -24,7 +24,7 @@
                     :level="liveLevel"
                     :tailwater="hydro.tailwater"
                     :gate="scenario.gate"
-                    :stations="stations"
+                    :stations="allStations"
                     :selected-id="selectedId"
                     :focus="focus"
                     :cruise="cruise"
@@ -68,7 +68,7 @@
             @exit-screen="requestExit"
         />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
-        <StationList :stations="stations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
+        <StationList :stations="allStations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
         <StationDetail
             v-if="selectedStation"
@@ -164,6 +164,7 @@ import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, rene
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
 import { projectObjects } from '../common/geo.js'
+import { layoutExtraStations } from '../common/stationLayout.js'
 
 const initialTarget = [-48, 22, -145]
 // 相机落点必须绑定稳定引用：模板里写数组字面量时，每次重渲染（时钟 250ms 一次、
@@ -216,6 +217,11 @@ function overrideWeatherMode(mode) {
 const liveLevel = ref(scenario.levelTarget)
 const rain = ref(BASE_RAIN)
 const stations = ref([])
+// 平台里没有固定锚点的测站：按类型示意布点，站码与读数是平台真实值。
+const extraStations = ref([])
+const allStations = computed(() => extraStations.value.length
+    ? [...stations.value, ...extraStations.value]
+    : stations.value)
 const history = reactive({})
 const playing = ref(false)
 const elapsed = ref(0)
@@ -300,13 +306,13 @@ const dirty = computed(() =>
     liveLevel.value !== SCENARIO_DEFAULTS.levelTarget || scenario.gate !== SCENARIO_DEFAULTS.gate ||
     scenario.inflow !== SCENARIO_DEFAULTS.inflow || rain.value !== BASE_RAIN || elapsed.value > 0,
 )
-const selectedStation = computed(() => stations.value.find((item) => item.id === selectedId.value) || null)
+const selectedStation = computed(() => allStations.value.find((item) => item.id === selectedId.value) || null)
 const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
 const platformAlarms = computed(() => {
     const alarms = platformContext.value?.alarms || []
     return alarms
         .map((alarm) => {
-            const station = stations.value.find((item) => item.platform && Number(item.platform.id) === Number(alarm.station_id))
+            const station = allStations.value.find((item) => item.platform && Number(item.platform.id) === Number(alarm.station_id))
             return { ...alarm, stationId: station?.id || '', stationName: station?.name || '' }
         })
         .filter((alarm) => alarm.stationId)
@@ -341,6 +347,7 @@ const gaugeReadout = computed(() => {
 let lastHistoryMinute = -1
 function refreshReadings(resetHistory = false) {
     if (platformMode.value) return
+    extraStations.value = []
     stations.value = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const sampleHistory = resetHistory || Math.floor(elapsed.value / 300) !== lastHistoryMinute || !playing.value
     if (sampleHistory) lastHistoryMinute = Math.floor(elapsed.value / 300)
@@ -459,8 +466,12 @@ function applyTwinContext(context) {
     const demo = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const merged = mergeSnapshot(context, demo)
     stations.value = merged.stations
+    extraStations.value = layoutExtraStations(merged.extraStations)
     for (const [id, values] of Object.entries(merged.series)) {
         if (values.length) history[id] = values.slice(-120)
+    }
+    for (const station of extraStations.value) {
+        if (station.history?.length) history[station.id] = station.history.slice(-120)
     }
     objects.value = projectObjects(context.objects, SITE_CONFIG.geoAnchor)
     const built = buildTimeline(context)
@@ -547,7 +558,7 @@ function focusPlatformStation(value) {
     const id = String(value || '')
     if (!id) return
     pendingFocus.value = id
-    if (stations.value.some((station) => station.id === id)) {
+    if (allStations.value.some((station) => station.id === id)) {
         pendingFocus.value = ''
         selectStation(id)
     }
@@ -557,7 +568,7 @@ function drainPendingFocus() {
     const id = pendingFocus.value
     if (!id) return
     pendingFocus.value = ''
-    if (stations.value.some((station) => station.id === id)) selectStation(id)
+    if (allStations.value.some((station) => station.id === id)) selectStation(id)
 }
 
 function notifyPlatformState() {
@@ -734,7 +745,7 @@ function advanceTick(realSeconds) {
 }
 
 function selectStation(id) {
-    if (!stations.value.some((station) => station.id === id)) return
+    if (!allStations.value.some((station) => station.id === id)) return
     selectedId.value = id
     selectedObjectKey.value = ''
     focus.id = id

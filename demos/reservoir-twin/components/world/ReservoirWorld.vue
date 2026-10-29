@@ -436,38 +436,74 @@ function syncTailwater() {
     }
 }
 
-function buildStations() {
+function buildStation(def) {
+    // 额外测站带 layout（示意布点），主测站仍用固定锚点。
+    const anchor = def.layout || STATION_ANCHORS[def.id]
+    if (!anchor) return
+    const marker = createStationMarker(def)
+    const markerGroup = marker.group
+    const anchorGroup = new THREE.Group()
+    anchorGroup.name = `anchor-${def.id}`
+    const baseY = def.layout
+        ? anchor.y
+        : def.id === 'level' ? waterY + 0.4 : def.id === 'tailwater' ? tailY + 0.4 : anchor.y
+    anchorGroup.position.set(anchor.x, baseY, anchor.z)
+    if (def.layout) markerGroup.scale.setScalar(0.72)
+    if (anchor.labelOffset) marker.sprite.position.set(...anchor.labelOffset)
+    marker.labelOrigin = marker.sprite.position.clone()
+    const leader = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), marker.sprite.position.clone()]),
+        new THREE.LineBasicMaterial({ color: def.color, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }),
+    )
+    leader.renderOrder = 19
+    markerGroup.add(leader)
+    marker.leader = leader
+    if (def.id === 'seep') {
+        marker.node.visible = false
+        marker.ring.visible = false
+        marker.hit.position.copy(marker.sprite.position)
+    }
+    anchorGroup.add(markerGroup)
+    root.add(anchorGroup)
+    markers.set(def.id, {
+        marker,
+        anchorGroup,
+        dynamicY: def.layout?.dynamicY || null,
+        tier: def.tier || 'primary',
+    })
+    marker.sprite.userData.stationId = def.id
+    hitMeshes.push(marker.hit, marker.sprite)
+    marker.update({ valueText: def.text, tone: def.tone })
+}
+
+function removeStation(id, entry) {
+    root.remove(entry.anchorGroup)
+    entry.marker.group.traverse((child) => {
+        child.geometry?.dispose?.()
+        if (Array.isArray(child.material)) child.material.forEach((item) => item.dispose?.())
+        else child.material?.dispose?.()
+    })
+    for (const mesh of [entry.marker.hit, entry.marker.sprite]) {
+        const index = hitMeshes.indexOf(mesh)
+        if (index >= 0) hitMeshes.splice(index, 1)
+    }
+    markers.delete(id)
+}
+
+/**
+ * 平台测站是一批一批到的：主测点先到，额外测站随 /api/twin/context 补上。
+ * 这里按 id 增量对齐，只给新测站建标记、给旧测站刷新读数、删掉换库后不存在的，
+ * 不能只在挂载时建一次——否则列表里有点位、三维里没有，点选也飞不过去。
+ */
+function syncStations() {
+    const wanted = new Set(props.stations.map((station) => station.id))
+    for (const [id, entry] of [...markers]) {
+        if (!wanted.has(id)) removeStation(id, entry)
+    }
     for (const def of props.stations) {
-        const anchor = STATION_ANCHORS[def.id]
-        if (!anchor) continue
-        const { marker, group: markerGroup } = (() => {
-            const m = createStationMarker(def)
-            return { marker: m, group: m.group }
-        })()
-        const anchorGroup = new THREE.Group()
-        anchorGroup.name = `anchor-${def.id}`
-        const baseY = def.id === 'level' ? waterY + 0.4 : def.id === 'tailwater' ? tailY + 0.4 : anchor.y
-        anchorGroup.position.set(anchor.x, baseY, anchor.z)
-        if (anchor.labelOffset) marker.sprite.position.set(...anchor.labelOffset)
-        marker.labelOrigin = marker.sprite.position.clone()
-        const leader = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), marker.sprite.position.clone()]),
-            new THREE.LineBasicMaterial({ color: def.color, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }),
-        )
-        leader.renderOrder = 19
-        markerGroup.add(leader)
-        marker.leader = leader
-        if (def.id === 'seep') {
-            marker.node.visible = false
-            marker.ring.visible = false
-            marker.hit.position.copy(marker.sprite.position)
-        }
-        anchorGroup.add(markerGroup)
-        root.add(anchorGroup)
-        markers.set(def.id, { marker, anchorGroup })
-        marker.sprite.userData.stationId = def.id
-        hitMeshes.push(marker.hit, marker.sprite)
-        marker.update({ valueText: def.text, tone: def.tone })
+        const entry = markers.get(def.id)
+        if (entry) entry.marker.update({ valueText: def.text, tone: def.tone })
+        else buildStation(def)
     }
 }
 
@@ -587,17 +623,11 @@ function updateObjectLabels(now) {
         const inside = projected.z < 1 && x > 16 && x < width - 16 && y > 16 && y < height - 16
         const collision = kept.some((point) => Math.hypot(point.x - x, point.y - y) < 74)
         const hovered = hoverObjectKey && hoverObjectKey === marker.key
-        marker.sprite.visible = inside && (hovered || !collision)
+        // 选中测点后画面交给该测点：业务对象标签是固定世界尺寸，近景会挡住测点标签。
+        marker.sprite.visible = inside && (hovered || (!props.selectedId && !collision))
         marker.ring.scale.setScalar(hovered ? 1.35 : 1)
         marker.ring.material.opacity = hovered ? 0.95 : 0.7
         if (marker.sprite.visible) kept.push({ x, y })
-    }
-}
-
-function updateLabels() {
-    for (const def of props.stations) {
-        const entry = markers.get(def.id)
-        if (entry) entry.marker.update({ valueText: def.text, tone: def.tone })
     }
 }
 
@@ -704,7 +734,18 @@ function onPointerLeave() {
 function updateFocus() {
     const id = props.focus?.id
     const view = STATION_VIEWS[id]
-    if (!view) return
+    if (!view) {
+        // 额外测站没有专门机位：从实体位置外推一个近景视角。距离要足够看清
+        // 坝体上下文，太近会让业务对象标签铺满画面。
+        const entry = markers.get(id)
+        if (!entry) return
+        const p = entry.anchorGroup.position
+        const desired = { pos: [p.x + 72, p.y + 56, p.z + 112], target: [p.x, p.y, p.z] }
+        cameraMode = 'focus'
+        const adapted = fittedView(desired, stationViewBounds(id, desired.target))
+        flyTo(adapted.pos, adapted.target, 1.5)
+        return
+    }
     cameraMode = 'focus'
     let desired = view
     if (id === 'level') {
@@ -743,6 +784,9 @@ function updateStationPoses(t) {
         const close = cam.position.distanceTo(entry.anchorGroup.getWorldPosition(tmpVec3)) < 170
         if (id === 'level') entry.anchorGroup.position.y = waterY + 0.4
         if (id === 'tailwater') entry.anchorGroup.position.y = tailY + 0.4
+        // 同类型的水位测站跟着水面走，不留在初始高度。
+        if (entry.dynamicY === 'water') entry.anchorGroup.position.y = waterY + 0.4
+        if (entry.dynamicY === 'tailwater') entry.anchorGroup.position.y = tailY + 0.4
         const showLabel = !readingGauge && ((!props.selectedId && id === 'level') || selected || hovered)
         marker.sprite.visible = showLabel && layoutStationLabel(marker, cam, viewport, { compact: !selected, avoid })
         marker.leader.visible = marker.sprite.visible
@@ -774,7 +818,7 @@ onMounted(async () => {
     root.add(landscape)
     buildWater()
     buildDam()
-    buildStations()
+    syncStations()
     buildLevelBands()
     buildObjects()
     weatherEffects = createWeatherEffects({ mobile: window.innerWidth <= 700 })
@@ -902,7 +946,7 @@ watch(() => props.quality, applyQuality)
 watch(() => props.compact, () => {
     if (!props.selectedId && !props.cruise) overview(0.8)
 })
-watch(() => props.stations, updateLabels, { deep: true })
+watch(() => props.stations, syncStations, { deep: true })
 watch(() => props.levels, syncLevelBands, { deep: true })
 watch(() => props.objects, buildObjects, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
