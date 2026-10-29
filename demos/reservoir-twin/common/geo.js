@@ -27,11 +27,15 @@ export function objectTone(item) {
     if (item.kind === 'video') {
         return item.status === 'online' ? 'normal' : 'warn'
     }
+    if (item.kind === 'hazard') {
+        if (item.status === 'closed') return 'normal'
+        return item.risk_level === 'high' || item.risk_level === 'major' ? 'danger' : 'warn'
+    }
     return item.status === 'inactive' ? 'warn' : 'normal'
 }
 
 export function objectKindLabel(kind) {
-    return { inspection: '巡检点', risk: '危险源', dike: '堤防', video: '视频' }[kind] || '对象'
+    return { inspection: '巡检点', risk: '危险源', dike: '堤防', video: '视频', hazard: '隐患' }[kind] || '对象'
 }
 
 /**

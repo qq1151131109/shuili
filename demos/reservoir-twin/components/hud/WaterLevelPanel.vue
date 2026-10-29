@@ -80,7 +80,19 @@
                         <option :value="8">8×</option>
                     </select>
                 </label>
+                <label>范围
+                    <select data-testid="history-range" :value="hours" @change="$emit('range', Number($event.target.value))">
+                        <option :value="24">24 小时</option>
+                        <option :value="72">3 天</option>
+                        <option :value="168">7 天</option>
+                        <option :value="720">30 天</option>
+                    </select>
+                </label>
                 <button type="button" data-testid="timeline-live" :disabled="!active" @click="$emit('live')">回到实时</button>
+                <span v-if="peakInfo" class="rt-wl-stat" data-testid="history-stats">
+                    峰值 {{ peakInfo.peak.toFixed(2) }} m
+                    <template v-if="peakInfo.over"> · 超汛限 {{ peakInfo.overHours.toFixed(1) }} h</template>
+                </span>
                 <span class="rt-wl-foot" :title="panelNote">{{ footNote }}</span>
             </div>
         </template>
@@ -105,8 +117,30 @@ const props = defineProps({
     hasForecast: { type: Boolean, default: false },
     forecast: { type: Object, default: null },
     compact: { type: Boolean, default: false },
+    hours: { type: Number, default: 48 },
 })
-const emit = defineEmits(['seek', 'toggle', 'live', 'update:speed'])
+const emit = defineEmits(['seek', 'toggle', 'live', 'update:speed', 'range'])
+
+const peakInfo = computed(() => {
+    const values = props.frames.map((frame) => frame.level).filter((value) => Number.isFinite(value))
+    if (!values.length) return null
+    const peak = Math.max(...values)
+    const flood = Number(props.levels?.flood_limit_level)
+    let overMs = 0
+    if (Number.isFinite(flood)) {
+        for (let i = 1; i < props.frames.length; i += 1) {
+            const previous = props.frames[i - 1]
+            const current = props.frames[i]
+            const from = parseTs(previous.ts)
+            const to = parseTs(current.ts)
+            if (!Number.isFinite(from) || !Number.isFinite(to)) continue
+            if ((Number(previous.level) + Number(current.level)) / 2 > flood) {
+                overMs += Math.max(0, to - from)
+            }
+        }
+    }
+    return { peak, overHours: overMs / 3_600_000, over: Number.isFinite(flood) && peak > flood }
+})
 
 const COLLAPSE_KEY = 'ros_twin_level_panel'
 const collapsed = ref(readCollapsed())

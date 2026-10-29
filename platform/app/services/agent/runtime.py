@@ -80,6 +80,7 @@ def build_agent(
     site: SiteRef,
     user: UserRef,
     skills: list[SkillContent],
+    extra_context: str | None = None,
 ) -> tuple[Agent, list[str]]:
     """按站点构建 agent；返回 (agent, mcp_warnings)。"""
     site_id = site.id
@@ -185,6 +186,10 @@ def build_agent(
             _site_brief(site, online),
             f"当前提问用户：{user.label}（角色 {user.role}）。",
             skills_catalog_text(skills) or None,
+            (
+                "【当前三维场景】用户正在看这个画面，回答时优先结合这里的测点、时间与读数；"
+                "画面里没有的对象不要编造。\n" + extra_context
+            ) if extra_context else None,
         ]
         if part
     )

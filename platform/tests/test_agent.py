@@ -230,3 +230,21 @@ def test_mcp_crud_test_and_gating(client, admin_headers, viewer_headers):
     response = client.delete(f"/api/assistant/mcp/{server['id']}", headers=admin_headers)
     assert response.status_code == 200
     assert client.get("/api/assistant/mcp", headers=admin_headers).json() == []
+
+
+def test_chat_accepts_scene_context(client, admin_headers, site_id):
+    """三维大屏带入的场景上下文只作为本轮提示，不应改变接口语义或落库内容。"""
+    events = _stream_chat(
+        client,
+        admin_headers,
+        {
+            "site_id": site_id,
+            "question": "这个测点正常吗？",
+            "context": "选中测点：上游水位站 185.12 m；时间轴定位在 2026-10-29 22:00。",
+        },
+    )
+    names = [name for name, _ in events]
+    assert names[0] == "message_start"
+    assert "message_end" in names
+    end = [payload for name, payload in events if name == "message_end"][0]
+    assert not end["error"]

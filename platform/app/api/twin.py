@@ -21,8 +21,14 @@ from ..db import get_db
 from ..models import (
     Alarm,
     DikeSegment,
+    DispatchOrder,
+    DispatchPlan,
     ForecastRun,
+    GaugeCalibration,
+    GaugeReading,
+    Hazard,
     InspectionPoint,
+    InspectionRecord,
     Measurement,
     RiskSource,
     Site,
@@ -30,7 +36,7 @@ from ..models import (
     User,
     VideoChannel,
 )
-from ..security import decode_token, ensure_site_access, get_current_user
+from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
 from ..services import capacity, runoff
 from ..services.metrics import label_for, unit_for
 
@@ -420,6 +426,252 @@ def _objects(db: Session, site_id: int, stations: list[Station]) -> list[dict]:
     return objects
 
 
+def _video_gauge(db: Session, site_id: int, stations: list[Station]) -> list[dict]:
+    """视频水尺读数与传感器读数的对照取值。
+
+    只有标定状态为 configured/validated 且配置了基值的测站才换算成水位；
+    其余只给出尺面读数并标不可比，避免把未标定的算法值当水位。
+    """
+    by_id = {station.id: station for station in stations}
+    calibrations = db.scalars(
+        select(GaugeCalibration)
+        .where(GaugeCalibration.site_id == site_id)
+        .order_by(GaugeCalibration.id)
+    ).all()
+    latest: dict[int, GaugeCalibration] = {}
+    for calibration in calibrations:
+        latest[calibration.station_id] = calibration
+
+    payload: list[dict] = []
+    for station_id, calibration in latest.items():
+        station = by_id.get(station_id)
+        if station is None:
+            continue
+        reading = db.scalars(
+            select(GaugeReading)
+            .where(GaugeReading.site_id == site_id, GaugeReading.station_id == station_id)
+            .order_by(GaugeReading.captured_at.desc(), GaugeReading.id.desc())
+            .limit(1)
+        ).first()
+        raw = None
+        converted = None
+        if reading is not None:
+            raw = (
+                reading.review_value_m
+                if reading.review_status == "corrected" and reading.review_value_m is not None
+                else reading.level_m
+            )
+            if (
+                raw is not None
+                and calibration.base_value_m is not None
+                and calibration.status in {"configured", "validated"}
+            ):
+                converted = round(
+                    float(raw) + float(calibration.base_value_m) + float(calibration.correction_m or 0),
+                    3,
+                )
+        payload.append(
+            {
+                "station_id": station_id,
+                "station_code": station.code,
+                "station_name": station.name,
+                "channel_id": calibration.channel_id,
+                "gauge_type": calibration.gauge_type,
+                "unit": calibration.unit or "m",
+                "calibration_status": calibration.status,
+                "base_value_m": calibration.base_value_m,
+                "correction_m": calibration.correction_m,
+                "captured_at": reading.captured_at.isoformat() if reading else None,
+                "raw_level_m": raw,
+                "converted_level_m": converted,
+                "comparable": converted is not None,
+                "reading_status": reading.status if reading else None,
+                "review_status": reading.review_status if reading else None,
+                "source": reading.source if reading else None,
+                "is_sample": bool(
+                    (reading is not None and reading.source == "sample")
+                    or calibration.status == "sample"
+                ),
+                "note": "视频读数只在标定已配置/已比测时换算为水位；样例数据不代表现场。",
+            }
+        )
+    return payload
+
+
+def _inspection(db: Session, site_id: int, points: list[InspectionPoint]) -> dict:
+    """巡检成果：未闭环隐患、每个巡检点的最近一次记录、近 48 小时轨迹。"""
+    hazards = db.scalars(
+        select(Hazard)
+        .where(Hazard.site_id == site_id, Hazard.status.in_(["open", "rectifying"]))
+        .order_by(Hazard.created_at.desc())
+    ).all()
+    point_by_id = {point.id: point for point in points}
+    hazard_payload = []
+    for hazard in hazards:
+        point = point_by_id.get(hazard.point_id) if hazard.point_id else None
+        hazard_payload.append(
+            {
+                "id": hazard.id,
+                "title": hazard.title,
+                "severity": hazard.severity,
+                "status": hazard.status,
+                "point_id": hazard.point_id,
+                "point_name": point.name if point else None,
+                "lon": point.lon if point else None,
+                "lat": point.lat if point else None,
+                "responsible": hazard.responsible,
+                "due_at": hazard.due_at.isoformat() if hazard.due_at else None,
+            }
+        )
+
+    records: list[InspectionRecord] = []
+    if points:
+        records = db.scalars(
+            select(InspectionRecord)
+            .where(InspectionRecord.point_id.in_([point.id for point in points]))
+            .order_by(InspectionRecord.recorded_at.desc())
+            .limit(500)
+        ).all()
+    last_by_point: dict[int, InspectionRecord] = {}
+    for record in records:
+        last_by_point.setdefault(record.point_id, record)
+    point_payload = [
+        {
+            "point_id": point.id,
+            "code": point.code,
+            "name": point.name,
+            "last_status": last_by_point[point.id].status if point.id in last_by_point else None,
+            "last_at": last_by_point[point.id].recorded_at.isoformat() if point.id in last_by_point else None,
+            "last_by": last_by_point[point.id].recorded_by if point.id in last_by_point else None,
+            "is_backfill": last_by_point[point.id].is_backfill if point.id in last_by_point else None,
+        }
+        for point in points
+    ]
+    since = platform_now() - timedelta(hours=48)
+    track = [
+        {
+            "lon": record.lon,
+            "lat": record.lat,
+            "status": record.status,
+            "recorded_at": record.recorded_at.isoformat(),
+        }
+        for record in records
+        if record.lon is not None and record.lat is not None and record.recorded_at >= since
+    ][:200]
+    return {
+        "hazards": hazard_payload,
+        "points": point_payload,
+        "track": track,
+        "note": "巡检成果来自平台留痕；三维位置按点位经纬度示意配准，不是测绘坐标。",
+    }
+
+
+def _dispatch(db: Session, site_id: int) -> dict:
+    """调度方案与在途指令，用于三维回放推演；平台不据此自动执行闸门。"""
+    plan = db.scalars(
+        select(DispatchPlan)
+        .where(DispatchPlan.site_id == site_id, DispatchPlan.status == "active")
+        .order_by(DispatchPlan.plan_year.desc(), DispatchPlan.id.desc())
+        .limit(1)
+    ).first()
+    order = db.scalars(
+        select(DispatchOrder)
+        .where(DispatchOrder.site_id == site_id, DispatchOrder.status.in_(["issued", "acknowledged"]))
+        .order_by(DispatchOrder.id.desc())
+        .limit(1)
+    ).first()
+    return {
+        "plan": {
+            "id": plan.id,
+            "plan_year": plan.plan_year,
+            "plan_type": plan.plan_type,
+            "title": plan.title,
+            "flood_limit_level": plan.flood_limit_level,
+            "max_discharge": plan.max_discharge,
+            "approved_by": plan.approved_by,
+        }
+        if plan
+        else None,
+        "order": {
+            "id": order.id,
+            "order_no": order.order_no,
+            "title": order.title,
+            "instruction": order.instruction,
+            "target_level": order.target_level,
+            "target_opening_pct": order.target_opening_pct,
+            "status": order.status,
+            "issued_at": order.issued_at.isoformat() if order.issued_at else None,
+            "acknowledged_at": order.acknowledged_at.isoformat() if order.acknowledged_at else None,
+        }
+        if order
+        else None,
+        "note": "只做方案回放推演，不生成指令、不自动执行闸门；实际调度以有权单位的指令为准。",
+    }
+
+
+def _sites(db: Session, user: User) -> list[dict]:
+    """当前账号可见的水库，供三维大屏切换；不可见的水库不出现。"""
+    allowed = visible_site_ids(user)
+    stmt = select(Site).order_by(Site.id)
+    if allowed is not None:
+        stmt = stmt.where(Site.id.in_(allowed))
+    return [
+        {"id": site.id, "name": site.name, "region": site.region}
+        for site in db.scalars(stmt).all()
+    ]
+
+
+def _assimilation(station_payloads: list[dict]) -> dict:
+    """多站简化融合：按时效加权求一致值，并给出离散度与置信度。
+
+    这是给三维做一致性提示的加权平均，不是专业数据同化，也不替换单站观测。
+    """
+
+    def fuse(metric: str, tolerance: float) -> dict:
+        items = [
+            item for item in station_payloads
+            if item["metric"] == metric and item["value"] is not None
+        ]
+        if not items:
+            return {"available": False, "reason": "无有效测站", "stations": 0}
+        weights: list[float] = []
+        for item in items:
+            age = item.get("data_age_minutes")
+            interval = item.get("expected_interval_minutes") or 60
+            if age is None:
+                weight = 0.5
+            else:
+                weight = max(0.2, min(1.0, 1 - age / max(interval * 4, 60)))
+            if item.get("quality") not in (None, "ok"):
+                weight *= 0.5
+            weights.append(weight)
+        total = sum(weights) or 1.0
+        value = sum(float(item["value"]) * weight for item, weight in zip(items, weights)) / total
+        values = [float(item["value"]) for item in items]
+        spread = max(values) - min(values)
+        agreement = max(0.0, min(1.0, 1 - spread / tolerance)) if len(items) > 1 else 0.6
+        freshness = total / len(items)
+        return {
+            "available": True,
+            "value": round(value, 3),
+            "unit": items[0]["unit"],
+            "stations": len(items),
+            "spread": round(spread, 3),
+            "confidence": round(agreement * freshness, 2),
+            "series": [
+                {"station_id": item["id"], "name": item["name"], "value": item["value"], "weight": round(weight, 2)}
+                for item, weight in zip(items, weights)
+            ],
+        }
+
+    return {
+        "water_level": fuse("water_level", 0.15),
+        "rainfall": fuse("rainfall", 2.0),
+        "pore_pressure": fuse("pore_pressure", 20.0),
+        "note": "简化加权融合，只做多站一致性提示，不是专业数据同化，不替换单站观测。",
+    }
+
+
 @router.get("/snapshot")
 def snapshot(
     site_id: int,
@@ -460,6 +712,9 @@ def context(
     stations = db.scalars(
         select(Station).where(Station.site_id == site.id).order_by(Station.id)
     ).all()
+    points_rows = db.scalars(
+        select(InspectionPoint).where(InspectionPoint.site_id == site.id).order_by(InspectionPoint.id)
+    ).all()
     return {
         "site": {
             "id": site.id,
@@ -485,4 +740,9 @@ def context(
         "forecast": _forecast(db, site.id),
         "derived": _derived(db, site, station_payloads),
         "objects": _objects(db, site.id, stations),
+        "video_gauge": _video_gauge(db, site.id, list(stations)),
+        "inspection": _inspection(db, site.id, list(points_rows)),
+        "dispatch": _dispatch(db, site.id),
+        "sites": _sites(db, user),
+        "assimilation": _assimilation(station_payloads),
     }

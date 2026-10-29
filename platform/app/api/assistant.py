@@ -98,11 +98,14 @@ async def chat(
             raise HTTPException(status_code=404, detail="会话不存在")
     site_snapshot, user_snapshot = _site_ref(site), _user_ref(user)
     conversation_id = payload.conversation_id
+    scene_context = (payload.context or '').strip()[:1200] or None
     db.close()  # 流式期间使用独立短会话，不复用请求级 session
 
     async def generator():
         try:
-            async for chunk in stream_chat(SessionLocal, user_snapshot, site_snapshot, question, conversation_id):
+            async for chunk in stream_chat(
+                SessionLocal, user_snapshot, site_snapshot, question, conversation_id, scene_context
+            ):
                 yield chunk
         except ConversationNotFound as exc:
             yield f"event: error\ndata: {{\"message\": \"{exc}\"}}\n\n"

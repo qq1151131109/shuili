@@ -25,13 +25,13 @@ const QUICK_QUESTIONS = [
   '汛限水位怎么控制？',
 ];
 
-export function AssistantDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AssistantDrawer({ open, onClose, context }: { open: boolean; onClose: () => void; context?: string }) {
   const { message: toast } = AntApp.useApp();
   const { siteId } = useSite();
   const [input, setInput] = useState('');
   const [showConversations, setShowConversations] = useState(false);
   const { messages, conversationId, loading, conversations, send, stop, newConversation, openConversation, deleteConversation } =
-    useAgentChat(siteId);
+    useAgentChat(siteId, context);
 
   const capabilities = useQuery({
     queryKey: ['assistant-capabilities', siteId],

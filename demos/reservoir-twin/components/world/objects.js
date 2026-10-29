@@ -16,6 +16,7 @@ const KIND_GLYPH = {
   risk: '◆',
   dike: '■',
   video: '▲',
+  hazard: '!',
 }
 
 const LABEL_W = 384

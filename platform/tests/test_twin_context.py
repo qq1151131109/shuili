@@ -103,3 +103,66 @@ def test_twin_history_stride_keeps_points_under_budget(client, admin_headers, si
         assert [p["ts"] for p in points] == sorted(p["ts"] for p in points)
     finally:
         db.close()
+
+
+def test_twin_context_video_gauge_comparison(client, admin_headers, site_id):
+    data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+    items = data["video_gauge"]
+    assert isinstance(items, list)
+    if items:
+        item = items[0]
+        assert {
+            "station_id",
+            "station_code",
+            "station_name",
+            "calibration_status",
+            "comparable",
+            "raw_level_m",
+            "converted_level_m",
+            "is_sample",
+            "note",
+        } <= set(item)
+        # 未配置基值或未标定时不能换算，避免把尺面读数当水位
+        if not item["comparable"]:
+            assert item["converted_level_m"] is None
+        assert "不代表现场" in item["note"]
+
+
+def test_twin_context_inspection_and_dispatch(client, admin_headers, site_id):
+    data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+    inspection = data["inspection"]
+    assert isinstance(inspection["hazards"], list)
+    assert isinstance(inspection["points"], list)
+    assert isinstance(inspection["track"], list)
+    assert "示意配准" in inspection["note"]
+    for hazard in inspection["hazards"]:
+        assert hazard["title"] and hazard["severity"] and hazard["status"]
+        assert hazard["status"] in {"open", "rectifying"}
+    for point in inspection["points"]:
+        assert point["point_id"] and point["code"] and point["name"]
+
+    dispatch = data["dispatch"]
+    assert dispatch["note"].startswith("只做方案回放推演")
+    if dispatch["plan"]:
+        assert dispatch["plan"]["title"]
+    if dispatch["order"]:
+        assert dispatch["order"]["order_no"]
+
+
+def test_twin_context_sites_and_assimilation(client, admin_headers, site_id):
+    data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+    sites = data["sites"]
+    assert any(item["id"] == site_id for item in sites)
+    assert all(item["name"] for item in sites)
+
+    fusion = data["assimilation"]
+    assert "专业数据同化" in fusion["note"]
+    level = fusion["water_level"]
+    assert level["available"] is True
+    assert level["stations"] >= 1
+    assert level["spread"] >= 0
+    assert 0 <= level["confidence"] <= 1
+    assert level["unit"] == "m"
+    assert len(level["series"]) == level["stations"]
+    assert all(item["weight"] > 0 for item in level["series"])
+

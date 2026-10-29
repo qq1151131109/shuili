@@ -6,13 +6,14 @@
 import * as THREE from 'three'
 import { nextTick, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { useTresContext, useLoop } from '@tresjs/core'
-import { SCENE, createTerrain, terrainHeight } from '../../common/terrain'
+import { SCENE, TERRAIN_BOUNDS, createTerrain, getHeightTexture, terrainHeight } from '../../common/terrain'
 import { createWaterMaterial, createWaterSurface } from '../../common/water'
 import { createDam } from '../../common/dam'
 import { createLandscape } from '../../common/landscape'
 import { createWeatherEffects, environmentStyle } from '../../common/environment'
 import { createStationMarker } from './stations'
 import { createObjectMarker } from './objects'
+import { isBaseLayerConfigured, loadBaseLayer } from '../../common/baseLayer'
 import { boxCorners, fitPerspectiveView, stationViewBounds, suspendFlightDamping } from './camera.js'
 import { labelViewport, layoutStationLabel } from './labels.js'
 import { CRUISE_VIEWS, EMBEDDED_OVERVIEW_VIEW, OVERVIEW_VIEW, STATION_ANCHORS, STATION_VIEWS } from '../../data/stations'
@@ -32,8 +33,12 @@ const props = defineProps({
     daylight: { type: Object, default: null },
     levels: { type: Object, default: null },
     objects: { type: Array, default: () => [] },
+    tools: { type: Object, default: () => ({}) },
+    seepage: { type: Array, default: () => [] },
+    baseLayer: { type: Object, default: () => ({}) },
+    videoFusion: { type: Object, default: () => ({ enabled: false, url: '' }) },
 })
-const emit = defineEmits(['select', 'select-object'])
+const emit = defineEmits(['select', 'select-object', 'measure', 'elevation', 'base-layer'])
 
 const { scene, camera, controls, renderer } = useTresContext()
 const { onBeforeRender } = useLoop()
@@ -507,11 +512,324 @@ function syncStations() {
     }
 }
 
+// 分析工具：剖切、量测、高程查询、淹没推演、渗流剖面、泄流粒子。
+// 所有结果都是示意：剖面按测点插值，淹没按程序化地形高程判定，不是实测。
+let measureLayer = null
+const measurePoints = []
+let seepageLayer = null
+let inundationMesh = null
+let flowPoints = null
+let clipPlane = null
+let lastElevationAt = 0
+
+function disposeNode(node) {
+    node.traverse?.((child) => {
+        child.geometry?.dispose?.()
+        if (Array.isArray(child.material)) child.material.forEach((item) => item.dispose?.())
+        else child.material?.dispose?.()
+    })
+}
+
+function surfaceHit(event) {
+    const cam = activeCamera()
+    if (!cam || !canvasEl) return null
+    const rect = canvasEl.getBoundingClientRect()
+    pointerNdc.set(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    )
+    raycaster.setFromCamera(pointerNdc, cam)
+    const targets = [terrain]
+    if (damRefs?.group) targets.push(damRefs.group)
+    if (lakeMesh) targets.push(lakeMesh)
+    if (riverMesh) targets.push(riverMesh)
+    const hits = raycaster.intersectObjects(targets, true)
+    return hits.length ? hits[0] : null
+}
+
+function ensureMeasureLayer() {
+    if (!measureLayer) {
+        measureLayer = new THREE.Group()
+        measureLayer.name = 'measure-layer'
+        root.add(measureLayer)
+    }
+    return measureLayer
+}
+
+function clearMeasure() {
+    if (!measureLayer) return
+    for (const child of [...measureLayer.children]) {
+        disposeNode(child)
+        measureLayer.remove(child)
+    }
+    measurePoints.length = 0
+}
+
+function addMeasurePoint(point) {
+    measurePoints.push(point.clone())
+    const dot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.65, 10, 8),
+        new THREE.MeshBasicMaterial({ color: '#7ee0c8', depthTest: false, transparent: true, opacity: 0.95 }),
+    )
+    dot.position.copy(point)
+    dot.renderOrder = 30
+    ensureMeasureLayer().add(dot)
+    if (measurePoints.length < 2) return
+    const [a, b] = measurePoints
+    const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([a, b]),
+        new THREE.LineBasicMaterial({ color: '#7ee0c8', depthTest: false, transparent: true, opacity: 0.95 }),
+    )
+    line.renderOrder = 29
+    ensureMeasureLayer().add(line)
+    const horizontal = Math.hypot(b.x - a.x, b.z - a.z)
+    emit('measure', { horizontal, rise: b.y - a.y, distance: a.distanceTo(b) })
+    // 两点成一段后清空数组，下一次点击开始新的一段；已画的图形保留到用户清除。
+    measurePoints.length = 0
+}
+
+/** 全局裁剪面：按 z 切开模型看内部结构，不改变任何数据。 */
+function applyClipping() {
+    const instance = renderer.instance
+    if (!instance) return
+    if (!props.tools?.sliceOn) {
+        instance.clippingPlanes = []
+        return
+    }
+    const z = Number(props.tools.sliceZ)
+    if (!clipPlane) clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), Number.isFinite(z) ? z : 90)
+    clipPlane.constant = Number.isFinite(z) ? z : 90
+    instance.localClippingEnabled = true
+    instance.clippingPlanes = [clipPlane]
+}
+
+function buildInundation() {
+    if (inundationMesh) return
+    const geometry = new THREE.PlaneGeometry(
+        TERRAIN_BOUNDS.maxX - TERRAIN_BOUNDS.minX,
+        TERRAIN_BOUNDS.maxZ - TERRAIN_BOUNDS.minZ,
+        1,
+        1,
+    )
+    geometry.rotateX(-Math.PI / 2)
+    const material = new THREE.ShaderMaterial({
+        uniforms: {
+            uLevel: { value: 0 },
+            uTex: { value: getHeightTexture() },
+            uBounds: {
+                value: new THREE.Vector4(
+                    TERRAIN_BOUNDS.minX,
+                    TERRAIN_BOUNDS.minZ,
+                    TERRAIN_BOUNDS.maxX,
+                    TERRAIN_BOUNDS.maxZ,
+                ),
+            },
+            uColor: { value: new THREE.Color('#3aa7c9') },
+        },
+        vertexShader: `
+            varying vec2 vXZ;
+            void main() {
+                vec4 world = modelMatrix * vec4(position, 1.0);
+                vXZ = world.xz;
+                gl_Position = projectionMatrix * viewMatrix * world;
+            }
+        `,
+        fragmentShader: `
+            uniform float uLevel;
+            uniform sampler2D uTex;
+            uniform vec4 uBounds;
+            uniform vec3 uColor;
+            varying vec2 vXZ;
+            void main() {
+                vec2 uv = vec2(
+                    (vXZ.x - uBounds.x) / (uBounds.z - uBounds.x),
+                    (vXZ.y - uBounds.y) / (uBounds.w - uBounds.y)
+                );
+                if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+                float terrainY = texture2D(uTex, uv).r * 384.0 - 64.0;
+                if (terrainY > uLevel) discard;
+                gl_FragColor = vec4(uColor, 0.34);
+            }
+        `,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+    })
+    inundationMesh = new THREE.Mesh(geometry, material)
+    inundationMesh.name = 'inundation-illustrative'
+    inundationMesh.renderOrder = 6
+    inundationMesh.visible = false
+    inundationMesh.position.set(
+        (TERRAIN_BOUNDS.minX + TERRAIN_BOUNDS.maxX) / 2,
+        0,
+        (TERRAIN_BOUNDS.minZ + TERRAIN_BOUNDS.maxZ) / 2,
+    )
+    root.add(inundationMesh)
+}
+
+function updateInundation() {
+    if (!inundationMesh) return
+    const on = Boolean(props.tools?.inundationOn)
+    inundationMesh.visible = on
+    if (!on) return
+    const level = Number(props.tools?.inundationLevel)
+    const y = SCENE.elevationToY(Number.isFinite(level) ? level : props.level)
+    inundationMesh.position.y = y
+    inundationMesh.material.uniforms.uLevel.value = y
+}
+
+function buildSeepage() {
+    if (seepageLayer) {
+        disposeNode(seepageLayer)
+        root.remove(seepageLayer)
+        seepageLayer = null
+    }
+    const points = Array.isArray(props.seepage) ? props.seepage : []
+    if (!points.length) return
+    seepageLayer = new THREE.Group()
+    seepageLayer.name = 'seepage-illustrative'
+    const vectors = points.map((item) => new THREE.Vector3(item.x, item.y, item.z))
+    if (vectors.length > 1) {
+        const line = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(vectors),
+            new THREE.LineDashedMaterial({
+                color: '#8affc1',
+                dashSize: 1.2,
+                gapSize: 0.8,
+                transparent: true,
+                opacity: 0.9,
+                depthTest: false,
+            }),
+        )
+        line.computeLineDistances()
+        line.renderOrder = 24
+        seepageLayer.add(line)
+    }
+    for (const vector of vectors) {
+        const dot = new THREE.Mesh(
+            new THREE.SphereGeometry(0.5, 8, 6),
+            new THREE.MeshBasicMaterial({ color: '#8affc1', depthTest: false, transparent: true, opacity: 0.9 }),
+        )
+        dot.position.copy(vector)
+        dot.renderOrder = 25
+        seepageLayer.add(dot)
+    }
+    seepageLayer.visible = Boolean(props.tools?.seepageOn)
+    root.add(seepageLayer)
+}
+
+function buildFlowParticles() {
+    if (flowPoints) return
+    const count = 520
+    const positions = new Float32Array(count * 3)
+    for (let i = 0; i < count; i += 1) {
+        positions[i * 3] = (Math.random() - 0.5) * 50
+        positions[i * 3 + 1] = 27 - Math.random() * 2
+        positions[i * 3 + 2] = 74 + Math.random() * 30
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    const material = new THREE.PointsMaterial({
+        color: '#bfeaff',
+        size: 1.1,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+    })
+    flowPoints = new THREE.Points(geometry, material)
+    flowPoints.name = 'spill-flow-particles'
+    flowPoints.visible = false
+    root.add(flowPoints)
+}
+
+let baseLayerGroup = null
+let fusionPlane = null
+let fusionVideo = null
+
+/** 实景底板：配置了 GLB 才加载，未配置就继续用示意地形并明确告知。 */
+async function syncBaseLayer() {
+    const config = props.baseLayer || {}
+    if (!isBaseLayerConfigured(config)) {
+        emit('base-layer', { loaded: false, label: config.label || '', reason: '未配置实景底板，当前为程序化示意地形' })
+        return
+    }
+    try {
+        const scene = await loadBaseLayer(config)
+        if (!scene) throw new Error('模型中没有可用场景')
+        if (baseLayerGroup) {
+            disposeNode(baseLayerGroup)
+            root.remove(baseLayerGroup)
+        }
+        baseLayerGroup = scene
+        baseLayerGroup.name = 'base-layer'
+        root.add(baseLayerGroup)
+        emit('base-layer', { loaded: true, label: config.label || config.url })
+    } catch (error) {
+        emit('base-layer', { loaded: false, label: config.label || '', reason: `实景底板加载失败：${error?.message || error}` })
+    }
+}
+
+/** 视频融合：只有配置了视频地址并显式打开时才投影到坝面，不播放替代画面。 */
+function syncVideoFusion() {
+    const enabled = Boolean(props.videoFusion?.enabled)
+    const url = String(props.videoFusion?.url || '')
+    if (!enabled || !url) {
+        if (fusionPlane) fusionPlane.visible = false
+        return
+    }
+    if (!fusionPlane || fusionVideo?.dataset?.src !== url) {
+        if (fusionPlane) {
+            disposeNode(fusionPlane)
+            root.remove(fusionPlane)
+        }
+        fusionVideo?.pause?.()
+        fusionVideo = document.createElement('video')
+        fusionVideo.crossOrigin = 'anonymous'
+        fusionVideo.muted = true
+        fusionVideo.loop = true
+        fusionVideo.playsInline = true
+        fusionVideo.dataset.src = url
+        fusionVideo.src = url
+        const texture = new THREE.VideoTexture(fusionVideo)
+        texture.colorSpace = THREE.SRGBColorSpace
+        fusionPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 34),
+            new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.9, side: THREE.DoubleSide }),
+        )
+        fusionPlane.name = 'video-fusion-illustrative'
+        fusionPlane.position.set(0, 20, 74.5)
+        fusionPlane.renderOrder = 8
+        root.add(fusionPlane)
+    }
+    fusionPlane.visible = true
+    fusionVideo.play?.().catch(() => {})
+}
+
+function updateFlowParticles(dt) {    if (!flowPoints) return
+    const on = Boolean(props.tools?.flowOn) && props.gate > 0.5
+    flowPoints.visible = on
+    if (!on) return
+    const attribute = flowPoints.geometry.attributes.position
+    const speed = 16 + props.gate * 0.35
+    for (let i = 0; i < attribute.count; i += 1) {
+        let z = attribute.getZ(i) + speed * dt
+        let y = attribute.getY(i) - speed * dt * 0.58
+        if (z > 152 || y < -1.2) {
+            z = 74 + Math.random() * 4
+            y = 27 - Math.random() * 2
+        }
+        attribute.setZ(i, z)
+        attribute.setY(i, y)
+    }
+    attribute.needsUpdate = true
+}
+
 const BAND_SPECS = [
     { key: 'flood', color: '#ffb454', opacity: 0.13 },
     { key: 'crest', color: '#ff6b6b', opacity: 0.07 },
 ]
-const OBJECT_PRIORITY = { risk: 3, dike: 2, inspection: 1, video: 0 }
+const OBJECT_PRIORITY = { risk: 3, hazard: 4, dike: 2, inspection: 1, video: 0 }
 let hoverObjectKey = ''
 
 /** 对象落地高度：按上游库面/下游尾水分别取参考水位，坝体范围不低于坝顶，避免浮空或埋进坝体。 */
@@ -697,6 +1015,11 @@ function onPointerMove(event) {
         hoverObjectKey = objectKey
         if (canvasEl) canvasEl.style.cursor = (id || objectKey) ? 'pointer' : ''
     }
+    if (props.tools?.elevationOn && performance.now() - lastElevationAt > 80) {
+        lastElevationAt = performance.now()
+        const hit = surfaceHit(event)
+        emit('elevation', hit ? SCENE.yToElevation(hit.point.y) : null)
+    }
 }
 
 function onPointerDown(event) {
@@ -719,6 +1042,11 @@ function onPointerUp(event) {
     const dragged = pointerDownAt.dragged
     pointerDownAt = null
     if (moved > 6 || dragged) return
+    if (props.tools?.measureOn) {
+        const hit = surfaceHit(event)
+        if (hit) addMeasurePoint(hit.point)
+        return
+    }
     const target = pickTarget(event)
     if (!target) return
     if (target.type === 'station') emit('select', target.id)
@@ -821,6 +1149,12 @@ onMounted(async () => {
     syncStations()
     buildLevelBands()
     buildObjects()
+    buildInundation()
+    buildFlowParticles()
+    buildSeepage()
+    applyClipping()
+    syncBaseLayer()
+    syncVideoFusion()
     weatherEffects = createWeatherEffects({ mobile: window.innerWidth <= 700 })
     root.add(weatherEffects.group)
     buildNightLights()
@@ -877,6 +1211,7 @@ onMounted(async () => {
         const nowMs = performance.now()
         updateObjectGround(nowMs)
         updateObjectLabels(nowMs)
+        updateFlowParticles(Math.min(dt, 0.1))
 
         // 水面着色器
         lakeMaterial.uniforms.uTime.value = t
@@ -949,6 +1284,15 @@ watch(() => props.compact, () => {
 watch(() => props.stations, syncStations, { deep: true })
 watch(() => props.levels, syncLevelBands, { deep: true })
 watch(() => props.objects, buildObjects, { deep: true })
+watch(() => props.tools, () => {
+    applyClipping()
+    updateInundation()
+    if (seepageLayer) seepageLayer.visible = Boolean(props.tools?.seepageOn)
+    if (canvasEl) canvasEl.style.cursor = props.tools?.measureOn ? 'crosshair' : ''
+}, { deep: true })
+watch(() => props.seepage, buildSeepage, { deep: true })
+watch(() => props.baseLayer, syncBaseLayer, { deep: true })
+watch(() => props.videoFusion, syncVideoFusion, { deep: true })
 watch(() => props.focus?.nonce, () => updateFocus())
 watch(() => props.resetNonce, () => overview(1.6))
 watch(() => props.cruise, (on) => {
@@ -998,4 +1342,6 @@ onBeforeUnmount(() => {
     textures.forEach((t) => t.dispose())
     if (window.__rtWorld?.root === root) delete window.__rtWorld
 })
+
+defineExpose({ clearMeasure })
 </script>

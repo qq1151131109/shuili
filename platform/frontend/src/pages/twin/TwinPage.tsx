@@ -18,7 +18,7 @@ const VIEW_OPTIONS = [
 ];
 
 function TwinSession({ siteId }: { siteId: number }) {
-  const { site } = useSite();
+  const { site, setSiteId } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -34,6 +34,21 @@ function TwinSession({ siteId }: { siteId: number }) {
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
+
+  // 三维里切换水库：由场景发消息，父页面换库后 iframe 会按新 siteId 重新挂载并授权。
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
+      const data = event.data as { type?: string; siteId?: unknown; context?: string } | null;
+      const next = Number(data?.siteId);
+      if (data?.type === 'ros:request-site' && Number.isFinite(next)) setSiteId(next);
+      if (data?.type === 'ros:open-assistant') {
+        window.dispatchEvent(new CustomEvent('ros:open-assistant', { detail: { context: String(data.context || '') } }));
+      }
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [frameRef, setSiteId]);
 
   const ready = status === 'ready';
 

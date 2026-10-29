@@ -1,7 +1,7 @@
 import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Empty, Result, Spin } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { useCallback, useEffect, lazy, Suspense, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
@@ -12,6 +12,8 @@ import { normalizeTwinStation } from './stationMap';
 import { useTwinSession } from './useTwinSession';
 
 const TWIN_PATH = '/twin-app/';
+// 整屏大屏没有控制台外壳，助手抽屉在这里按需加载，避免首屏带入 @ant-design/x。
+const AssistantDrawer = lazy(() => import('../../assistant/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
 type TwinMeta = { twin_app?: boolean };
 
 /**
@@ -38,11 +40,14 @@ function TwinScreenShell({ onExit, children }: { onExit: () => void; children: R
 
 function TwinScreenSession({ siteId }: { siteId: number }) {
   const { user } = useAuth();
+  const { setSiteId } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialStation = normalizeTwinStation(searchParams.get('station'));
   const { frameRef, mounted, status, error, documentLoaded, attempt, retry, sendFocus, onFrameLoad } = useTwinSession(siteId, initialStation);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantContext, setAssistantContext] = useState('');
 
   // 进来时带了 back 就回那一页；登录默认落在这里则回控制台首页。
   const exit = useCallback(() => {
@@ -59,15 +64,22 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
   }, [exit]);
 
   // 焦点在三维画布上时 Esc 落在 iframe 内，由三维应用转发出来；「返回后台」也走这条消息。
+  // 场景里的水库切换也走同一条通道，换库后 iframe 按新 siteId 重新挂载并授权。
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
       const data = event.data as Record<string, unknown> | null;
       if (data?.type === 'ros:exit-screen') exit();
+      const next = Number(data?.siteId);
+      if (data?.type === 'ros:request-site' && Number.isFinite(next)) setSiteId(next);
+      if (data?.type === 'ros:open-assistant') {
+        setAssistantContext(String(data.context || ''));
+        setAssistantOpen(true);
+      }
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [exit, frameRef]);
+  }, [exit, frameRef, setSiteId]);
 
   useEffect(() => {
     if (!initialStation) return;
@@ -110,6 +122,11 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
           <Result status="error" title="数字孪生授权不可用" subTitle={error} />
           <Button className="twin-screen-back" onClick={exit}>返回后台</Button>
         </div>
+      )}
+      {assistantOpen && (
+        <Suspense fallback={null}>
+          <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} context={assistantContext} />
+        </Suspense>
       )}
     </div>
   );

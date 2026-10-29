@@ -14,6 +14,39 @@
             <p class="rt-camera-source">流来源：{{ selectedCamera?.sourceLabel || '未配置' }}</p>
             <p v-if="selectedCamera?.observedAt" class="rt-camera-source">采集时间：{{ selectedCamera.observedAt }}</p>
             <button type="button" class="rt-btn" data-testid="open-camera" @click="openCamera">{{ cameraInfo.url ? '打开视频' : '查看接入说明' }}</button>
+
+            <section v-if="channels.length" class="rt-video-wall" data-testid="video-wall" aria-label="视频通道墙">
+                <h3>视频通道 · {{ channels.length }} 路</h3>
+                <div class="rt-video-wall-grid">
+                    <button v-for="channel in channels" :key="channel.id" type="button" class="rt-video-tile" :data-status="channel.status" :title="channel.detail" @click="openChannel(channel)">
+                        <span class="rt-video-tile-name">{{ channel.name }}</span>
+                        <span class="rt-video-tile-status">{{ channelLabel(channel) }}</span>
+                    </button>
+                </div>
+                <p v-if="channelNotice" class="rt-camera-state" role="status">{{ channelNotice }}</p>
+                <p class="rt-camera-note">视频通道只表示台账与在线状态；未配置流地址的通道显示“未接入”，不播放替代画面。</p>
+            </section>
+
+            <section class="rt-gauge-compare" data-testid="gauge-compare" aria-label="视频水尺与传感器对照">
+                <h3>视频水尺对照</h3>
+                <p v-if="!gaugeRows.length" class="rt-camera-note">该水库尚未配置视频水尺标定；接入后这里显示视频读数与传感器读数的差值。</p>
+                <table v-else>
+                    <thead><tr><th>测站</th><th>视频</th><th>传感器</th><th>差值</th></tr></thead>
+                    <tbody>
+                        <tr v-for="row in gaugeRows" :key="row.stationId" :data-testid="`gauge-row-${row.stationId}`">
+                            <td>
+                                <b>{{ row.name }}</b>
+                                <small>{{ row.badge }}</small>
+                            </td>
+                            <td>{{ formatLevel(row.videoValue, row.unit) }}</td>
+                            <td>{{ formatLevel(row.sensorValue, row.unit) }}<small v-if="row.sensorName">{{ row.sensorName }}</small></td>
+                            <td :data-tone="row.tone">{{ row.diffText }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p class="rt-camera-note">{{ gaugeNote }}</p>
+            </section>
+
             <p class="rt-camera-note">场景水尺为示意读尺，与真实视频相互独立。</p>
         </div>
         <dialog ref="dialogElement" class="rt-camera-dialog" data-testid="camera-dialog" aria-labelledby="rt-camera-dialog-title" @cancel.prevent="closeCamera" @close="stopVideo">
@@ -37,7 +70,43 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 // SITE_CONFIG.cameras: { id, label, url, type, sourceLabel, observedAt? }[].
 // observedAt must be supplied by real capture metadata; never generate a local clock.
-const props = defineProps({ cameras: { type: Array, default: () => [] } })
+const props = defineProps({
+    cameras: { type: Array, default: () => [] },
+    // 视频水尺对照：由页面把 context.video_gauge 与传感器读数对齐后传入。
+    gaugeRows: { type: Array, default: () => [] },
+    // 平台视频通道台账：只有状态，没有流地址时不许播放替代画面。
+    channels: { type: Array, default: () => [] },
+})
+const channelNotice = ref('')
+
+function channelLabel(channel) {
+    const map = { online: '在线 · 未配流', offline: '离线', frozen: '冻结', not_configured: '未接入' }
+    return map[channel?.status] || channel?.status || '未接入'
+}
+function formatLevel(value, unit) {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—'
+    return `${Number(value).toFixed(2)} ${unit || ''}`.trim()
+}
+const gaugeNote = computed(() => {
+    if (!props.gaugeRows.length) return '未配置视频水尺时，不显示对照读数，也不使用模拟值补位。'
+    if (props.gaugeRows.some((row) => row.isSample)) {
+        return '含离线样例读数：样例只用于演示识别链路，不代表现场水位，也不写入监测主链。'
+    }
+    return '视频读数仅在标定已配置/已比测时换算为水位；差值只供人工对照，不写入监测主链。'
+})
+
+function openChannel(channel) {
+    const index = props.cameras.findIndex(
+        (camera) => camera.id && channel?.code && String(camera.id) === String(channel.code),
+    )
+    if (index >= 0) {
+        selectedIndex.value = index
+        channelNotice.value = ''
+        openCamera()
+        return
+    }
+    channelNotice.value = `通道「${channel?.name || '未命名'}」未配置视频流地址，无法播放；请在站址配置中补充网关地址。`
+}
 const selectedIndex = ref(0)
 const selectedCamera = computed(() => props.cameras[selectedIndex.value] || null)
 const dialogElement = ref(null)

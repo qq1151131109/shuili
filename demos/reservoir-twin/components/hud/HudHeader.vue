@@ -8,6 +8,11 @@
                 <h1 class="rt-title">{{ siteName }} <span>数字孪生</span></h1>
                 <p class="rt-subtitle">{{ mode === 'platform' ? 'PLATFORM LIVE / 平台实时数据 · 场景为示意' : 'QINGSHAN RESERVOIR / 三维环境演示 · 模拟数据' }}</p>
             </div>
+            <label v-if="sites.length > 1" class="rt-site-switch">水库
+                <select :value="String(siteId ?? '')" data-testid="site-switch" aria-label="切换水库" @change="$emit('switch-site', Number($event.target.value))">
+                    <option v-for="site in sites" :key="site.id" :value="String(site.id)">{{ site.name }}</option>
+                </select>
+            </label>
         </div>
         <div class="rt-header-state" :data-tone="status.tone" data-testid="scenario-status">
             <span class="rt-status-dot" aria-hidden="true" />
@@ -20,6 +25,7 @@
             <button type="button" class="rt-btn" data-testid="view-tailwater" @click="$emit('view-tailwater')">下游水尺</button>
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
             <button type="button" class="rt-btn" data-testid="reset-view" @click="$emit('reset-view')">复位视角</button>
+            <button v-if="assistantAvailable" type="button" class="rt-btn" data-testid="open-assistant" @click="$emit('open-assistant')">问数</button>
             <a v-if="homeHref" class="rt-btn rt-home-link" :href="homeHref" data-testid="back-to-platform">返回平台</a>
             <button v-if="screenMode" type="button" class="rt-btn rt-exit" data-testid="back-to-console" @click="$emit('exit-screen')">返回后台</button>
             <!-- 时间和天气在原处（右下角场景面板）重复显示过一次，统一收进这条 HUD 头。 -->
@@ -42,7 +48,10 @@ defineProps({
     screenMode: { type: Boolean, default: false },
     weatherLabel: { type: String, default: '' },
     daylightLabel: { type: String, default: '' },
+    sites: { type: Array, default: () => [] },
+    siteId: { type: Number, default: null },
+    assistantAvailable: { type: Boolean, default: false },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
-defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen'])
+defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen', 'switch-site', 'open-assistant'])
 </script>

@@ -5,7 +5,7 @@ import type { ChatMessage, ConversationSummary } from './types';
 let localId = 1;
 
 /** Agent 助手状态机：SSE 事件流 → 消息列表；会话切换与新建。 */
-export function useAgentChat(siteId: number | null) {
+export function useAgentChat(siteId: number | null, sceneContext?: string) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -51,7 +51,12 @@ export function useAgentChat(siteId: number | null) {
     try {
       await streamSse(
         '/api/assistant/chat',
-        { site_id: siteId, question: text, conversation_id: conversationId },
+        {
+          site_id: siteId,
+          question: text,
+          conversation_id: conversationId,
+          ...(sceneContext ? { context: sceneContext } : {}),
+        },
         ({ event, data }) => {
           if (event === 'message_start') {
             const id = typeof data.conversation_id === 'number' ? data.conversation_id : null;
@@ -111,7 +116,7 @@ export function useAgentChat(siteId: number | null) {
       setLoading(false);
       abortRef.current = null;
     }
-  }, [conversationId, loading, refreshConversations, siteId]);
+  }, [conversationId, loading, refreshConversations, sceneContext, siteId]);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();

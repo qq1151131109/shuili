@@ -9,8 +9,7 @@ export const SITE_CONFIG = {
     // 只把带经纬度的巡检点/危险源/堤防/视频落到示意场景，不是测绘成果；
     // 现场接入 DEM 或倾斜摄影后应改用真实投影参数。
     geoAnchor: {
-        lon: 119.7985,
-        lat: 30.2485,
+        lon: 119.7985,        lat: 30.2485,
         x: 0,
         z: 66,
         metersPerUnit: 4,
@@ -23,6 +22,15 @@ export const SITE_CONFIG = {
         timezone: 'Asia/Shanghai',
     },
     cameras: [],
+    // 实景底板（倾斜摄影 / BIM / 3DGS 导出的 GLB）。留空时保持程序化示意地形，
+    // 不伪造测绘成果。模型需已按场景坐标配准；加载成功后在“分析工具”里标注来源。
+    baseLayer: {
+        url: '',
+        label: '',
+        // 与示意场景的对齐参数：米/场景单位与旋转角，现场接入时按模型标定。
+        metersPerUnit: 1,
+        rotationDeg: 0,
+    },
     weather: {
         enabled: false,
         provider: null, // 'open-meteo' | 'proxy'；配置后仍须用户点击“跟随天气”。

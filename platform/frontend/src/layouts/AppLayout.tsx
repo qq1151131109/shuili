@@ -71,10 +71,21 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
+  const [assistantContext, setAssistantContext] = useState('');
   const headerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (assistantOpen) setAssistantMounted(true);
   }, [assistantOpen]);
+  // 三维内嵌页在场景里点“问数”时带上当前测点与时间帧，打开同一个助手抽屉。
+  useEffect(() => {
+    function onOpen(event: Event) {
+      const detail = (event as CustomEvent<{ context?: string }>).detail;
+      setAssistantContext(detail?.context || '');
+      setAssistantOpen(true);
+    }
+    window.addEventListener('ros:open-assistant', onOpen);
+    return () => window.removeEventListener('ros:open-assistant', onOpen);
+  }, []);
   useEffect(() => {
     if (!headerRef.current) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -193,7 +204,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
     <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     {assistantMounted && (
       <Suspense fallback={null}>
-        <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
+        <AssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} context={assistantContext} />
       </Suspense>
     )}
   </>;

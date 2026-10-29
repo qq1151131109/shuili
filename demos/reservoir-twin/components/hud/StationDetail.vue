@@ -22,6 +22,7 @@
             <div><dt>读数更新于</dt><dd data-testid="detail-updated-at">{{ updatedAt }}</dd></div>
             <div v-if="station.platformId"><dt>平台站码</dt><dd data-testid="detail-code">{{ station.code }}</dd></div>
             <div v-if="station.stale || station.qualityNote"><dt>数据状态</dt><dd data-testid="detail-quality">{{ station.qualityNote || staleText }}</dd></div>
+            <div v-if="station.videoCompare"><dt>视频水尺</dt><dd data-testid="detail-video-compare">{{ videoCompareText }}</dd></div>
             <div><dt>数据来源</dt><dd>{{ station.source || (mode === 'platform' ? '平台 API' : '本地演示计算') }}</dd></div>
         </dl>
         <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
@@ -72,4 +73,11 @@ const lastPoint = computed(() => points.value[points.value.length - 1])
 const minText = computed(() => Math.min(...values.value).toFixed(props.station.decimals ?? 2))
 const maxText = computed(() => Math.max(...values.value).toFixed(props.station.decimals ?? 2))
 const limitText = computed(() => props.limits?.warn === undefined ? '未设置' : `${props.limits.warn} / ${props.limits.danger} ${props.station.unit}`)
+const videoCompareText = computed(() => {
+    const item = props.station.videoCompare
+    if (!item) return ''
+    const video = item.videoValue == null ? '无读数' : `${Number(item.videoValue).toFixed(2)} m`
+    const sensor = item.sensorValue == null ? '无读数' : `${Number(item.sensorValue).toFixed(2)} m`
+    return `视频 ${video} · 传感器 ${sensor} · 差 ${item.diffText}（${item.badge}）`
+})
 </script>

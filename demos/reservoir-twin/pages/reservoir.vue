@@ -21,6 +21,7 @@
                     :target="initialTarget"
                 />
                 <ReservoirWorld
+                    ref="worldRef"
                     :level="liveLevel"
                     :tailwater="hydro.tailwater"
                     :gate="scenario.gate"
@@ -34,9 +35,16 @@
                     :daylight="daylight"
                     :levels="platformLevels"
                     :objects="objects"
+                    :tools="tools"
+                    :seepage="seepageStations"
+                    :base-layer="SITE_CONFIG.baseLayer"
+                    :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl }"
                     :compact="embedded"
                     @select="selectStation"
                     @select-object="selectObject"
+                    @measure="onMeasure"
+                    @elevation="onElevation"
+                    @base-layer="baseLayerStatus = $event"
                 />
             </TresCanvas>
             <HydroGaugeOverlay
@@ -61,11 +69,16 @@
             :screen-mode="screenMode"
             :weather-label="weatherLabel"
             :daylight-label="daylight.phaseLabel || ''"
+            :sites="accessSites"
+            :site-id="platformSite?.id ?? null"
+            :assistant-available="!standalone"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
             @reset-view="resetView"
             @exit-screen="requestExit"
+            @switch-site="switchSite"
+            @open-assistant="openAssistant"
         />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="allStations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
@@ -82,7 +95,28 @@
         />
         <ObjectCard v-if="selectedObject" :object="selectedObject" @close="selectedObjectKey = ''" />
         <AlarmList v-if="platformMode" :alarms="platformAlarms" @select="selectStation" />
-        <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" />
+        <CameraPanel :cameras="SITE_CONFIG.cameras ?? []" :gauge-rows="gaugeRows" :channels="videoChannels" />
+        <FusionPanel v-if="platformMode" :fusion="assimilation" />
+        <DispatchPanel
+            v-if="platformMode"
+            :dispatch="dispatchInfo"
+            :level="liveLevel"
+            :gate="scenario.gate"
+            :rehearsal="rehearsal"
+            @rehearse="startRehearsal"
+            @stop="stopRehearsal"
+        />
+        <ToolsPanel
+            :tools="tools"
+            :measure="measureResult"
+            :elevation="elevationAt"
+            :video-url="videoFusionUrl"
+            :base-layer="baseLayerStatus"
+            :inundation-playing="inundationPlaying"
+            @update:tools="Object.assign(tools, $event)"
+            @clear-measure="clearMeasure"
+            @play-inundation="toggleInundationPlay"
+        />
         </div>
         <div v-if="platformMode" class="rt-bottom-stack">
             <WaterLevelPanel
@@ -99,9 +133,11 @@
                 :has-forecast="timeline.hasForecast"
                 :forecast="timeline.forecast"
                 :compact="embedded"
+                :hours="historyHours"
                 @seek="timelineSeek"
                 @toggle="toggleTimeline"
                 @live="timelineLive"
+                @range="setHistoryHours"
                 @update:speed="timeline.speed = $event"
             />
         </div>
@@ -152,19 +188,22 @@ import AlarmList from '../components/hud/AlarmList.vue'
 import WaterLevelPanel from '../components/hud/WaterLevelPanel.vue'
 import ObjectCard from '../components/hud/ObjectCard.vue'
 import CameraPanel from '../components/hud/CameraPanel.vue'
+import FusionPanel from '../components/hud/FusionPanel.vue'
+import DispatchPanel from '../components/hud/DispatchPanel.vue'
+import ToolsPanel from '../components/hud/ToolsPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
 import { useWeather } from '../common/useWeather'
 import { useDaylight } from '../common/useDaylight'
 import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
-import { STATION_LIMITS } from '../data/stations'
+import { STATION_ANCHORS, STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
 import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
 import { projectObjects } from '../common/geo.js'
-import { layoutExtraStations } from '../common/stationLayout.js'
+import { faceY, layoutExtraStations } from '../common/stationLayout.js'
 
 const initialTarget = [-48, 22, -145]
 // 相机落点必须绑定稳定引用：模板里写数组字面量时，每次重渲染（时钟 250ms 一次、
@@ -219,9 +258,20 @@ const rain = ref(BASE_RAIN)
 const stations = ref([])
 // 平台里没有固定锚点的测站：按类型示意布点，站码与读数是平台真实值。
 const extraStations = ref([])
-const allStations = computed(() => extraStations.value.length
+const stationPool = computed(() => extraStations.value.length
     ? [...stations.value, ...extraStations.value]
     : stations.value)
+/** 有视频水尺对照的测站在详情卡里多一行读数，场景标签仍只显示主读数。 */
+const allStations = computed(() => {
+    const pool = stationPool.value
+    if (!gaugeRows.value.length) return pool
+    const byPlatform = new Map(gaugeRows.value.map((row) => [Number(row.stationId), row]))
+    return pool.map((station) => (
+        station.platformId && byPlatform.has(Number(station.platformId))
+            ? { ...station, videoCompare: byPlatform.get(Number(station.platformId)) }
+            : station
+    ))
+})
 const history = reactive({})
 const playing = ref(false)
 const elapsed = ref(0)
@@ -255,7 +305,37 @@ let sessionRetry = null
 const platformContext = ref(null)
 const platformLevels = ref(null)
 const platformDerived = ref(null)
+const videoGauge = ref([])
+const inspection = ref(null)
+const dispatchInfo = ref(null)
+const assimilation = ref(null)
+const accessSites = ref([])
+const historyHours = ref(48)
 const objects = ref([])
+const tools = reactive({
+    sliceOn: false,
+    sliceZ: 90,
+    measureOn: false,
+    elevationOn: false,
+    inundationOn: false,
+    inundationLevel: 184,
+    seepageOn: false,
+    flowOn: true,
+    videoFusionOn: false,
+})
+const measureResult = ref(null)
+const elevationAt = ref(null)
+const worldRef = ref(null)
+const baseLayerStatus = ref(null)
+const inundationPlaying = ref(false)
+let inundationTimer = null
+/** 只在站址配置了真实视频地址时才允许投影；没有就明确不可用。 */
+const videoFusionUrl = computed(() => {
+    const camera = (SITE_CONFIG.cameras ?? []).find((item) => typeof item?.url === 'string' && item.url.trim())
+    return camera?.url?.trim() || ''
+})
+const rehearsal = reactive({ active: false, done: false, progress: 0, level: null, gate: null })
+let rehearsalTimer = null
 const selectedObjectKey = ref('')
 const selectedObject = computed(() => objects.value.find((item) => `${item.kind}-${item.id}` === selectedObjectKey.value) || null)
 const timeline = reactive({
@@ -308,6 +388,43 @@ const dirty = computed(() =>
 )
 const selectedStation = computed(() => allStations.value.find((item) => item.id === selectedId.value) || null)
 const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
+const videoChannels = computed(() => (platformContext.value?.objects || []).filter((item) => item.kind === 'video'))
+/** 视频水尺与传感器对照：只做展示，不写监测主链，也不把不可比的值硬算差。 */
+const gaugeRows = computed(() => {
+    // 视频水尺所在站没有有效水位读数时，用本站主水位站做对照基准，避免拿 0 值算出差值。
+    const primaryLevel = stations.value.find((station) => station.id === 'level')
+    return (videoGauge.value || []).map((item) => {
+        const station = stationPool.value.find(
+            (entry) => entry.platformId && Number(entry.platformId) === Number(item.station_id),
+        )
+        const ownValue = station && Number.isFinite(Number(station.value)) && Number(station.value) > 0
+            ? Number(station.value)
+            : null
+        const sensorValue = ownValue ?? (
+            primaryLevel && Number.isFinite(Number(primaryLevel.value)) ? Number(primaryLevel.value) : null
+        )
+        const videoValue = item.converted_level_m ?? item.raw_level_m ?? null
+        const comparable = Boolean(item.comparable) && videoValue !== null && sensorValue !== null
+        const diff = comparable ? Number(videoValue) - sensorValue : null
+        const abs = diff === null ? null : Math.abs(diff)
+        return {
+            stationId: item.station_id,
+            name: item.station_name || station?.name || `测站 ${item.station_id}`,
+            unit: item.unit || 'm',
+            videoValue,
+            sensorValue,
+            sensorName: ownValue !== null ? (station?.name || item.station_name) : (primaryLevel?.name || '主水位站'),
+            diffText: diff === null ? '不可比' : `${diff > 0 ? '+' : ''}${diff.toFixed(2)} m`,
+            tone: abs === null ? 'normal' : abs > 0.2 ? 'danger' : abs > 0.1 ? 'warn' : 'normal',
+            isSample: Boolean(item.is_sample),
+            badge: item.is_sample
+                ? '样例'
+                : item.comparable
+                    ? (item.calibration_status === 'validated' ? '已比测' : '已配置')
+                    : '未标定',
+        }
+    })
+})
 const platformAlarms = computed(() => {
     const alarms = platformContext.value?.alarms || []
     return alarms
@@ -317,8 +434,20 @@ const platformAlarms = computed(() => {
         })
         .filter((alarm) => alarm.stationId)
 })
-const readouts = computed(() => ({
-    level: liveLevel.value,
+/** 渗流剖面：把渗压测点按 z 排到下游坝坡上插值，明确是示意剖面。 */
+const seepageStations = computed(() => allStations.value
+    .filter((station) => station.metric === 'pore_pressure' || station.kind === 'seep')
+    .map((station) => {
+        const anchor = station.layout || STATION_ANCHORS[station.id]
+        if (!anchor) return null
+        const value = Number(station.value)
+        if (!Number.isFinite(value)) return null
+        return { id: station.id, name: station.name, value, x: 62, z: anchor.z }
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.z - b.z)
+    .map((item) => ({ ...item, y: faceY(item.z) })))
+const readouts = computed(() => ({    level: liveLevel.value,
     volume: volumeWan(liveLevel.value),
     discharge: totalDischarge(liveLevel.value, scenario.gate),
     netFlow: scenario.inflow - totalDischarge(liveLevel.value, scenario.gate),
@@ -463,6 +592,11 @@ function applyTwinContext(context) {
     platformSite.value = context.site || null
     platformLevels.value = context.site || null
     platformDerived.value = context.derived || null
+    videoGauge.value = Array.isArray(context.video_gauge) ? context.video_gauge : []
+    inspection.value = context.inspection || null
+    dispatchInfo.value = context.dispatch || null
+    assimilation.value = context.assimilation || null
+    accessSites.value = Array.isArray(context.sites) ? context.sites : []
     const demo = buildStationReadings({ level: liveLevel.value, tailwater: hydro.value.tailwater, rain: rain.value, gate: scenario.gate, noise: false })
     const merged = mergeSnapshot(context, demo)
     stations.value = merged.stations
@@ -473,7 +607,21 @@ function applyTwinContext(context) {
     for (const station of extraStations.value) {
         if (station.history?.length) history[station.id] = station.history.slice(-120)
     }
-    objects.value = projectObjects(context.objects, SITE_CONFIG.geoAnchor)
+    // 隐患挂在巡检点坐标上；没有坐标的隐患不硬造位置。
+    const hazardObjects = (context.inspection?.hazards || [])
+        .filter((hazard) => Number.isFinite(Number(hazard.lon)) && Number.isFinite(Number(hazard.lat)))
+        .map((hazard) => ({
+            kind: 'hazard',
+            id: hazard.id,
+            code: `HZ-${hazard.id}`,
+            name: hazard.title,
+            lon: Number(hazard.lon),
+            lat: Number(hazard.lat),
+            status: hazard.status,
+            risk_level: hazard.severity,
+            detail: `隐患 · ${hazard.severity} · ${hazard.status} · ${hazard.point_name || '未关联巡检点'}`,
+        }))
+    objects.value = projectObjects([...(context.objects || []), ...hazardObjects], SITE_CONFIG.geoAnchor)
     const built = buildTimeline(context)
     timeline.frames = built.frames
     timeline.nowIndex = built.nowIndex
@@ -511,10 +659,12 @@ function applyTwinContext(context) {
 
 let platformRefreshing = false
 async function refreshPlatform() {
+    // 推演期间暂停平台覆盖，否则每 10 秒会把推演水位改回实时值。
+    if (rehearsal.active) return
     if (!isPlatformReady() || platformRefreshing) return
     platformRefreshing = true
     try {
-        const context = await loadTwinContext({ hours: 48, points: 240 })
+        const context = await loadTwinContext({ hours: historyHours.value, points: 240 })
         applyTwinContext(context)
     } catch (err) {
         platformError.value = err.message || '平台取数失败'
@@ -526,6 +676,163 @@ async function refreshPlatform() {
 }
 
 let configuredSiteId = 0
+function setHistoryHours(hours) {
+    const value = Number(hours)
+    if (!Number.isFinite(value) || value === historyHours.value) return
+    historyHours.value = value
+    timeline.active = false
+    timeline.playing = false
+    if (platformMode.value) void refreshPlatform()
+}
+/** 多库切换：内嵌时由平台父窗口换库并重新授权；独立页按 site_id 重载。 */
+function switchSite(nextId) {
+    const id = Number(nextId)
+    if (!Number.isFinite(id) || id === Number(platformSite.value?.id)) return
+    if (typeof window !== 'undefined' && window.parent !== window) {
+        window.parent.postMessage({ type: 'ros:request-site', siteId: id }, platformOrigin || window.location.origin)
+        return
+    }
+    const url = new URL(window.location.href)
+    url.searchParams.set('site_id', String(id))
+    window.location.href = url.toString()
+}
+
+function onMeasure(payload) {
+    measureResult.value = payload || null
+}
+function onElevation(value) {
+    elevationAt.value = Number.isFinite(value) ? value : null
+}
+function clearMeasure() {
+    measureResult.value = null
+    worldRef.value?.clearMeasure?.()
+}
+
+/** 淹没演进：把推演水位从当前值抬到坝顶，停止后停在最终水位。 */
+function toggleInundationPlay() {
+    if (inundationPlaying.value) {
+        if (inundationTimer) clearInterval(inundationTimer)
+        inundationTimer = null
+        inundationPlaying.value = false
+        return
+    }
+    if (!tools.inundationOn) tools.inundationOn = true
+    inundationPlaying.value = true
+    const crest = Number(platformSite.value?.crest_elevation || 188)
+    inundationTimer = setInterval(() => {
+        if (!tools.inundationOn) {
+            toggleInundationPlay()
+            return
+        }
+        const next = Number(tools.inundationLevel) + 0.15
+        if (next >= crest) {
+            tools.inundationLevel = crest
+            toggleInundationPlay()
+            return
+        }
+        tools.inundationLevel = Number(next.toFixed(1))
+    }, 420)
+}
+
+/**
+ * 调度方案回放推演：以当前水位与开度为起点，按简化水量平衡推进到指令开度。
+ * 只影响画面与推演读数，不生成指令、不写监测主链、不改变平台数据。
+ */
+function startRehearsal() {
+    const order = dispatchInfo.value?.order
+    const target = Number(order?.target_opening_pct)
+    if (!Number.isFinite(target)) return
+    stopRehearsal(true)
+    timeline.active = false
+    timeline.playing = false
+    rehearsal.active = true
+    rehearsal.done = false
+    rehearsal.progress = 0
+    rehearsal.level = liveLevel.value
+    rehearsal.gate = scenario.gate
+    const inflow = totalDischarge(liveLevel.value, scenario.gate)
+    let level = liveLevel.value
+    let gate = scenario.gate
+    let step = 0
+    const totalSteps = 120
+    const targetLevel = Number(order?.target_level)
+    if (platformTimer) {
+        clearInterval(platformTimer)
+        platformTimer = null
+    }
+    notice.value = '调度方案回放推演 · 不生成指令、不自动执行闸门'
+    rehearsalTimer = setInterval(() => {
+        step += 1
+        gate += (target - gate) * 0.12
+        const result = advanceWaterBalance({ level, gate, inflow }, 300)
+        level = result.level
+        scenario.gate = gate
+        liveLevel.value = level
+        hydro.value = {
+            ...hydro.value,
+            tailwater: advanceTailwater(hydro.value.tailwater, totalDischarge(level, gate), 300),
+        }
+        rehearsal.level = level
+        rehearsal.gate = gate
+        rehearsal.progress = step / totalSteps
+        if (step >= totalSteps || (Number.isFinite(targetLevel) && level <= targetLevel)) finishRehearsal()
+    }, 250)
+    notifyPlatformState()
+}
+
+function finishRehearsal() {
+    if (rehearsalTimer) clearInterval(rehearsalTimer)
+    rehearsalTimer = null
+    rehearsal.active = false
+    rehearsal.done = true
+    if (platformMode.value && !platformTimer) {
+        platformTimer = setInterval(refreshPlatform, 10000)
+        void refreshPlatform()
+    }
+}
+
+function stopRehearsal(silent = false) {
+    if (rehearsalTimer) clearInterval(rehearsalTimer)
+    rehearsalTimer = null
+    if (rehearsal.active) {
+        rehearsal.active = false
+        if (!silent) rehearsal.done = false
+    }
+    if (!silent && platformMode.value && !platformTimer) {
+        platformTimer = setInterval(refreshPlatform, 10000)
+        void refreshPlatform()
+    }
+}
+
+/**
+ * 把当前画面压缩成一段文字交给平台助手：水库、水情、选中测点、时间帧、融合状态。
+ * 只描述画面里已有的东西，不替用户补数据。
+ */
+function openAssistant() {
+    if (typeof window === 'undefined' || window.parent === window) {
+        notice.value = '请在平台大屏内使用 AI 问数'
+        return
+    }
+    const station = selectedStation.value
+    const frame = timeline.frames[timeline.index]
+    const fused = assimilation.value?.water_level
+    const lines = [
+        `水库：${platformSite.value?.name || '未知'}（id ${platformSite.value?.id ?? '未知'}）`,
+        `当前水位 ${Number(liveLevel.value).toFixed(2)} m；汛限 ${platformSite.value?.flood_limit_level ?? '未登记'} m；闸门开度 ${Number(scenario.gate).toFixed(0)}%。`,
+        station
+            ? `选中测点：${station.name}（${station.code || '无站码'}）读数 ${station.text} ${station.unit}；来源 ${station.source}。`
+            : '当前未选中测点。',
+        timeline.active && frame
+            ? `时间轴定位在 ${formatFrameTime(frame.ts)}（${timeline.spanLabel}）。`
+            : '时间轴为实时。',
+        `共 ${allStations.value.length} 个测站，${platformAlarms.value.length} 条未闭环预警；融合水位 ${fused?.value ?? '无'} m（置信 ${fused?.confidence ?? '无'}）。`,
+    ]
+    window.parent.postMessage(
+        { type: 'ros:open-assistant', context: lines.join('\n') },
+        platformOrigin || window.location.origin,
+    )
+}
+
 function startPlatformAuth(payload) {
     if (!configurePlatform(payload)) return
     const nextSiteId = Number(payload.siteId)
@@ -872,6 +1179,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
     if (timer) clearInterval(timer)
     if (platformTimer) clearInterval(platformTimer)
+    if (inundationTimer) clearInterval(inundationTimer)
+    stopRehearsal(true)
     stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)
     document.removeEventListener('visibilitychange', onVisibilityChange)

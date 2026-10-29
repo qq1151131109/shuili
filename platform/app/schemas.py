@@ -611,6 +611,8 @@ class AgentChatRequest(BaseModel):
     site_id: int
     question: str
     conversation_id: int | None = None
+    # 三维大屏把当前场景（选中测点、时间帧、水情）压缩成一段文字带入，只作为本轮上下文。
+    context: str | None = None
 
 
 class AgentConversationOut(ORMModel):

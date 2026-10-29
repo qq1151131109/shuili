@@ -71,6 +71,7 @@ async def stream_chat(
     site: SiteRef,
     question: str,
     conversation_id: int | None,
+    scene_context: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """执行一轮问数并产出 SSE 流。conversation_id 无效时抛 ConversationNotFound 由端点转 404。"""
 
@@ -136,7 +137,7 @@ async def stream_chat(
 
     history_json, skills = await run_db(load_history)
     try:
-        agent, _warnings = build_agent(session_factory, site, user, skills)
+        agent, _warnings = build_agent(session_factory, site, user, skills, scene_context)
     except Exception as exc:
         logger.exception("agent build failed")
         yield sse("error", {"message": f"Agent 初始化失败：{exc}"})
