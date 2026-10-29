@@ -436,6 +436,7 @@ export function VideoGaugePage() {
       <Tabs
         activeKey={activeTab}
         onChange={setActiveTab}
+        style={{ marginTop: 16 }}
         items={[
           {
             key: 'points',

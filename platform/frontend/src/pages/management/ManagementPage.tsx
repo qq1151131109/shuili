@@ -115,13 +115,13 @@ export function ManagementPage() {
   }
 
   const columns: TableProps<ManagementRecord>['columns'] = [
-    { title: '类别', dataIndex: 'category', width: 100, render: (value: string) => <Tag>{categoryName(value)}</Tag> },
-    { title: '名称', dataIndex: 'title', width: 180 },
-    { title: '状态', dataIndex: 'status', width: 100, render: (value: string) => { const item = statuses.find((status) => status.value === value); return <Tag color={item?.color}>{item?.label || value}</Tag>; } },
-    { title: '日期', dataIndex: 'occurred_on', width: 120, render: (value: string | null) => value || '—' },
-    { title: '备注', dataIndex: 'note', render: (value: string) => value || '—' },
-    { title: '附件', dataIndex: 'file_url', width: 170, render: (value: string, record) => value ? <Typography.Link href={value} target="_blank" rel="noreferrer">{record.file_name || '查看附件'}</Typography.Link> : <Typography.Text type="secondary">—</Typography.Text> },
-    ...(canEdit ? [{ title: '操作', key: 'actions', width: 230, fixed: 'right' as const, render: (_value: unknown, record: ManagementRecord) => <Space>
+    { title: '类别', dataIndex: 'category', width: 84, render: (value: string) => <Tag>{categoryName(value)}</Tag> },
+    { title: '名称', dataIndex: 'title', width: 158 },
+    { title: '状态', dataIndex: 'status', width: 84, render: (value: string) => { const item = statuses.find((status) => status.value === value); return <Tag color={item?.color}>{item?.label || value}</Tag>; } },
+    { title: '日期', dataIndex: 'occurred_on', width: 122, render: (value: string | null) => value || '—' },
+    { title: '备注', dataIndex: 'note', width: 228, render: (value: string) => value || '—' },
+    { title: '附件', dataIndex: 'file_url', width: 100, render: (value: string, record) => value ? <Typography.Link href={value} target="_blank" rel="noreferrer">{record.file_name || '查看附件'}</Typography.Link> : <Typography.Text type="secondary">—</Typography.Text> },
+    ...(canEdit ? [{ title: '操作', key: 'actions', width: 326, fixed: 'right' as const, render: (_value: unknown, record: ManagementRecord) => <Space size={8}>
       <Upload showUploadList={false} beforeUpload={(file) => { void uploadAttachment(record, file); return false; }}><Button type="link" icon={<UploadOutlined />}>上传附件</Button></Upload>
       <Button type="link" icon={<EditOutlined />} onClick={() => startEdit(record)}>编辑</Button>
       <Button type="link" danger icon={<DeleteOutlined />} onClick={() => Modal.confirm({ title: '删除台账记录', content: `确定删除「${record.title}」吗？此操作不可撤销。`, okText: '删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: () => remove(record) })}>删除</Button>

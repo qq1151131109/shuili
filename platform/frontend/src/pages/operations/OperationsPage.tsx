@@ -263,7 +263,7 @@ export function OperationsPage() {
                   </Card>
                 )}
                 <Card title={`工程资产 ${assets.data?.length || 0} 项`} loading={assets.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('工程资产.csv', ['编码', '名称', '类别', '状态', '责任人', '位置', '月通信费', '物联网卡'], (assets.data || []).map((row) => [row.code, row.name, text(row.category), text(row.status), row.responsible, row.location, row.monthly_fee ?? '', row.sim_number || '']))}>导出 CSV</Button>}>
-                  <Table<Asset> rowKey="id" dataSource={assets.data || []} scroll={{ x: 1250 }} columns={[
+                  <Table<Asset> rowKey="id" dataSource={assets.data || []} scroll={{ x: 1080 }} columns={[
                     { title: '编码', dataIndex: 'code', width: 110 },
                     { title: '名称', dataIndex: 'name', width: 140 },
                     { title: '类别', dataIndex: 'category', width: 90, render: text },
@@ -273,22 +273,22 @@ export function OperationsPage() {
                     { title: '资料', width: 120, render: (_value, row) => row.doc_url ? <a href={row.doc_url} target="_blank" rel="noreferrer">{row.doc_name || '设备资料'}</a> : row.manual_url ? <a href={row.manual_url} target="_blank" rel="noreferrer">说明书</a> : '—' },
                     { title: '二维码', width: 80, render: (_value, row) => <Button type="link" onClick={() => setQrAsset(row)}>二维码</Button> },
                     { title: '生命周期', width: 100, render: (_value, row) => <Button type="link" onClick={() => setLifecycleAsset(row)}>流转记录</Button> },
-                    ...(canEdit ? [{ title: '操作', width: 150, render: (_value: unknown, row: Asset) => <Space><Button type="link" onClick={() => openAsset(row)}>编辑</Button><Button type="link" onClick={() => Modal.confirm({ title: `登记检查 · ${row.name}`, content: '只记录本次检查时间；设备故障状态需在“编辑”里按实际情况修改，不会自动恢复正常。', okText: '已现场检查', cancelText: '取消', onOk: () => action(`/api/ops/assets/${row.id}/check`) })}>检查</Button></Space> }] : []),
+                    ...(canEdit ? [{ title: '操作', width: 150, fixed: 'right' as const, render: (_value: unknown, row: Asset) => <Space><Button type="link" onClick={() => openAsset(row)}>编辑</Button><Button type="link" onClick={() => Modal.confirm({ title: `登记检查 · ${row.name}`, content: '只记录本次检查时间；设备故障状态需在“编辑”里按实际情况修改，不会自动恢复正常。', okText: '已现场检查', cancelText: '取消', onOk: () => action(`/api/ops/assets/${row.id}/check`) })}>检查</Button></Space> }] : []),
                   ]} />
                 </Card>
                 <Row gutter={[16, 16]}>
-                  <Col xs={24} xl={14}>
+                  <Col xs={24} xxl={14}>
                     <Card title={`维护工单 ${orders.data?.length || 0} 条`} loading={orders.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('维护工单.csv', ['工单', '类别', '负责人', '状态', '计划时间', '完成时间'], (orders.data || []).map((row) => [row.title, text(row.category), row.assignee, text(row.status), formatBusinessTime(row.planned_at), formatBusinessTime(row.completed_at)]))}>导出 CSV</Button>}>
                       <Table rowKey="id" dataSource={orders.data || []} columns={[
-                        { title: '工单', dataIndex: 'title' }, { title: '类别', dataIndex: 'category', render: text }, { title: '负责人', dataIndex: 'assignee', render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', render: text },
-                        ...(canEdit ? [{ title: '操作', width: 230, render: (_: unknown, row: any) => ['done', 'cancelled'].includes(row.status) ? <Typography.Text type="secondary">已结束</Typography.Text> : <Space size={4} wrap>{['pending', 'overdue'].includes(row.status) && <Button size="small" icon={<PlayCircleOutlined />} onClick={() => void action(`/api/ops/maintenance/${row.id}/start`)}>开始</Button>}{row.status === 'in_progress' && <Button size="small" icon={<CheckOutlined />} onClick={() => { setMaintenance(row); setMaintenanceOpen(true); }}>验收</Button>}<Button size="small" onClick={() => { setAssigning(row); assignForm.setFieldsValue({ assignee: row.assignee || '', description: row.description || '', planned_at: row.planned_at ? dayjs(row.planned_at) : null }); }}>改派</Button>{row.status !== 'done' && <Button size="small" danger onClick={() => Modal.confirm({ title: '取消工单', content: `确定取消「${row.title}」吗？取消后不能恢复。`, okText: '取消工单', okButtonProps: { danger: true }, cancelText: '返回', onOk: () => action(`/api/ops/maintenance/${row.id}/cancel`) })}>取消</Button>}</Space> }] : []),
+                        { title: '工单', dataIndex: 'title' }, { title: '类别', dataIndex: 'category', width: 88, render: text }, { title: '负责人', dataIndex: 'assignee', width: 118, render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', width: 88, render: text },
+                        ...(canEdit ? [{ title: '操作', width: 218, render: (_: unknown, row: any) => ['done', 'cancelled'].includes(row.status) ? <Typography.Text type="secondary">已结束</Typography.Text> : <Space size={4} wrap>{['pending', 'overdue'].includes(row.status) && <Button size="small" icon={<PlayCircleOutlined />} onClick={() => void action(`/api/ops/maintenance/${row.id}/start`)}>开始</Button>}{row.status === 'in_progress' && <Button size="small" icon={<CheckOutlined />} onClick={() => { setMaintenance(row); setMaintenanceOpen(true); }}>验收</Button>}<Button size="small" onClick={() => { setAssigning(row); assignForm.setFieldsValue({ assignee: row.assignee || '', description: row.description || '', planned_at: row.planned_at ? dayjs(row.planned_at) : null }); }}>改派</Button>{row.status !== 'done' && <Button size="small" danger onClick={() => Modal.confirm({ title: '取消工单', content: `确定取消「${row.title}」吗？取消后不能恢复。`, okText: '取消工单', okButtonProps: { danger: true }, cancelText: '返回', onOk: () => action(`/api/ops/maintenance/${row.id}/cancel`) })}>取消</Button>}</Space> }] : []),
                       ]} />
                     </Card>
                   </Col>
-                  <Col xs={24} xl={10}>
+                  <Col xs={24} xxl={10}>
                     <Card title={`平台巡检计划 ${checks.data?.length || 0} 项`} loading={checks.isLoading}>
                       <Table rowKey="id" pagination={{ pageSize: 5 }} dataSource={checks.data || []} columns={[
-                        { title: '计划', dataIndex: 'name' }, { title: '频率', dataIndex: 'frequency', render: text }, { title: '负责人', dataIndex: 'assignee', render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', render: text },
+                        { title: '计划', dataIndex: 'name' }, { title: '频率', dataIndex: 'frequency', width: 64, render: text }, { title: '负责人', dataIndex: 'assignee', width: 108, render: (v) => v || '—' }, { title: '状态', dataIndex: 'status', width: 76, render: text },
                         ...(canEdit ? [{ title: '操作', render: (_: unknown, row: any) => <Button type="link" onClick={() => { setRunningCheck(row); runForm.setFieldsValue({ result: 'ok', findings: '', duration_minutes: 0 }); }}>执行</Button> }] : []),
                       ]} />
                     </Card>
