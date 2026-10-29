@@ -319,14 +319,24 @@ export function DispatchPage() {
                   loading={orders.isLoading}
                   dataSource={orderRows}
                   pagination={{ pageSize: 10, hideOnSinglePage: true }}
-                  scroll={{ x: 1100 }}
+                  scroll={{ x: 950 }}
                   columns={[
                     { title: '指令号', dataIndex: 'order_no', width: 120 },
                     { title: '标题', dataIndex: 'title', ellipsis: true },
                     { title: '目标', width: 180, render: (_v, row) => [row.target_level != null ? `${formatValue(row.target_level)} m` : '', row.target_opening_pct != null ? `开度 ${formatValue(row.target_opening_pct, 1)}%` : ''].filter(Boolean).join(' / ') || '—' },
                     { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={ORDER_STATUS[value]?.color}>{ORDER_STATUS[value]?.text || value}</Tag> },
-                    { title: '下达', width: 150, render: (_v, row) => row.issued_at ? `${row.issued_by || '—'} · ${formatBusinessTime(row.issued_at)}` : '未下达' },
-                    { title: '回令', width: 150, render: (_v, row) => row.acknowledged_at ? `${row.acknowledged_by || '—'} · ${formatBusinessTime(row.acknowledged_at)}` : '未回令' },
+                    {
+                      title: '下达 / 回令',
+                      width: 176,
+                      render: (_v, row) => (
+                        <>
+                          <div>{row.issued_at ? `${row.issued_by || '—'} · ${formatBusinessTime(row.issued_at)}` : '未下达'}</div>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {row.acknowledged_at ? `${row.acknowledged_by || '—'} · ${formatBusinessTime(row.acknowledged_at)}` : '未回令'}
+                          </Typography.Text>
+                        </>
+                      ),
+                    },
                     {
                       title: '操作', width: 220, render: (_v, row) => (
                         <Space size={2} wrap>

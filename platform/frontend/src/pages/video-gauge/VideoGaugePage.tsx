@@ -586,23 +586,23 @@ export function VideoGaugePage() {
                         <Table
                           rowKey="id"
                           size="small"
-                          scroll={{ x: 980 }}
+                          scroll={{ x: 900 }}
                           dataSource={readings}
                           pagination={{ pageSize: 6, hideOnSinglePage: true }}
                           columns={[
                             { title: '识别时间', dataIndex: 'captured_at', width: 150, render: (value) => formatBusinessTime(value) },
-                            { title: '读数', dataIndex: 'level_m', width: 110, render: (value, row) => (
+                            { title: '读数', dataIndex: 'level_m', width: 136, render: (value, row) => (
                               <Space size={4}><span>{value == null ? '未出数' : `${levelText(value)} m`}</span>{row.source === 'sample' && <Tag color="orange">样例</Tag>}</Space>
                             ) },
                             { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={READING_STATUS[value]?.color}>{READING_STATUS[value]?.text || value}</Tag> },
-                            { title: '锚点 / 残差', width: 120, render: (_: unknown, row: GaugeReading) => `${row.anchors_count} / ${row.residual_m != null ? `${(row.residual_m * 1000).toFixed(1)}mm` : '—'}` },
+                            { title: '锚点 / 残差', width: 116, render: (_: unknown, row: GaugeReading) => `${row.anchors_count} / ${row.residual_m != null ? `${(row.residual_m * 1000).toFixed(1)}mm` : '—'}` },
                             { title: '耗时', dataIndex: 'elapsed_ms', width: 80, render: (value) => (value ? `${(value / 1000).toFixed(2)}s` : '—') },
-                            { title: '复核', dataIndex: 'review_status', width: 120, render: (value, row) => (
+                            { title: '复核', dataIndex: 'review_status', width: 110, render: (value, row) => (
                               <Space size={4}><Tag color={REVIEW_STATUS[value]?.color}>{REVIEW_STATUS[value]?.text || value}</Tag>{row.review_value_m != null && <span>{levelText(row.review_value_m)} m</span>}</Space>
                             ) },
-                            { title: '监测', key: 'measurement', width: 100, render: (_: unknown, row: GaugeReading) => row.measurement_id ? <Tag color="cyan">已写入</Tag> : row.status === 'estimated' ? <Typography.Text type="secondary">{point?.comparable ? '待复核' : '未标定'}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text> },
+                            { title: '监测', key: 'measurement', width: 94, render: (_: unknown, row: GaugeReading) => row.measurement_id ? <Tag color="cyan">已写入</Tag> : row.status === 'estimated' ? <Typography.Text type="secondary">{point?.comparable ? '待复核' : '未标定'}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text> },
                             {
-                              title: '操作', key: 'actions', width: 150, render: (_: unknown, row: GaugeReading) => (
+                              title: '操作', key: 'actions', width: 144, render: (_: unknown, row: GaugeReading) => (
                                 <Space size={4}>
                                   {canReview && row.status === 'estimated' && <Button type="link" size="small" onClick={() => openReview(row)}>{row.review_status === 'pending' ? '复核' : '改判'}</Button>}
                                   <Button type="link" size="small" onClick={() => setHistoryReading(row)}>历史</Button>

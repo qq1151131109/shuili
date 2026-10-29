@@ -210,14 +210,14 @@ export function DutyPage() {
           loading={shifts.isLoading}
           dataSource={shiftRows}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ x: 1000 }}
+          scroll={{ x: 900 }}
           columns={[
             { title: '日期', dataIndex: 'shift_date', width: 110 },
             { title: '班次', dataIndex: 'shift_type', width: 80, render: (value) => SHIFT_TYPES[value] || value },
-            { title: '带班领导', dataIndex: 'leader', width: 110, render: (value, row) => `${value || '—'}${row.leader_phone ? ` / ${row.leader_phone}` : ''}` },
+            { title: '带班领导', dataIndex: 'leader', width: 128, render: (value, row) => (<><div>{value || '—'}</div>{row.leader_phone ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{row.leader_phone}</Typography.Text> : null}</>) },
             { title: '值班人员', dataIndex: 'members', render: (value) => value || '—' },
             { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={SHIFT_STATUS[value]?.color}>{SHIFT_STATUS[value]?.text || value}</Tag> },
-            { title: '开始 / 结束', width: 170, render: (_v, row) => `${row.started_at ? formatBusinessTime(row.started_at) : '—'} → ${row.ended_at ? formatBusinessTime(row.ended_at) : '进行中'}` },
+            { title: '开始 / 结束', width: 170, render: (_v, row) => (<><div>{row.started_at ? formatBusinessTime(row.started_at) : '—'}</div><Typography.Text type="secondary" style={{ fontSize: 12 }}>→ {row.ended_at ? formatBusinessTime(row.ended_at) : '进行中'}</Typography.Text></>) },
             ...(canManage ? [{
               title: '操作', width: 100, render: (_v: unknown, row: Shift) => row.status === 'handed_over'
                 ? <Typography.Text type="secondary">已交接</Typography.Text>
@@ -243,23 +243,23 @@ export function DutyPage() {
           loading={callouts.isLoading}
           dataSource={calloutRows}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ x: 1000 }}
+          scroll={{ x: 956 }}
           columns={[
-            { title: '通知时间', dataIndex: 'notified_at', width: 160, render: (value) => formatBusinessTime(value) },
-            { title: '被叫应人', dataIndex: 'person_name', width: 110 },
-            { title: '岗位', dataIndex: 'person_role', width: 110, render: (value) => value || '—' },
-            { title: '电话', dataIndex: 'phone', width: 130, render: (value) => value || '—' },
-            { title: '渠道', dataIndex: 'channel', width: 100, render: (value) => CHANNELS[value] || value },
-            { title: '关联预警', dataIndex: 'alarm_id', width: 100, render: (value) => value ? `#${value}` : '—' },
-            { title: '应答', dataIndex: 'answered', width: 190, render: (value, row) => value ? <Tag color="success">已应答 {row.answered_at ? formatBusinessTime(row.answered_at) : ''}{row.answer_method ? ` · ${ANSWER_METHODS[row.answer_method] || row.answer_method}` : ''}</Tag> : <Tag color="error">未应答</Tag> },
-            { title: '登记人', dataIndex: 'recorded_by', width: 100, render: (value) => value || '—' },
+            { title: '通知时间', dataIndex: 'notified_at', width: 156, render: (value) => formatBusinessTime(value) },
+            { title: '被叫应人', dataIndex: 'person_name', width: 92 },
+            { title: '岗位', dataIndex: 'person_role', width: 106, render: (value) => value || '—' },
+            { title: '电话', dataIndex: 'phone', width: 122, render: (value) => value || '—' },
+            { title: '渠道', dataIndex: 'channel', width: 84, render: (value) => CHANNELS[value] || value },
+            { title: '关联预警', dataIndex: 'alarm_id', width: 80, render: (value) => value ? `#${value}` : '—' },
+            { title: '应答', dataIndex: 'answered', width: 176, render: (value, row) => value ? <Tag color="success">已应答 {row.answered_at ? formatBusinessTime(row.answered_at) : ''}{row.answer_method ? ` · ${ANSWER_METHODS[row.answer_method] || row.answer_method}` : ''}</Tag> : <Tag color="error">未应答</Tag> },
+            
             ...(canCallout ? [{
               title: '操作', width: 100, render: (_v: unknown, row: Callout) => row.answered
                 ? <Typography.Text type="secondary">—</Typography.Text>
                 : <Button type="link" size="small" icon={<CheckCircleOutlined />} onClick={() => { answerForm.setFieldsValue({ answered_at: dayjs(), answer_method: 'callback', note: '' }); setAnswering(row); }}>登记应答</Button>,
             }] : []),
           ]}
-          expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary">{row.note || '未填写备注'}</Typography.Paragraph> }}
+          expandable={{ expandedRowRender: (row) => <Typography.Paragraph type="secondary">登记人：{row.recorded_by || '—'}；备注：{row.note || '未填写备注'}</Typography.Paragraph> }}
           locale={{ emptyText: '暂无叫应记录' }}
         />
       </Card>

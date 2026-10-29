@@ -275,15 +275,15 @@ export function EmergencyPage() {
               loading={events.isLoading}
               dataSource={rows}
               pagination={{ pageSize: 10, hideOnSinglePage: true }}
-              scroll={{ x: 1000 }}
+              scroll={{ x: 950 }}
               columns={[
                 { title: '启动时间', dataIndex: 'started_at', width: 160, render: (value) => formatBusinessTime(value) },
                 { title: '事件', dataIndex: 'title', ellipsis: true },
                 { title: '类型', dataIndex: 'event_type', width: 100, render: (value) => EVENT_TYPES[value] || value },
-                { title: '级别', dataIndex: 'level', width: 150, render: (value) => <Tag color={LEVELS[value]?.color}>{LEVELS[value]?.text || value}</Tag> },
+                { title: '级别', dataIndex: 'level', width: 120, render: (value) => <Tag color={LEVELS[value]?.color}>{LEVELS[value]?.text || value}</Tag> },
                 { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={STATUS[value]?.color}>{STATUS[value]?.text || value}</Tag> },
                 { title: '指挥', dataIndex: 'command_lead', width: 100, render: (value) => value || '—' },
-                { title: '结束', width: 150, render: (_v, row) => row.closed_at ? `${row.closed_by || '—'} · ${formatBusinessTime(row.closed_at)}` : '—' },
+                { title: '结束', width: 140, render: (_v, row) => row.closed_at ? `${row.closed_by || '—'} · ${formatBusinessTime(row.closed_at)}` : '—' },
                 ...(canManage ? [{
                   title: '操作', width: 100, render: (_v: unknown, row: EmergencyEvent) => row.status === 'active'
                     ? <Button type="link" size="small" onClick={() => { closeForm.resetFields(); setClosing(row); }}>结束响应</Button>

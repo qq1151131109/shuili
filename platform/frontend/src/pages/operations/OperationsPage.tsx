@@ -263,14 +263,21 @@ export function OperationsPage() {
                   </Card>
                 )}
                 <Card title={`工程资产 ${assets.data?.length || 0} 项`} loading={assets.isLoading} extra={<Button icon={<DownloadOutlined />} onClick={() => exportCsv('工程资产.csv', ['编码', '名称', '类别', '状态', '责任人', '位置', '月通信费', '物联网卡'], (assets.data || []).map((row) => [row.code, row.name, text(row.category), text(row.status), row.responsible, row.location, row.monthly_fee ?? '', row.sim_number || '']))}>导出 CSV</Button>}>
-                  <Table<Asset> rowKey="id" dataSource={assets.data || []} scroll={{ x: 1080 }} columns={[
+                  <Table<Asset> rowKey="id" dataSource={assets.data || []} scroll={{ x: 860 }} expandable={{ expandedRowRender: (row) => (
+                    <Descriptions column={3} size="small">
+                      <Descriptions.Item label="位置">{row.location || '—'}</Descriptions.Item>
+                      <Descriptions.Item label="月通信费">{row.monthly_fee ? `¥${row.monthly_fee}/月` : '—'}</Descriptions.Item>
+                      <Descriptions.Item label="物联网卡">{row.sim_number || '—'}</Descriptions.Item>
+                      <Descriptions.Item label="资料" span={3}>
+                        {row.doc_url ? <a href={row.doc_url} target="_blank" rel="noreferrer">{row.doc_name || '设备资料'}</a> : row.manual_url ? <a href={row.manual_url} target="_blank" rel="noreferrer">说明书</a> : '—'}
+                      </Descriptions.Item>
+                    </Descriptions>
+                  ) }} columns={[
                     { title: '编码', dataIndex: 'code', width: 110 },
-                    { title: '名称', dataIndex: 'name', width: 140 },
+                    { title: '名称', dataIndex: 'name', width: 150 },
                     { title: '类别', dataIndex: 'category', width: 90, render: text },
                     { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'retired' ? 'default' : value === 'in_stock' ? 'blue' : value === 'maintenance' ? 'warning' : 'success'}>{text(value)}</Tag> },
                     { title: '责任人', dataIndex: 'responsible', width: 90, render: (value: string) => value || '—' },
-                    { title: '通信费', width: 110, render: (_value, row) => row.monthly_fee ? `¥${row.monthly_fee}/月` : '—' },
-                    { title: '资料', width: 120, render: (_value, row) => row.doc_url ? <a href={row.doc_url} target="_blank" rel="noreferrer">{row.doc_name || '设备资料'}</a> : row.manual_url ? <a href={row.manual_url} target="_blank" rel="noreferrer">说明书</a> : '—' },
                     { title: '二维码', width: 80, render: (_value, row) => <Button type="link" onClick={() => setQrAsset(row)}>二维码</Button> },
                     { title: '生命周期', width: 100, render: (_value, row) => <Button type="link" onClick={() => setLifecycleAsset(row)}>流转记录</Button> },
                     ...(canEdit ? [{ title: '操作', width: 150, fixed: 'right' as const, render: (_value: unknown, row: Asset) => <Space><Button type="link" onClick={() => openAsset(row)}>编辑</Button><Button type="link" onClick={() => Modal.confirm({ title: `登记检查 · ${row.name}`, content: '只记录本次检查时间；设备故障状态需在“编辑”里按实际情况修改，不会自动恢复正常。', okText: '已现场检查', cancelText: '取消', onOk: () => action(`/api/ops/assets/${row.id}/check`) })}>检查</Button></Space> }] : []),

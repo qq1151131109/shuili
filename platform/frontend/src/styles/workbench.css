@@ -45,10 +45,10 @@
 .inspection-workbench.inspection-density .inspection-current-actions { padding-top: 6px; padding-bottom: 10px; }
 .inspection-workbench.inspection-density .inspection-point-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
 
-.alarm-workbench.alarm-density .alarm-summary { gap: 6px; margin-bottom: 6px; }
+.alarm-workbench.alarm-density .alarm-summary { gap: 6px; margin-bottom: 10px; }
 .alarm-workbench.alarm-density .alarm-summary-item { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 10px; }
 .alarm-workbench.alarm-density .alarm-summary-item strong { font-size: 22px; line-height: 1.2; }
-.alarm-workbench.alarm-density .alarm-meta-strip { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 16px; margin: 0 0 6px; color: #6d7f8d; font-size: 12px; }
+.alarm-workbench.alarm-density .alarm-meta-strip { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 16px; margin: 0 0 10px; color: #6d7f8d; font-size: 12px; }
 .alarm-workbench.alarm-density .alarm-scope-note { margin: 3px 0; flex: 1 1 240px; }
 .alarm-workbench.alarm-density .alarm-sync-status { margin: 0; gap: 8px; align-items: flex-start; }
 .alarm-workbench.alarm-density .alarm-sync-detail { padding-top: 3px; }
@@ -61,7 +61,7 @@
 .alarm-workbench.alarm-density .alarm-filter-secondary { display: flex; justify-content: space-between; gap: 6px 16px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 8px; }
 .alarm-workbench.alarm-density .alarm-filter-secondary .alarm-list-scope { margin: 0 !important; font-size: 12px; }
 .alarm-workbench.alarm-density .alarm-batch-bar { margin-bottom: 8px; }
-.alarm-workbench.alarm-density .ant-tabs-nav { margin-bottom: 8px; }
+.alarm-workbench.alarm-density .ant-tabs-nav { margin-bottom: 10px; margin-top: 2px; }
 .alarm-workbench.alarm-density .ant-tabs-tab { padding-block: 8px; }
 
 @media (max-width: 1100px) {
