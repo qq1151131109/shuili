@@ -23,6 +23,8 @@ from . import observability
 
 CYCLES = ("daily", "weekly", "monthly", "quarterly", "yearly")
 CATEGORIES = {"repair", "clean", "mow", "duty", "termite", "inspection", "other"}
+# 追赶积压周期时最多推进多少次（日周期约 20 年）；超过就直接从当前时间起算。
+_MAX_CATCH_UP = 7300
 
 
 def advance(moment: datetime, cycle: str) -> datetime:
@@ -100,15 +102,25 @@ def generate_due(db: Session, now: datetime | None = None, *, site_id: int | Non
         if _create_order(db, plan, due):
             created += 1
         # 无论是否新建，都把到期时间推进到未来第一个周期，避免积压。
-        next_due = advance(due, plan.cycle)
-        guard = 0
-        while next_due <= now and guard < 240:
-            next_due = advance(next_due, plan.cycle)
-            guard += 1
-        plan.next_due_at = next_due
+        plan.next_due_at = _next_future_due(due, plan.cycle, now)
         plan.last_generated_at = now
     db.flush()
     return created
+
+
+def _next_future_due(due: datetime, cycle: str, now: datetime) -> datetime:
+    """把到期时间推到 now 之后的第一个周期。
+
+    原来用固定 240 次上限，日周期计划积压超过 240 天时推不到未来，
+    下一次运行又会为同一个陈旧周期补一张历史工单，后台每小时跑一轮就每小时补一张。
+    这里按周期逐个推进（上限足够覆盖二十年日周期），真到上限才直接从 now 起算。
+    """
+    moment = advance(due, cycle)
+    for _ in range(_MAX_CATCH_UP):
+        if moment > now:
+            return moment
+        moment = advance(moment, cycle)
+    return advance(now, cycle)
 
 
 def due_preview(plan: MaintenancePlan) -> dict:

@@ -67,7 +67,8 @@ def test_alarm_ack_and_close(client, admin_headers, manager_headers, ingest_head
     ack = client.post(f"/api/alarms/{alarm_id}/ack", headers=manager_headers)
     assert ack.status_code == 200
     assert ack.json()["status"] == "acked"
-    assert ack.json()["acked_by"] == "manager"
+    # 确认与关闭、下达/回令统一用姓名留痕，同一张台账里不混登录名
+    assert ack.json()["acked_by"] == "水库管理员"
 
     closed = client.post(
         f"/api/alarms/{alarm_id}/close",

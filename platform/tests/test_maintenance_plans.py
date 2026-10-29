@@ -159,6 +159,49 @@ def test_missed_cycles_only_generate_earliest_order(plan_site):
         assert updated.next_due_at > now, "到期时间必须推进到未来，避免持续积压"
 
 
+def test_long_backlog_catches_up_in_one_run(plan_site):
+    """日周期积压一年多时，一次运行就要推到未来；否则后台每小时都会再补一张历史单。"""
+    site_id = plan_site["site_id"]
+    now = datetime.now()
+    with SessionLocal() as db:
+        plan = MaintenancePlan(
+            site_id=site_id,
+            title="每日巡查养护",
+            category="inspection",
+            cycle="daily",
+            next_due_at=now - timedelta(days=667),
+            created_at=now,
+        )
+        db.add(plan)
+        db.commit()
+        plan_id = plan.id
+
+    with SessionLocal() as db:
+        assert maintenance_plan.generate_due(db, now=now, site_id=site_id) == 1
+        db.commit()
+    with SessionLocal() as db:
+        updated = db.get(MaintenancePlan, plan_id)
+        assert updated.next_due_at > now, "积压一年多的日周期计划必须一次追到未来"
+
+    with SessionLocal() as db:
+        assert maintenance_plan.generate_due(db, now=now, site_id=site_id) == 0, "追平后不应再补历史工单"
+        db.commit()
+    with SessionLocal() as db:
+        orders = db.scalars(select(MaintenanceOrder).where(MaintenanceOrder.plan_id == plan_id)).all()
+        assert len(orders) == 1
+
+
+def test_order_payload_exposes_source_plan(client, admin_headers, plan_site):
+    """自动生成的工单要能回答「这张单是哪条计划、哪个周期生成的」。"""
+    site_id = plan_site["site_id"]
+    plan = _create_plan(client, admin_headers, site_id)
+    client.post(f"/api/ops/maintenance-plans/{plan['id']}/run", headers=admin_headers)
+    rows = client.get(f"/api/ops/maintenance?site_id={site_id}", headers=admin_headers).json()
+    generated = [row for row in rows if row.get("plan_id") == plan["id"]]
+    assert generated, "列表里找不到计划生成的工单"
+    assert generated[0]["period_key"], "工单缺少周期标识"
+
+
 def test_disabled_plan_is_skipped(plan_site):
     site_id = plan_site["site_id"]
     now = datetime.now()

@@ -263,7 +263,8 @@ def acknowledge(
     ensure_site_access(user, alarm.site_id)
     if alarm.status == "closed":
         raise HTTPException(status_code=409, detail="预警已关闭，不能再确认")
-    ack_alarm(db, alarm, user.username)
+    # 与关闭、调度指令的下达/回令统一用姓名留痕，同一张台账里不混登录名和姓名。
+    ack_alarm(db, alarm, user.full_name or user.username)
     db.commit()
     db.refresh(alarm)
     return AlarmOut.model_validate(alarm)

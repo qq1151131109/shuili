@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from PIL import Image
 from sqlalchemy import and_, case, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings, to_platform_naive
@@ -408,7 +409,21 @@ def add_record(
     task.status = "in_progress"
     if task.assignee == "":
         task.assignee = user.username
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        # 两个离线终端同时同步同一个 client_uuid：预检会同时通过，靠唯一索引兜底。
+        # 已落库的那条就是结果，按幂等返回，不要漏成 500。
+        db.rollback()
+        existing = (
+            db.scalars(select(InspectionRecord).where(InspectionRecord.client_uuid == payload.client_uuid)).first()
+            if payload.client_uuid
+            else None
+        )
+        if existing is not None:
+            response.status_code = 200
+            return InspectionRecordOut.model_validate(existing)
+        raise HTTPException(status_code=409, detail="巡检记录写入冲突，请重试") from exc
 
     recorded = {
         r.point_id

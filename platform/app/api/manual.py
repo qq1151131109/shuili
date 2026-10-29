@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, to_platform_naive
@@ -82,7 +83,16 @@ def create_observation(
                 "请核对时间，或先剔除原记录再重新录入"
             ),
         ) from exc
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        # 并发重复提交时上面的预检会同时通过，靠唯一索引兜底；
+        # 这里翻译成和串行一样的 409，不要漏成 500。
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="该测站在此时间点已有同指标观测，请核对时间，或先剔除原记录再重新录入",
+        ) from exc
     db.refresh(record)
     body = manual.describe(record, station)
     body["alarms"] = [

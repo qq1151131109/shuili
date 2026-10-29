@@ -926,6 +926,9 @@ class MaintenanceOrderOut(ORMModel):
     score: int | None
     cost: float | None
     acceptance_note: str
+    # 自动生成的工单要能追溯到是哪条计划、哪个周期生成的。
+    plan_id: int | None = None
+    period_key: str | None = None
     created_at: datetime
 
 

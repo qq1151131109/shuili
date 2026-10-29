@@ -97,6 +97,7 @@ export function OperationsPage() {
   const [contractOpen, setContractOpen] = useState(false);
   const [curveOpen, setCurveOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<MaintenancePlan | null>(null);
   const [maintenance, setMaintenance] = useState<any>();
   const [assigning, setAssigning] = useState<any>();
   const [runningCheck, setRunningCheck] = useState<any>();
@@ -150,18 +151,40 @@ export function OperationsPage() {
     ]);
   }
 
+  function openPlanForm(row?: MaintenancePlan) {
+    setEditingPlan(row || null);
+    if (row) {
+      planForm.setFieldsValue({
+        title: row.title,
+        category: row.category,
+        cycle: row.cycle,
+        assignee: row.assignee,
+        standard: row.standard,
+        next_due_at: row.next_due_at ? dayjs(row.next_due_at) : null,
+        enabled: row.enabled,
+        note: row.note,
+      });
+    } else {
+      planForm.resetFields();
+    }
+    setPlanOpen(true);
+  }
+
   async function savePlan(values: any) {
     try {
-      await api('/api/ops/maintenance-plans', {
-        method: 'POST',
-        body: jsonBody({
-          site_id: siteId,
-          ...values,
-          next_due_at: values.next_due_at ? (values.next_due_at as dayjs.Dayjs).toISOString() : null,
-        }),
-      });
-      message.success('周期养护计划已登记');
+      const body = {
+        ...values,
+        next_due_at: values.next_due_at ? (values.next_due_at as dayjs.Dayjs).toISOString() : null,
+      };
+      if (editingPlan) {
+        await api(`/api/ops/maintenance-plans/${editingPlan.id}`, { method: 'PATCH', body: jsonBody(body) });
+        message.success('周期养护计划已更新');
+      } else {
+        await api('/api/ops/maintenance-plans', { method: 'POST', body: jsonBody({ site_id: siteId, ...body }) });
+        message.success('周期养护计划已登记');
+      }
       setPlanOpen(false);
+      setEditingPlan(null);
       planForm.resetFields();
       await qc.invalidateQueries({ queryKey: ['ops-maintenance-plans', siteId] });
     } catch (error) {
@@ -466,7 +489,7 @@ export function OperationsPage() {
                 <Card
                   title="周期养护计划"
                   loading={plans.isLoading}
-                  extra={canEdit && <Button icon={<PlusOutlined />} onClick={() => { planForm.resetFields(); setPlanOpen(true); }}>新增计划</Button>}
+                  extra={canEdit && <Button icon={<PlusOutlined />} onClick={() => openPlanForm()}>新增计划</Button>}
                 >
                   <Alert
                     className="section-row"
@@ -507,6 +530,7 @@ export function OperationsPage() {
                             render: (_v: unknown, row: MaintenancePlan) => (
                               <Space size={2}>
                                 <Button type="link" size="small" onClick={() => void runPlan(row)}>立即生成</Button>
+                                <Button type="link" size="small" onClick={() => openPlanForm(row)}>编辑</Button>
                                 <Button type="link" size="small" onClick={() => void togglePlan(row)}>{row.enabled ? '停用' : '启用'}</Button>
                               </Space>
                             ),
@@ -658,7 +682,7 @@ export function OperationsPage() {
           <Form.Item name="note" label="率定说明"><Input.TextArea rows={2} /></Form.Item>
         </Form>
       </Modal>
-      <Modal title="新增周期养护计划" open={planOpen} onCancel={() => setPlanOpen(false)} onOk={() => void planForm.submit()} okText="保存" width={680} destroyOnClose>
+      <Modal title={editingPlan ? '编辑周期养护计划' : '新增周期养护计划'} open={planOpen} onCancel={() => { setPlanOpen(false); setEditingPlan(null); }} onOk={() => void planForm.submit()} okText="保存" width={680} destroyOnClose>
         <Form form={planForm} layout="vertical" onFinish={savePlan} initialValues={{ category: 'mow', cycle: 'quarterly', enabled: true, next_due_at: dayjs() }}>
           <Form.Item name="title" label="计划名称" rules={[{ required: true, message: '请填写计划名称' }]}><Input placeholder="例如：坝坡割草、溢洪道清淤、闸门年度保养、汛前试运行" maxLength={128} /></Form.Item>
           <Row gutter={12}>
