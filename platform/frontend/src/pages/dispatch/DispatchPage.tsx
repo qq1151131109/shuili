@@ -1,5 +1,5 @@
-import { EditOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, DatePicker, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
+import { DownOutlined, EditOutlined, PlusOutlined, SendOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Dropdown, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag, Typography, Upload, message } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -374,20 +374,23 @@ export function DispatchPage() {
                   pagination={{ pageSize: 10, hideOnSinglePage: true }}
                   scroll={{ x: 950 }}
                   columns={[
-                    { title: '指令号', dataIndex: 'order_no', width: 120 },
-                    { title: '标题', dataIndex: 'title', ellipsis: true },
-                    { title: '目标', width: 180, render: (_v, row) => [row.target_level != null ? `${formatValue(row.target_level)} m` : '', row.target_opening_pct != null ? `开度 ${formatValue(row.target_opening_pct, 1)}%` : ''].filter(Boolean).join(' / ') || '—' },
-                    { title: '状态', dataIndex: 'status', width: 90, render: (value) => <Tag color={ORDER_STATUS[value]?.color}>{ORDER_STATUS[value]?.text || value}</Tag> },
+                    { title: '指令号', dataIndex: 'order_no', width: 110 },
+                    { title: '标题', dataIndex: 'title', ellipsis: { showTitle: true } },
+                    { title: '目标', width: 150, render: (_v, row) => [row.target_level != null ? `${formatValue(row.target_level)} m` : '', row.target_opening_pct != null ? `开度 ${formatValue(row.target_opening_pct, 1)}%` : ''].filter(Boolean).join(' / ') || '—' },
                     {
-                      title: '下游通知',
-                      width: 110,
-                      render: (_v, row) => (row.downstream_notice_required
-                        ? <Tag color="warning">需通知下游</Tag>
-                        : <Typography.Text type="secondary">—</Typography.Text>),
+                      title: '状态',
+                      dataIndex: 'status',
+                      width: 132,
+                      render: (value: string, row: Order) => (
+                        <Space size={4} wrap>
+                          <Tag color={ORDER_STATUS[value]?.color}>{ORDER_STATUS[value]?.text || value}</Tag>
+                          {row.downstream_notice_required && <Tag color="warning">需通知下游</Tag>}
+                        </Space>
+                      ),
                     },
                     {
                       title: '下达 / 回令',
-                      width: 176,
+                      width: 160,
                       render: (_v, row) => (
                         <>
                           <div>{row.issued_at ? `${row.issued_by || '—'} · ${formatBusinessTime(row.issued_at)}` : '未下达'}</div>
@@ -398,17 +401,56 @@ export function DispatchPage() {
                       ),
                     },
                     {
-                      title: '操作', width: 220, render: (_v, row) => (
-                        <Space size={2} wrap>
-                          <Button type="link" size="small" onClick={() => setViewingOrder(row)}>只读查看</Button>
-                          {canAck && <Button type="link" size="small" onClick={() => { noticeForm.resetFields(); setNoticeOrder(row); }}>{row.downstream_notice_required ? '下游通知' : '通知登记'}</Button>}
-                          {canManage && row.status === 'draft' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'issue', {}, '指令已下达')}>下达</Button>}
-                          {canAck && row.status === 'issued' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'acknowledge', {}, '回令已登记')}>回令</Button>}
-                          {canManage && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { closeForm.resetFields(); setClosing(row); }}>关闭</Button>}
-                          {canAck && ['issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" onClick={() => { ticketForm.setFieldsValue({ station_id: gateOptions[0]?.id, operation_type: 'adjust', target_opening_pct: row.target_opening_pct ?? 0, reason: `按调度指令 ${row.order_no} 开票：${row.title}`, monitor: '', note: '' }); setTicketing(row); }}>开票</Button>}
-                          {canManage && ['draft', 'issued', 'acknowledged'].includes(row.status) && <Button type="link" size="small" danger onClick={() => Modal.confirm({ title: '取消调度指令', content: '取消后不能恢复，请确认。', okText: '取消指令', cancelText: '返回', onOk: () => orderAction(row.id, 'cancel', { note: '人工取消' }, '指令已取消') })}>取消</Button>}
-                        </Space>
-                      ),
+                      title: '操作',
+                      width: 172,
+                      render: (_v, row) => {
+                        // 主操作按状态只留一个，其余收进「更多」，避免操作列折行把整行撑高
+                        const more: NonNullable<React.ComponentProps<typeof Dropdown>['menu']>['items'] = [
+                          { key: 'view', label: '只读查看', onClick: () => setViewingOrder(row) },
+                        ];
+                        if (canAck && !row.downstream_notice_required) {
+                          more.push({ key: 'notice', label: '通知登记', onClick: () => { noticeForm.resetFields(); setNoticeOrder(row); } });
+                        }
+                        if (canManage && ['issued', 'acknowledged'].includes(row.status)) {
+                          more.push({ key: 'close', label: '关闭指令', onClick: () => { closeForm.resetFields(); setClosing(row); } });
+                        }
+                        if (canAck && ['issued', 'acknowledged'].includes(row.status)) {
+                          more.push({
+                            key: 'ticket',
+                            label: '开操作票',
+                            onClick: () => {
+                              ticketForm.setFieldsValue({ station_id: gateOptions[0]?.id, operation_type: 'adjust', target_opening_pct: row.target_opening_pct ?? 0, reason: `按调度指令 ${row.order_no} 开票：${row.title}`, monitor: '', note: '' });
+                              setTicketing(row);
+                            },
+                          });
+                        }
+                        if (canManage && ['draft', 'issued', 'acknowledged'].includes(row.status)) {
+                          more.push({
+                            key: 'cancel',
+                            label: '取消指令',
+                            danger: true,
+                            onClick: () => Modal.confirm({ title: '取消调度指令', content: '取消后不能恢复，请确认。', okText: '取消指令', cancelText: '返回', onOk: () => orderAction(row.id, 'cancel', { note: '人工取消' }, '指令已取消') }),
+                          });
+                        }
+                        return (
+                          <Space size={2}>
+                            {canManage && row.status === 'draft' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'issue', {}, '指令已下达')}>下达</Button>}
+                            {canAck && row.status === 'issued' && <Button type="link" size="small" onClick={() => void orderAction(row.id, 'acknowledge', {}, '回令已登记')}>回令</Button>}
+                            {canAck && row.status === 'acknowledged' && (
+                              <Button type="link" size="small" onClick={() => {
+                                ticketForm.setFieldsValue({ station_id: gateOptions[0]?.id, operation_type: 'adjust', target_opening_pct: row.target_opening_pct ?? 0, reason: `按调度指令 ${row.order_no} 开票：${row.title}`, monitor: '', note: '' });
+                                setTicketing(row);
+                              }}>开票</Button>
+                            )}
+                            {row.downstream_notice_required && canAck && (
+                              <Button type="link" size="small" onClick={() => { noticeForm.resetFields(); setNoticeOrder(row); }}>下游通知</Button>
+                            )}
+                            <Dropdown menu={{ items: more }} trigger={['click']}>
+                              <Button type="link" size="small">更多 <DownOutlined /></Button>
+                            </Dropdown>
+                          </Space>
+                        );
+                      },
                     },
                   ]}
                   expandable={{
