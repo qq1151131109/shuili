@@ -333,6 +333,49 @@ async def run_browser(base_url: str) -> dict:
         await slice_button.click()
         result["twin_tools"] = True
 
+        # 洪水演进与控制沙盘是后加的两块面板，之前只有静态编译检查，
+        # 没有任何断言确认它们在浏览器里真的能算出结果。
+        for testid in ("flood-panel", "sandbox-panel"):
+            if not await frame.locator(f'[data-testid="{testid}"]').count():
+                raise AssertionError(f"三维场景缺少 {testid}")
+
+        await frame.evaluate("document.querySelector('[data-testid=flood-panel]').open = true")
+        await frame.locator('[data-testid="flood-start"]').click()
+        flood_state = None
+        for _ in range(30):
+            await page.wait_for_timeout(500)
+            if await frame.locator('[data-testid="flood-sections"]').count():
+                flood_state = "sections"
+                break
+            if await frame.locator('[data-testid="flood-unavailable"]').count():
+                flood_state = "unavailable"
+                break
+        if flood_state == "sections":
+            if await frame.locator('[data-testid="flood-sections"] tbody tr').count() < 2:
+                raise AssertionError("洪水演进的断面表少于 2 行")
+        elif flood_state is None:
+            raise AssertionError("洪水演进既没有结果，也没说明为什么算不出来")
+        result["twin_flood"] = flood_state
+        await frame.locator('[data-testid="flood-stop"]').click()
+        await page.wait_for_timeout(400)
+
+        await frame.evaluate("document.querySelector('[data-testid=sandbox-panel]').open = true")
+        await frame.locator('[data-testid="sandbox-start"]').click()
+        sandbox_state = None
+        for _ in range(30):
+            await page.wait_for_timeout(500)
+            if await frame.locator(".rt-sandbox-summary").count():
+                sandbox_state = "summary"
+                break
+            if await frame.locator('[data-testid="sandbox-unavailable"]').count():
+                sandbox_state = "unavailable"
+                break
+        if sandbox_state is None:
+            raise AssertionError("控制沙盘既没有推演结果，也没说明为什么算不出来")
+        result["twin_sandbox"] = sandbox_state
+        await frame.locator('[data-testid="sandbox-stop"]').click()
+        await page.wait_for_timeout(400)
+
         # 问数：场景里点按钮 → 父窗口开抽屉 → 发问时把画面上下文带给后端。
         # 拦截聊天请求并直接回一个空事件流，既验证了上下文透传，又不真的调模型。
         captured: dict[str, str] = {}

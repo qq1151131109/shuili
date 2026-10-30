@@ -52,7 +52,15 @@ def _inflow(db: Session, site: Site, override: float | None) -> tuple[float, str
     inflow = samples[len(samples) // 2] if samples else float(result["summary"]["mean_inflow_m3s"])
     if result.get("suspect_intervals"):
         warnings.append("入库反推剔除了水位跳变区间，入库过程可能偏平滑。")
-    return max(0.0, inflow), "water-balance-median", warnings
+    if inflow <= 0:
+        # 水位变化解释不了出库，反推不出正的入库流量。以前这里 max(0, …) 直接补零，
+        # 面板上就成了「入库 0 m³/s」的假真值；改成退回平稳假设并说明原因。
+        warnings.append(
+            "反推入库流量不为正（近 6 小时水位变化解释不了当前出库），改按「入库=出库」的平稳假设推演；"
+            "请核对库容曲线、泄流曲线与水位观测是否匹配。"
+        )
+        return math.nan, "steady-assumption-zero", warnings
+    return inflow, "water-balance-median", warnings
 
 
 def rehearse(

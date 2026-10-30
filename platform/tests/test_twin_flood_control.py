@@ -107,3 +107,32 @@ def test_twin_control_sandbox_rejects_bad_mode(client, admin_headers, site_id):
         headers=admin_headers,
     )
     assert res.status_code == 422
+
+
+def test_sandbox_zero_inflow_is_not_reported_as_zero(monkeypatch):
+    """反推不出正入库时不能补零：面板上的「入库 0 m³/s」会被当成真值。"""
+    import math
+
+    from app.services import balance, control_sandbox
+
+    monkeypatch.setattr(
+        balance,
+        "reverse_inflow",
+        lambda db, site, hours=6: {
+            "available": True,
+            "points": [{"inflow_m3s": 0.0}, {"inflow_m3s": 0.0}, {"inflow_m3s": 1.2}],
+            "summary": {"mean_inflow_m3s": 0.4},
+            "suspect_intervals": [],
+        },
+    )
+    inflow, source, warnings = control_sandbox._inflow(None, None, None)
+    assert math.isnan(inflow), "零入库应退回平稳假设，而不是当成 0 推演"
+    assert source == "steady-assumption-zero"
+    assert any("入库" in warning for warning in warnings)
+
+
+def test_sandbox_manual_inflow_wins(monkeypatch):
+    from app.services import control_sandbox
+
+    inflow, source, warnings = control_sandbox._inflow(None, None, 12.5)
+    assert (inflow, source, warnings) == (12.5, "manual", [])
