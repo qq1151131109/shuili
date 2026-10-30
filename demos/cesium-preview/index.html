@@ -3,36 +3,67 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="theme-color" content="#142a2a" />
+  <meta name="theme-color" content="#102b38" />
   <link rel="icon" type="image/svg+xml" href="/cesium-preview/favicon.svg" />
-  <title>山水之间 · Cesium 三维 GIS 预览</title>
+  <title>水库管理平台 · 数字孪生</title>
 </head>
 <body>
-  <main id="scene" aria-label="合成水库三维场景"></main>
+  <main id="scene" aria-label="虚构水库合成三维场景，可拖动旋转和缩放"></main>
+
   <header class="topbar">
-    <a class="back" href="/#/twin" aria-label="返回平台数字孪生">←<span>返回平台</span></a>
-    <div class="brand"><span class="brand-mark">∿</span><div><h1>山水之间</h1><p>CESIUM · 三维 GIS 视觉预览</p></div></div>
-    <div class="source"><span class="status-dot"></span><span>本地场景<span class="source-detail"> / 无实时数据</span></span></div>
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 11 16 4l12 7v15H4V11Z" stroke="currentColor" stroke-width="1.5"/><path d="M9 17c3-3 5 3 8 0s5 3 7 0M9 22c3-3 5 3 8 0s5 3 7 0" stroke="currentColor" stroke-width="1.5"/></svg>
+      <h1>水库管理平台<span class="brand-divider" aria-hidden="true"></span><span>数字孪生</span></h1>
+    </div>
+    <button id="source-button" class="source-button" type="button" aria-expanded="false" aria-controls="source-panel"><span class="source-mark" aria-hidden="true"></span>虚构水库 · 合成场景<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg></button>
+    <a class="back" href="/#/twin"><span aria-hidden="true">←</span> 返回平台</a>
   </header>
-  <section class="scene-caption" aria-label="场景说明"><span class="eyebrow">SYNTHETIC LANDSCAPE / 01</span><h2>一坝山水，<br>纵览库湾。</h2><p>合成地形 · 示意工程 / 非现场实景</p></section>
-  <nav class="views glass" aria-label="预设镜头">
-    <button type="button" class="view active" data-view="overview" aria-pressed="true"><span>01</span>全景</button>
-    <button type="button" class="view" data-view="dam" aria-pressed="false"><span>02</span>大坝</button>
-    <button type="button" class="view" data-view="cove" aria-pressed="false"><span>03</span>库湾</button>
-  </nav>
-  <aside class="tools" aria-label="场景工具">
-    <button id="layers-button" class="tool glass" aria-expanded="false" aria-controls="layers-panel" title="图层">▱<span>图层</span></button>
-    <button id="help-button" class="tool glass" aria-expanded="false" aria-controls="help-panel" title="操作帮助">?<span>帮助</span></button>
-    <button id="reset-button" class="tool glass" title="复位全景">⌂<span>复位</span></button>
+
+  <aside id="objects-panel" class="object-panel glass" aria-labelledby="objects-title">
+    <div class="panel-heading"><h2 id="objects-title">场景对象</h2><button id="objects-collapse" class="icon-button" type="button" aria-label="收起对象列表" title="收起对象列表"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button></div>
+    <p class="panel-intro">选择对象，定位并查看来源</p>
+    <nav class="object-list" aria-label="场景对象列表">
+      <button type="button" class="object-item" data-object="dam" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19 8 5h8l5 14H3Zm4-7h10M9 5l-1 14m7-14 1 14"/></svg></span><span class="object-name">坝体<span>土石坝与坝顶道路</span></span><span class="object-tag">合成</span></button>
+      <button type="button" class="object-item" data-object="gate" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V5h16v15M3 5h18M8 9h8v9H8V9Zm4-4V2M3 21h18"/></svg></span><span class="object-name">闸房<span>闸门与启闭设施</span></span><span class="object-tag">合成</span></button>
+      <button type="button" class="object-item" data-object="level" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 3h5v18h-5V3Zm0 4h3m-3 4h3m-3 4h3M3 17c2-2 3 2 5 0m9 0c2-2 3 2 5 0"/></svg></span><span class="object-name">水位站<span>示意监测点位</span></span><span class="object-tag muted">未接入</span></button>
+      <button type="button" class="object-item" data-object="camera" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 6 13 2-2 7L2 11l1-5Zm13 3 5-1-2 7-5-2M9 15v6m-4 0h9"/></svg></span><span class="object-name">视频监控<span>示意摄像机点位</span></span><span class="object-tag muted">未接入</span></button>
+      <button type="button" class="object-item" data-object="office" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13H4Zm5 0v-6h6v6M8 10h2m4 0h2M2 21h20"/></svg></span><span class="object-name">管理区<span>管理用房与场区</span></span><span class="object-tag">合成</span></button>
+    </nav>
+    <section id="object-details" class="object-details" aria-labelledby="detail-title" hidden>
+      <div class="detail-heading"><span id="detail-kind" class="section-label">对象说明</span><button id="detail-close" class="icon-button" type="button" aria-label="关闭对象详情" title="关闭对象详情">×</button></div>
+      <h3 id="detail-title" tabindex="-1"></h3>
+      <p id="detail-description"></p>
+      <dl class="detail-facts"><dt>模型来源</dt><dd>本地程序合成</dd><dt>空间关系</dt><dd>未与现场测绘配准</dd><dt>业务状态</dt><dd id="detail-status"></dd></dl>
+      <div id="video-unavailable" class="video-unavailable" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v12H3V6Zm12 4 6-3v10l-6-3M3 3l18 18"/></svg><strong>视频未接入</strong><p>当前点位未关联真实视频通道，暂无可调阅画面。</p></div>
+      <p id="detail-note" class="detail-note"></p>
+    </section>
+    <p id="object-hint" class="object-hint">也可直接点选三维场景中的对象</p>
   </aside>
-  <section id="layers-panel" class="popover glass" aria-label="图层设置" hidden><h3>场景图层</h3><label><input type="checkbox" data-layer="terrain" checked />山体地形</label><label><input type="checkbox" data-layer="water" checked />示意库面</label><label><input type="checkbox" data-layer="engineering" checked />工程与道路</label><label><input type="checkbox" data-layer="trees" checked />近景树林</label><label><input type="checkbox" data-layer="labels" />工程标注</label><p>全部为本地合成资产</p></section>
-  <section id="help-panel" class="popover glass" aria-label="操作帮助" hidden><h3>探索这片山水</h3><dl><dt>左键拖动</dt><dd>平移视点</dd><dt>滚轮 / 双指捏合</dt><dd>缩放</dd><dt>右键拖动</dt><dd>缩放视距</dd><dt>中键 / Ctrl + 左键</dt><dd>旋转、俯仰</dd><dt>键盘 1 / 2 / 3</dt><dd>切换镜头</dd><dt>Esc</dt><dd>关闭浮层</dd></dl><p>水位滑杆仅改变示意水面，不是实时水情或调度预演。地形没有现场坐标配准。</p></section>
+  <button id="objects-button" class="objects-open glass" type="button" aria-controls="objects-panel" aria-expanded="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/></svg>场景对象</button>
+
+  <section id="source-panel" class="source-panel glass" aria-labelledby="source-title" hidden>
+    <div class="panel-heading"><h2 id="source-title">场景来源</h2><button id="source-close" class="icon-button" type="button" aria-label="关闭场景来源">×</button></div>
+    <span class="source-badge">独立演示场景</span>
+    <p>此水库为虚构模型。地表使用 AI 生成的正射影像风格纹理，山谷、库面、坝体、建筑与监测点位由本地程序制作，不代表任何实际水库。</p>
+    <dl class="source-facts"><dt>地形与工程</dt><dd>合成资产，非现场实景</dd><dt>水位与设备</dt><dd>演示水面，未接入遥测</dd><dt>平台数据</dt><dd>未关联 · 未空间配准</dd></dl>
+    <p class="source-footnote">水位滑杆仅调整模型水面。不计算库容、洪水或调度结果，不作为调度依据。</p>
+  </section>
+
   <footer class="bottom-bar">
-    <div class="water-control glass"><div class="water-heading"><label for="water-level">水位演示<span>仅示意</span></label><output id="level-output" for="water-level">141.0 <small>m</small></output></div><input id="water-level" type="range" min="131" max="153" step="0.5" value="141" aria-describedby="water-note" /><div class="range-labels"><span>低水位</span><span id="water-note">局部模型相对标高 · 非实测</span><span>高水位</span></div></div>
-    <div class="scene-note"><span>离线渲染 · CesiumJS / WebGL</span><p>未接入影像、DEM 与业务数据</p></div>
+    <div class="toolbar glass">
+      <nav class="views" aria-label="预设镜头"><span class="toolbar-label">视角</span><button type="button" class="view active" data-view="overview" aria-pressed="true">全景</button><button type="button" class="view" data-view="dam" aria-pressed="false">大坝</button><button type="button" class="view" data-view="cove" aria-pressed="false">库湾</button></nav>
+      <div class="water-control"><div class="water-heading"><label for="water-level">演示水位</label><output id="level-output" for="water-level">141.0 <small>m</small></output></div><input id="water-level" type="range" min="131" max="153" step="0.5" value="141" aria-describedby="water-note" /><p id="water-note">模型相对标高 · 非实测</p></div>
+      <nav class="tools" aria-label="场景工具"><button id="layers-button" class="tool" type="button" aria-expanded="false" aria-controls="layers-panel" title="图层"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></svg><span>图层</span></button><button id="help-button" class="tool" type="button" aria-expanded="false" aria-controls="help-panel" title="操作帮助"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.1"/></svg><span>帮助</span></button><button id="reset-button" class="tool" type="button" title="复位全景"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg><span>复位</span></button><button id="fullscreen-button" class="tool" type="button" aria-pressed="false" title="进入全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span id="fullscreen-label">全屏</span></button></nav>
+    </div>
+    <div class="scene-note"><span>虚构水库 · 合成场景 / 非现场实景</span><span>拖动平移 · 滚轮缩放 · 中键旋转</span></div>
   </footer>
-  <div id="loading" role="status"><div class="loader-mark">∿</div><h2>正在展开山水</h2><p id="load-message">载入本地地形与工程纹理</p><div class="loading-line"></div></div>
-  <div id="error" role="alert" hidden><h2>场景暂时无法显示</h2><p id="error-message"></p><button id="retry-button">重新载入</button><a href="/#/twin">返回平台</a></div>
+
+  <section id="layers-panel" class="popover glass" aria-labelledby="layers-title" hidden><h3 id="layers-title">场景图层</h3><label><input type="checkbox" data-layer="terrain" checked />山体地形</label><label><input type="checkbox" data-layer="water" checked />演示库面</label><label><input type="checkbox" data-layer="engineering" checked />工程与道路</label><label><input type="checkbox" data-layer="trees" checked />近景树林</label><label><input type="checkbox" data-layer="labels" />对象标注</label><p>全部为本地合成资产，未与现场空间配准。</p></section>
+  <section id="help-panel" class="popover glass" aria-labelledby="help-title" hidden><h3 id="help-title">操作帮助</h3><dl><dt>左键拖动</dt><dd>平移视点</dd><dt>滚轮 / 双指捏合</dt><dd>缩放</dd><dt>右键拖动</dt><dd>缩放视距</dd><dt>中键 / Ctrl + 左键</dt><dd>旋转、俯仰</dd><dt>键盘 1 / 2 / 3</dt><dd>切换视角</dd><dt>Esc</dt><dd>关闭详情与浮层</dd></dl><p>点选三维对象或左侧列表查看说明；复位可返回全景。演示水位不代表实测水情。</p></section>
+
+  <div id="dashboard-notice" class="dashboard-notice glass" role="status" hidden></div>
+  <div id="loading" role="status"><div class="loader-mark" aria-hidden="true"><span></span><span></span><span></span></div><h2>正在载入三维场景</h2><p id="load-message">加载本地合成地形与工程资产</p><div class="loading-line"></div><p class="loading-source">虚构水库 · 合成场景 · 无实时数据</p></div>
+  <div id="error" role="alert" hidden><h2>场景暂时无法显示</h2><p id="error-message"></p><button id="retry-button" type="button">重新载入</button><a href="/#/twin">返回平台</a></div>
   <script type="module" src="/src/bootstrap.js"></script>
 </body>
 </html>

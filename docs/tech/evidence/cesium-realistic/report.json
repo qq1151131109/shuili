@@ -1,0 +1,14 @@
+{
+  "viewport": "1440x900",
+  "errors": [],
+  "failed_requests": [],
+  "external_requests": [],
+  "camera_switch": true,
+  "water_level": true,
+  "layers": true,
+  "help": true,
+  "object_focus": true,
+  "video_unavailable": true,
+  "desktop_1280": true,
+  "overflow": false
+}

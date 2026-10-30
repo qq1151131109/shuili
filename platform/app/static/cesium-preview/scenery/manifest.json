@@ -12,6 +12,7 @@
   "ny": 449,
   "trees": 11047,
   "sha256": {
+    "ai-orthophoto.png": "7aa54a65620488a4fcfda72deb3c92dbbc97c0a3823f2707354aac883326b0ce",
     "asphalt.jpg": "a635a14bde2a77ba68f9fabe20f726acb792e5b1ed644264d828080c883f53c7",
     "concrete.jpg": "b3034b36ae31af1b7ee36ece1cb0c87d92ca46065af02ccf77c9f5762a0a0e97",
     "riprap.jpg": "dd7f3fc31df490ee08dc56e7bb5f81ec86b8e8613b2bce322162763d52812c00",
@@ -20,6 +21,7 @@
     "tree-1.png": "2147ecf1321de001eca41c83d823795dc8adab3c67ae809118a9d9e35ff50c99",
     "tree-2.png": "31a3f2c7aef37ab13a55608e910525cf6f3af2fd8fa69ad3bf80ce00a8d72e54",
     "trees.json": "291bb2ecef6042679d03924f582450388f08a8d39f24415c9c226fda4b305016",
-    "valley-color.jpg": "c6d320e181158bca6e6dc90cdc2e8946683062bed9b0812e248eb7d7e1bbe633"
-  }
+    "valley-color.jpg": "28e485db4cc9bd09a531e2b9424bb65263a15b153a9c2b6468ba4b1985907a25"
+  },
+  "albedo_source": "GPT Image 2 via dmxapi; AI synthetic orthographic texture, locally masked to mathematical heightfield; not survey imagery"
 }

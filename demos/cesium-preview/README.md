@@ -1,6 +1,6 @@
 # Cesium 三维 GIS 视觉预览
 
-独立、离线交付的 CesiumJS / WebGL 2 场景。绿色山谷、蓝绿色库湾、分格护坡土石坝、坝顶道路、管理建筑与树林均为本项目本地程序生成，页面常驻显示 **“合成地形 · 示意工程 / 非现场实景”**，没有真实站名、影像、DEM、测绘配准或实时业务数据。水位滑杆仅改变模型示意水面，不计算洪水、库容或调度结果。
+独立、离线交付的 CesiumJS / WebGL 2 场景。地表使用 GPT Image 2 生成的正射影像风格纹理，地形、蓝绿色库湾、分格护坡土石坝、坝顶道路、闸房与管理建筑使用真正的三维几何，页面常驻显示 **“虚构水库 · 合成场景 / 非现场实景”**，没有真实站名、影像、DEM、测绘配准或实时业务数据。水位滑杆仅改变模型示意水面，不计算洪水、库容或调度结果。
 
 ## 构建与入口
 
@@ -30,6 +30,7 @@ python3 -m http.server 8798 --directory platform/app/static --bind 127.0.0.1
 - 左键平移、滚轮或双指捏合缩放、中键或 `Ctrl + 左键` 旋转俯仰、右键缩放；帮助按钮提供操作说明。
 - 水位范围 131–153 m，默认 141 m，均为局部模型相对标高。库面用地形三角形与水位平面求交裁剪，坝前边界按上游坡面收束；坝顶模型标高 177 m。
 - 图层开关控制山体、库面、工程道路、近景树林和工程标注；标注默认关闭。`Esc` 关闭浮层。
+- 场景对象列表与三维点选双向定位，支持坝体、闸房、水位站、视频、管理区及取水塔详情。未接入设备/视频保持未接入。
 - 页面显示无实时数据，不调用平台 API，不接收或存储登录令牌，不绑定平台站点。
 
 ## 本地资产与离线机制
@@ -37,11 +38,11 @@ python3 -m http.server 8798 --directory platform/app/static --bind 127.0.0.1
 - `src/main.js` 使用真正的 `@cesium/engine`：`CesiumWidget` / `Primitive` / `MaterialAppearance` / `GeometryPipeline` 渲染，避免引入含动态求值初始化的 Widgets/Knockout 组件；不放宽平台 CSP。本地 ENU 坐标通过数学锚点转至 Cesium ECEF。锚点不是模型实际所在地，页面不展示其经纬度。
 - `src/geometry.mjs` 共享地形采样、网格绕序与水面裁剪逻辑，检查与渲染使用相同函数。
 - `public/scenery/terrain.f32`：385×449 的 Float32 小端高程，172,865 顶点、344,064 三角形；地形延展超出预设镜头视野。
-- `valley-color.jpg`：4096×4096 自制山体颜色纹理；`riprap.jpg`、`concrete.jpg`、`asphalt.jpg` 为细粒纹理。`tree-*.png` 为带透明度树冠，树木采用交叉卡片，`trees.json` 存固定种子生成的 11,047 株位置。
+- `ai-orthophoto.png` 是 GPT Image 2 经 dmxapi 编辑自有数学布局图所得的 2048² 正射风格图，不是测绘成果。`apply_ai_albedo.py` 去除烘焙水域/坝体并依据高程处理岸边，输出 4096² `valley-color.jpg`。放大不增加原始细节。近景改用批处理实体树冠，最多620棵，不再渲染交叉树卡片。
 - 库面是独立的着色三角网，带细微颜色变化；水位滑杆重建裁剪网格，图层关闭状态保持。
 - 未启用 globe、默认底图、Ion、在线 terrain、地理编码、天空盒或远程地图。设置空 Ion token；`CESIUM_BASE_URL` 固定 `/cesium-preview/cesium/`，页面无 CDN、远程字体或运行时外链。
 - 构建复制 Cesium 的完整 `Workers/`、`Assets/`、`Widgets/`、`ThirdParty/`，不复制 SampleData、Apps、源码或未压缩示例；附带 Cesium 和依赖许可证以及第三方清单。
-- `requestRenderMode` 降低静止画面的重绘开销；有效像素倍率上限 1.5，使用 FXAA。没有业务轮询、服务工作线程或后台在线请求。
+- `requestRenderMode` 降低静止画面的重绘开销；有效像素倍率上限 1.5，使用 FXAA；水面以8fps上限更新，隐藏页和减少动态偏好停止更新。没有业务轮询、服务工作线程或后台在线请求。
 
 资产重生成仅在修改山谷或贴图算法时需要。使用 Python 3.11+，已验证 Pillow 13.0.0 / NumPy 2.4.3：
 
@@ -50,6 +51,7 @@ python3 -m http.server 8798 --directory platform/app/static --bind 127.0.0.1
 python3 -m venv .venv
 .venv/bin/pip install numpy==2.4.3 pillow==13.0.0
 .venv/bin/python scripts/generate_assets.py
+.venv/bin/python scripts/apply_ai_albedo.py
 npm run check
 npm run build
 ```
@@ -71,8 +73,8 @@ npm run build
 
 ## 已知边界
 
-这是着重桌面构图的可交付预览，尚不是现场三维成果或专业 GIS 编辑器。树冠为交叉卡片，近距离可见卡片特征；水面为示意材质，没有屏幕空间山体倒影、流体或波浪模拟；建筑与道路为概化模型。自由相机可移动到模型边界或地形下方，预设镜头用来恢复构图。弱 GPU / 软件 WebGL 可能加载较慢，需支持 WebGL 2 与硬件加速。页面初始化异常会明确显示错误和重载出口。
+这是着重桌面构图的可交付预览，尚不是现场三维成果或专业 GIS 编辑器。远景林冠是正射风格纹理，低角度及近距离仍有平面拉伸；近景树冠为简化几何；水面为示意材质，没有屏幕空间山体倒影、流体或波浪模拟；建筑与道路为概化模型。相机有地表高度约束，模型边界仍可触及，预设镜头用来恢复构图。弱 GPU / 软件 WebGL 可能加载较慢，需支持 WebGL 2 与硬件加速。页面初始化异常会明确显示错误和重载出口。
 
 ## 第三方许可
 
-见 `THIRD-PARTY-NOTICES.txt`，构建后同名文件在入口目录。CesiumJS Apache-2.0 原文在 `cesium/LICENSE.md`，上游第三方清单在 `cesium/ThirdParty*.json`，依赖许可原文在 `cesium/licenses/`。Vite MIT，仅用于构建。所有场景资产由本工程生成，没有采集或复制外部影像、DEM、站址或第三方模型；本说明不为项目自有代码/资产另行授予许可。
+见 `THIRD-PARTY-NOTICES.txt`，构建后同名文件在入口目录。CesiumJS Apache-2.0 原文在 `cesium/LICENSE.md`，上游第三方清单在 `cesium/ThirdParty*.json`，依赖许可原文在 `cesium/licenses/`。Vite MIT，仅用于构建。所有场景资产由本工程生成，AI地表纹理来源已列在manifest及许可说明中，没有复制地图厂商影像、DEM、站址或第三方模型；本说明不为项目自有代码/资产另行授予许可。

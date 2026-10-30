@@ -18,11 +18,15 @@ License: MIT. Its installed license is copied into cesium/licenses/ at build.
 Node package dependency versions and integrity hashes are recorded in package-lock.json.
 
 SCENE ASSETS
-All terrain elevation fields, textures, vegetation cutouts and placements, and
-engineering geometry in this preview are deterministically generated locally by
-this project. They are synthetic illustrations, not survey, photogrammetry,
+Terrain elevation fields, geometry and vegetation placements are generated locally.
+The ai-orthophoto.png albedo was generated with GPT Image 2 through dmxapi from
+an original mathematical layout guide, then locally masked and projected onto
+the synthetic heightfield. The generation service is not used at runtime.
+These assets are synthetic illustrations, not survey, photogrammetry, actual
 aerial imagery, hydraulic simulation or real business/monitoring data. They do
-not depict a named reservoir. This notice does not grant a separate open-source
+not depict a named reservoir. AI output is not warranted to be exclusive or
+free from third-party rights; external distribution requires applicable service
+terms and asset review. This notice does not grant a separate open-source
 license to the project's own code or generated assets; the repository owner's
 terms apply.
 

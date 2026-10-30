@@ -6,4 +6,5 @@ function report(error) {
 }
 window.addEventListener('error', event => report(event.error || event.message))
 window.addEventListener('unhandledrejection', event => report(event.reason))
+import('./dashboard.js').catch(report)
 import('./main.js').catch(report)
