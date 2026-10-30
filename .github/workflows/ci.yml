@@ -106,3 +106,13 @@ jobs:
       - name: Offline field inspection
         working-directory: platform
         run: python scripts/e2e_offline_field.py
+      # 同一账号多标签同时断网填报/联网同步：共享队列与草稿，幂等 ID 必须在
+      # 入队时新铸，服务端每个 client_uuid 只能落一条。
+      - name: Offline multi-tab inspection
+        working-directory: platform
+        run: python scripts/e2e_offline_multitab.py
+      # localStorage 写满时的兜底：真实配额打满，在线可用、断网保存被明确
+      # 拒绝且内容保留，释放空间后可恢复。
+      - name: Offline quota fallback
+        working-directory: platform
+        run: python scripts/e2e_offline_quota.py

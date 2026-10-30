@@ -17,7 +17,7 @@ import type { RecordDraft, RecordEditorHandle } from './RecordEditor';
 import { inspectionFilters, latestRecords, matchesTaskFilter, safePhotoUrl, taskListParams, taskStatusMeta, taskStatusOptions, uniqueTasks } from './helpers';
 import {
   appendQueue, claimQueueItem, deleteDraft, exportQueue, isNetworkError,
-  readCache, readDraft, readQueue, readQueueSummary, readUnclaimedQueue, writeCache, writeDraft,
+  readCache, readDraft, readQueue, readQueueSummary, readUnclaimedQueue, uuid, writeCache, writeDraft,
 } from './offline';
 import type { InspectionCache, InspectionScope } from './offline';
 import { syncInspectionQueue } from './sync';
@@ -261,13 +261,17 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     if (draft.status === 'abnormal' && !draft.note?.trim()) throw new Error('请填写异常说明');
     const point = routePoints.find((item) => item.id === draft.point_id);
     if (!point) throw new Error('点位不属于当前任务路线，请重新确认');
+    // 幂等 ID 在入队这一刻新铸：草稿按 (用户,水库,任务) 分区，同一账号开两个
+    // 标签页会共享同一份草稿；沿用草稿里的 uuid 会让第二条保存被队列判重拒掉，
+    // 或在联网后被服务端幂等吞掉。队列项自身仍保持 uuid 不变，重试语义不受影响。
+    const clientUuid = uuid();
     if (!await appendQueue({
       owner_id: scope.userId, site_id: scope.siteId, task_id: draft.task_id, point_id: draft.point_id, point_name: point.name,
-      client_uuid: draft.client_uuid, status: draft.status, note: draft.note?.trim() || '',
+      client_uuid: clientUuid, status: draft.status, note: draft.note?.trim() || '',
       photo_data: draft.photo_data, photo_url: '', lon: draft.location?.lon ?? null, lat: draft.location?.lat ?? null,
       recorded_at: new Date().toISOString(), create_hazard: draft.status === 'abnormal' && Boolean(draft.create_hazard),
     })) throw new Error('本地队列写入失败，记录尚未保存；草稿与照片仍保留，请重试');
-    // 成功入队后才能清理草稿；每次同步仍使用同一 uuid。
+    // 成功入队后才能清理草稿；后续同步与重试都使用入队时铸好的 uuid。
     const removed = deleteDraft(scope, draft.task_id);
     if (!removed) setDraftWarning('记录已保存到队列，但旧草稿清理失败；重试将继续使用同一幂等标识。');
     if (signal.aborted) return true;
@@ -276,7 +280,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     message.success('记录与照片已保存到本机队列');
     const next = routePoints.find((item) => item.id !== draft.point_id && !byPoint.has(item.id) && !readQueue(scope).some((queued) => queued.task_id === draft.task_id && queued.point_id === item.id));
     setContinuePoint(next?.id);
-    await sync(draft.client_uuid);
+    await sync(clientUuid);
     return true;
   }
 

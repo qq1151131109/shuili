@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -13,6 +14,7 @@ from app.models import (
     AuditLog,
     Hazard,
     InspectionPoint,
+    InspectionRecord,
     InspectionRoute,
     InspectionTask,
     Site,
@@ -260,6 +262,48 @@ def test_overdue_records_accept_legacy_queue_without_start(client, inspection_sc
         hazards = db.scalars(select(Hazard).where(Hazard.task_id == task_id)).all()
         assert len(hazards) == 1
         assert hazards[0].description == "巡检发现异常"
+
+
+def test_concurrent_same_client_uuid_keeps_exactly_one_record(client, inspection_scope):
+    """两个离线终端同时同步同一条记录：预检会同时放行，靠唯一索引兜底成幂等。
+
+    顺序重复（先 201 后 200）上面已覆盖；这里用线程栅栏制造真实的并发窗口，
+    断言无论交错如何，服务端只落一条、且每个终端都拿到同一条记录的幂等响应。
+    """
+    scope = inspection_scope
+    task_id = add_task(scope)
+    path = f"/api/inspection/tasks/{task_id}/records"
+    shared_uuid = uuid4().hex
+    payload = {
+        "point_id": scope.points[0], "status": "normal", "note": "并发重复提交",
+        "client_uuid": shared_uuid,
+    }
+    workers = 4
+    barrier = threading.Barrier(workers)
+    results: list = [None] * workers
+
+    def submit(index: int) -> None:
+        barrier.wait(timeout=10)
+        results[index] = client.post(path, json=payload, headers=scope.headers["inspector"])
+
+    threads = [threading.Thread(target=submit, args=(index,)) for index in range(workers)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert all(result is not None for result in results), results
+
+    statuses = sorted(result.status_code for result in results)
+    assert statuses == [200, 200, 200, 201], [(r.status_code, r.text[:120]) for r in results if r]
+    record_ids = {result.json()["id"] for result in results}
+    assert len(record_ids) == 1, record_ids
+
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(InspectionRecord).where(InspectionRecord.client_uuid == shared_uuid)
+        ).all()
+        assert len(rows) == 1
+        assert db.get(InspectionTask, task_id).status == "done"
 
 
 @pytest.mark.parametrize("params", [

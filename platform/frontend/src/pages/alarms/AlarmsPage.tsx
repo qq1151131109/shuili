@@ -169,7 +169,7 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
   ];
   return <div className="page-wrap alarm-workbench alarm-density">
     <PageHeader title="预警" description="触发、通知、确认、关闭全过程留痕" extra={<Space wrap>
-      <Button icon={<SoundOutlined />} type={soundOn ? 'primary' : 'default'} onClick={() => { const next = !soundOn; setSoundOn(next); setSoundError(undefined); lastSound.current = ''; localStorage.setItem('ros_alarm_sound', next ? '1' : '0'); }}>{soundOn ? '声音提醒已开' : '开启声音提醒'}</Button>
+      <Button icon={<SoundOutlined />} type={soundOn ? 'primary' : 'default'} onClick={() => { const next = !soundOn; setSoundOn(next); setSoundError(undefined); lastSound.current = ''; try { localStorage.setItem('ros_alarm_sound', next ? '1' : '0'); } catch { /* 配额满只影响下次记忆，不打断本次提醒 */ } }}>{soundOn ? '声音提醒已开' : '开启声音提醒'}</Button>
       <Button icon={<DownloadOutlined />} disabled={!rows.length} onClick={() => exportCsv('预警已加载记录.csv', ['ID', '级别', '测站', '内容', '触发值', '触发时间', '状态'], rows.map((row) => [row.id, levelMeta[row.level]?.label, stationName(row), row.message, valueText(row), formatBusinessTime(row.triggered_at), statusMeta[row.status]?.label]))}>导出已加载记录</Button>
     </Space>} />
     <QueryFailure label="全库历史统计查询" query={stats} />
