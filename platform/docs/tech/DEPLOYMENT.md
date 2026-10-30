@@ -125,7 +125,7 @@ make twin     # 构建到 platform/app/static/twin/，并生成合成底板 stat
 make cesium-preview   # 构建到 platform/app/static/cesium-preview/（约 56MB 地形与影像资源）
 ```
 
-包含 `/cesium-preview/`（合成场景）与 `/cesium-preview/real.html`（美国 Fontana Dam，USGS 3DEP + NAIP 公开数据，页面常驻署名）两个入口；构建与运行均不联网、不显示实时业务读数。资源随静态目录交付，目标机无需 Node 环境。
+包含 `/cesium-preview/`（合成场景）与 `/cesium-preview/real.html`（瑞士罗桑大坝，swissALTI3D 0.5 m + SWISSIMAGE 10 cm 公开数据，页面常驻 swisstopo 署名）两个入口；构建与运行均不联网、不显示实时业务读数。真实数据页启动时按 GPU `MAX_TEXTURE_SIZE` 自动降低影像纹理，4096/2048 显卡也能打开。资源随静态目录交付，目标机无需 Node 环境。
 
 React 构建不引入 CDN、远程字体或外部运行时资源，API 使用同源 `/api`，附件使用作用域附件 Cookie 鉴权。上线前需在真实浏览器检查 CSP、资源 404 和站点切换数据隔离。
 

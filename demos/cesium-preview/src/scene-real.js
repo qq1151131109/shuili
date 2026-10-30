@@ -8,10 +8,10 @@ const asset = name => `${base}scenery/real/${name}`
 const color = hex => C.Color.fromCssColorString(hex)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-let viewer, meta, field, water, terrain, waterMesh, waterMaterial, sceneFailed = false
+let viewer, meta, field, water, waterMaterial, sceneFailed = false
 const groups = { terrain: [], water: [], labels: [] }
 const images = new Map()
-let frame, inverseFrame, half, count, origin
+let frame, inverseFrame, half, count, waterCount, waterField, origin
 
 const point = (x, y, z) => C.Matrix4.multiplyByPoint(frame, new C.Cartesian3(x, y, z), new C.Cartesian3())
 
@@ -20,6 +20,8 @@ function node(id) { return document.getElementById(id) }
 function geometry(data) {
   const attributes = {
     position: new C.GeometryAttribute({
+      // MaterialAppearance's default shader expects Cesium's high/low precision
+      // position attributes, so local vertices stay double here.
       componentDatatype: C.ComponentDatatype.DOUBLE,
       componentsPerAttribute: 3, values: new Float64Array(data.positions),
     }),
@@ -106,20 +108,56 @@ function buildTerrain(grid) {
       uv[n++] = 1 - j / (count - 1)
     }
   }
+  // The dam face is a near-vertical heightfield: a plan-view photo draped over it
+  // stretches the crest strip into vertical streaks. Split those steep cells into
+  // a separate concrete-coloured mesh instead of sampling the ortho there.
+  const face = { positions: [], uv: [], indices: [] }
+  const level = meta.lake_surface_m
+  const dam = meta.objects.find(o => o.id === 'dam')
+  const upstream = meta.pool_side?.upstream || [0, 1]
+  const spacing = 2 * half / (count - 1)
+  const pushFace = (a, b, c) => {
+    const start = face.positions.length / 3
+    for (const vertex of [a, b, c]) face.positions.push(vertex[0], vertex[1], vertex[2])
+    face.uv.push(0, 0, 1, 0, 0, 1)
+    face.indices.push(start, start + 1, start + 2)
+  }
   for (let j = 0; j < count - 1; j++) {
     for (let i = 0; i < count - 1; i++) {
       const k = j * count + i
+      const x0 = -half + i / (count - 1) * 2 * half
+      const x1 = -half + (i + 1) / (count - 1) * 2 * half
+      const y1 = half - j / (count - 1) * 2 * half
+      const y0 = half - (j + 1) / (count - 1) * 2 * half
+      const z00 = grid[k], z10 = grid[k + 1], z01 = grid[k + count], z11 = grid[k + count + 1]
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+      const dx = cx - dam.x, dy = cy - dam.y
+      const side = dx * upstream[0] + dy * upstream[1]
+      const along = dx * (-upstream[1]) + dy * upstream[0]
+      const steep = Math.hypot(z10 - z00, z01 - z00) / spacing
+      const midZ = (z00 + z10 + z01 + z11) / 4
+      const inCorridor = Math.abs(side) < 50 && Math.abs(along) < 105
+      const isFace = inCorridor && (
+        (steep > 0.45 && midZ > level - 40 && midZ < level + 5)
+        || (steep > 0.25 && midZ > level - 75 && midZ <= level - 36
+            && Math.abs(side) < 55 && along > -110 && along < 60)
+      )
+      if (isFace) {
+        pushFace([x0, y1, z00], [x1, y1, z10], [x0, y0, z01])
+        pushFace([x1, y1, z10], [x1, y0, z11], [x0, y0, z01])
+        continue
+      }
       indices[t++] = k; indices[t++] = k + 1; indices[t++] = k + count
       indices[t++] = k + 1; indices[t++] = k + count + 1; indices[t++] = k + count
     }
   }
-  return { positions, uv, indices }
+  return { positions, uv, indices: indices.subarray(0, t), face }
 }
 
 /** Flood fill the pool from the lake seed, then clip its triangles at the water plane. */
-function lakeMesh(grid, level) {
-  const seedX = Math.round((meta.lake_seed.x + half) / (2 * half) * (count - 1))
-  const seedY = Math.round((half - meta.lake_seed.y) / (2 * half) * (count - 1))
+function lakeMesh(grid, n, level) {
+  const seedX = Math.round((meta.lake_seed.x + half) / (2 * half) * (n - 1))
+  const seedY = Math.round((half - meta.lake_seed.y) / (2 * half) * (n - 1))
   // A plain flood fill leaks past the crest into the tailwater. Keep the pool on
   // the upstream side of the dam axis; a horizontal cut would be wrong wherever
   // the valley does not run north-south, so the axis comes from the asset's
@@ -127,28 +165,32 @@ function lakeMesh(grid, level) {
   const dam = meta.objects.find(o => o.id === 'dam')
   const upstream = meta.pool_side?.upstream || [0, 1]
   const axisOffset = -25
-  const reached = new Uint8Array(count * count)
-  const stack = [seedY * count + seedX]
+  const edge = 3
+  const reached = new Uint8Array(n * n)
+  const stack = [seedY * n + seedX]
   reached[stack[0]] = 1
   while (stack.length) {
     const index = stack.pop()
-    const row = (index / count) | 0, col = index - row * count
+    const row = (index / n) | 0, col = index - row * n
     const visit = (next) => {
       if (reached[next] || grid[next] > level) return
-      const nextRow = (next / count) | 0, nextCol = next % count
-      const y = half - nextRow / (count - 1) * 2 * half
-      const x = -half + nextCol / (count - 1) * 2 * half
+      const nextRow = (next / n) | 0, nextCol = next % n
+      // Stop short of the data rim: the shader fades the last few percent so the
+      // pool does not end in a straight table edge against the sky.
+      if (nextRow < edge || nextCol < edge || nextRow > n - 1 - edge || nextCol > n - 1 - edge) return
+      const y = half - nextRow / (n - 1) * 2 * half
+      const x = -half + nextCol / (n - 1) * 2 * half
       if ((x - dam.x) * upstream[0] + (y - dam.y) * upstream[1] < axisOffset) return
       reached[next] = 1
       stack.push(next)
     }
     if (col > 0) visit(index - 1)
-    if (col < count - 1) visit(index + 1)
-    if (row > 0) visit(index - count)
-    if (row < count - 1) visit(index + count)
+    if (col < n - 1) visit(index + 1)
+    if (row > 0) visit(index - n)
+    if (row < n - 1) visit(index + n)
   }
   const positions = [], uv = [], indices = []
-  const clip = (poly, inside, cut) => {
+  const clip = (poly, inside) => {
     const out = []
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i], b = poly[(i + 1) % poly.length]
@@ -161,22 +203,22 @@ function lakeMesh(grid, level) {
     }
     return out
   }
-  for (let j = 0; j < count - 1; j++) {
-    for (let i = 0; i < count - 1; i++) {
-      const k = j * count + i
-      if (!(reached[k] || reached[k + 1] || reached[k + count] || reached[k + count + 1])) continue
-      const x0 = -half + i / (count - 1) * 2 * half
-      const x1 = -half + (i + 1) / (count - 1) * 2 * half
-      const y0 = half - (j + 1) / (count - 1) * 2 * half
-      const y1 = half - j / (count - 1) * 2 * half
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < n - 1; i++) {
+      const k = j * n + i
+      if (!(reached[k] || reached[k + 1] || reached[k + n] || reached[k + n + 1])) continue
+      const x0 = -half + i / (n - 1) * 2 * half
+      const x1 = -half + (i + 1) / (n - 1) * 2 * half
+      const y0 = half - (j + 1) / (n - 1) * 2 * half
+      const y1 = half - j / (n - 1) * 2 * half
       const corners = {
         a: [x0, y1, grid[k]], b: [x1, y1, grid[k + 1]],
-        c: [x0, y0, grid[k + count]], d: [x1, y0, grid[k + count + 1]],
+        c: [x0, y0, grid[k + n]], d: [x1, y0, grid[k + n + 1]],
       }
-      const wet = [reached[k], reached[k + 1], reached[k + count], reached[k + count + 1]]
+      const wet = [reached[k], reached[k + 1], reached[k + n], reached[k + n + 1]]
       const triangles = [[corners.a, corners.b, corners.c, [0, 1, 2]], [corners.b, corners.d, corners.c, [1, 3, 2]]]
       for (const [p0, p1, p2, idx] of triangles) {
-        if (!idx.some(n => wet[n])) continue
+        if (!idx.some(n2 => wet[n2])) continue
         const poly = clip([p0, p1, p2], p => p[2] <= level)
         if (poly.length < 3) continue
         const start = positions.length / 3
@@ -184,7 +226,7 @@ function lakeMesh(grid, level) {
           positions.push(p[0], p[1], level + 0.04)
           uv.push((p[0] + half) / (2 * half), (p[1] + half) / (2 * half))
         }
-        for (let n = 1; n < poly.length - 1; n++) indices.push(start, start + n, start + n + 1)
+        for (let m = 1; m < poly.length - 1; m++) indices.push(start, start + m, start + m + 1)
       }
     }
   }
@@ -206,7 +248,7 @@ function waterAppearance() {
 function makeWaterMaterial() {
   return new C.Material({ fabric: {
     type: 'PublicLake',
-    uniforms: { phase: 0, shoreDistance: images.get('shore'), shoreMax: meta.shore_distance?.max_m || 120 },
+    uniforms: { shoreDistance: images.get('shore'), shoreMax: meta.shore_distance?.max_m || 120 },
     source: `
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -224,24 +266,30 @@ function makeWaterMaterial() {
         // The DEM stores the flat water surface rather than bathymetry, so the
         // shallow tint uses distance to the recorded shoreline instead of depth.
         float offshore = texture(shoreDistance, surface.st).r * shoreMax;
-        float shore = 1.0 - smoothstep(0.0, 60.0, offshore);
+        float shore = 1.0 - smoothstep(0.0, 24.0, offshore);
         vec2 p = surface.st * 3600.0;
-        float ripple = sin(p.x * 0.05 + phase) * sin(p.y * 0.043 - phase * 0.8);
-        float speck = noise(p * 0.02 + phase * 0.6);
-        vec3 deep = vec3(0.062, 0.115, 0.142);
-        vec3 shallow = vec3(0.135, 0.205, 0.180);
+        float ripple = sin(p.x * 0.05) * sin(p.y * 0.043);
+        float speck = noise(p * 0.02);
+        vec3 deep = vec3(0.058, 0.108, 0.135);
+        vec3 shallow = vec3(0.115, 0.175, 0.165);
         vec3 sky = vec3(0.420, 0.480, 0.500);
-        vec3 body = mix(deep, shallow, shore * 0.8);
+        vec3 body = mix(deep, shallow, shore * 0.7);
         body = mix(body, body * 1.15, speck * 0.4);
         vec3 viewDirection = normalize(surface.positionToEyeEC);
         float viewCosine = clamp(abs(dot(normalize(surface.normalEC), viewDirection)), 0.0, 1.0);
         float fresnel = pow(1.0 - viewCosine, 3.0);
         body = mix(body, sky, 0.14 + fresnel * 0.55);
         body += ripple * 0.004;
-        float glint = pow(max(0.0, sin((p.x + p.y) * 0.012 + phase)), 22.0) * 0.012;
+        float glint = pow(max(0.0, sin((p.x + p.y) * 0.012)), 22.0) * 0.012;
         // Cesium writes this material straight to the framebuffer without tone
         // mapping, so values authored for linear light must be lifted to read as water.
-        m.diffuse = clamp(body * 1.95 + glint, vec3(0.06), vec3(0.62));
+        vec3 shade = clamp(body * 1.95 + glint, vec3(0.06), vec3(0.62));
+        // The bounded data block stops mid-lake. Fade the outer band into the sky
+        // colour so the pool does not end in a straight table edge.
+        float rim = max(abs(surface.st.s * 2.0 - 1.0), abs(surface.st.t * 2.0 - 1.0));
+        float edge = smoothstep(0.90, 0.995, rim);
+        vec3 haze = vec3(0.66, 0.75, 0.79);
+        m.diffuse = mix(shade, haze, edge * 0.92);
         m.specular = 0.0;
         m.alpha = 1.0;
         return m;
@@ -254,13 +302,72 @@ function rebuildWater(level) {
     viewer.scene.primitives.remove(water)
     groups.water = []
   }
-  const data = lakeMesh(field, level)
+  const data = lakeMesh(waterField, waterCount, level)
   if (!data.indices.length) return
   if (!waterMaterial) waterMaterial = makeWaterMaterial()
-  waterMesh = data
   water = addMesh(data, waterAppearance(), 'water')
   if (water) water.show = node('layers-panel')?.querySelector('[data-layer="water"]')?.checked ?? true
   viewer.scene.requestRender()
+}
+
+/**
+ * The crest road is the brightest strip in the ortho. It is painted concrete in
+ * the albedo (otherwise the plan-view strip stretches into vertical streaks down
+ * the dam face), then re-stated here as a clean 6 m ribbon along the detected
+ * centreline. Simplified representation, not a road survey.
+ */
+function buildCrestRoad(points, width) {
+  const positions = [], uv = [], indices = []
+  const halfWidth = width / 2
+  for (let i = 0; i < points.length; i++) {
+    const prev = points[Math.max(0, i - 1)], next = points[Math.min(points.length - 1, i + 1)]
+    let tx = next[0] - prev[0], ty = next[1] - prev[1]
+    const length = Math.hypot(tx, ty) || 1
+    tx /= length; ty /= length
+    const nx = -ty, ny = tx
+    const [x, y, z] = points[i]
+    positions.push(x + nx * halfWidth, y + ny * halfWidth, z + 0.32)
+    positions.push(x - nx * halfWidth, y - ny * halfWidth, z + 0.32)
+    uv.push(0, i / (points.length - 1), 1, i / (points.length - 1))
+    if (i < points.length - 1) {
+      const k = i * 2
+      indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
+    }
+  }
+  return { positions, uv, indices }
+}
+
+function crestRoadAppearance() {
+  // A custom st-based shader on this small ribbon made Cesium paint long vertical
+  // streaks across the dam face, so the road is a plain light concrete colour.
+  return new C.MaterialAppearance({
+    material: C.Material.fromType('Color', { color: color('#9d9d95') }),
+    translucent: false, flat: true, closed: false,
+    faceForward: true, renderState: { cull: { enabled: false } },
+  })
+}
+
+let highlight
+function clearHighlight() {
+  if (!highlight) return
+  viewer.entities.remove(highlight)
+  highlight = undefined
+  viewer.scene.requestRender()
+}
+
+function setHighlight(object) {
+  clearHighlight()
+  highlight = viewer.entities.add({
+    position: point(object.position[0], object.position[1], object.position[2] + 1),
+    ellipse: {
+      semiMajorAxis: 36, semiMinorAxis: 36,
+      height: object.position[2] + 1,
+      material: color('#8fd3e82e'),
+      outline: true,
+      outlineColor: color('#8fd3e8cc'),
+      outlineWidth: 2,
+    },
+  })
 }
 
 const views = {
@@ -272,6 +379,7 @@ const views = {
 function setView(name, initial = false) {
   const view = views[name]
   if (!view) return
+  clearHighlight()
   viewer.camera.flyToBoundingSphere(new C.BoundingSphere(point(...view.target), 1), {
     duration: initial || reducedMotion ? 0 : 1.5,
     offset: new C.HeadingPitchRange(C.Math.toRadians(view.heading), C.Math.toRadians(view.pitch), view.range),
@@ -319,15 +427,28 @@ const OBJECT_TEXT = {
   overlook: { name: '坝区观景台', kind: '管理设施', description: '西坝肩高处的观景与停车区域。' },
 }
 
+// Per-object framing: upstream objects are viewed from the lake, everything at
+// the dam or on the tailwater is viewed from downstream/above so the gorge does
+// not hide the target. Ranges are close enough that the object fills the frame.
+const FOCUS = {
+  dam: { heading: 218, pitch: -17, range: 430 },
+  spillway: { heading: 215, pitch: -21, range: 360 },
+  powerhouse: { heading: 222, pitch: -16, range: 460 },
+  switchyard: { heading: 222, pitch: -17, range: 310 },
+  intake: { heading: 38, pitch: -21, range: 360 },
+  overlook: { heading: 300, pitch: -17, range: 380 },
+}
+
 function focusObject(id) {
   const object = objects[id]
   if (!object) return
-  const target = [...object.position]
-  target[2] = Math.max(target[2], 400) + 8
+  const spec = FOCUS[id] || { heading: 218, pitch: -18, range: 500 }
+  const target = [object.position[0], object.position[1], object.position[2] + 2]
   viewer.camera.flyToBoundingSphere(new C.BoundingSphere(point(...target), 1), {
     duration: reducedMotion ? 0 : 1.2,
-    offset: new C.HeadingPitchRange(C.Math.toRadians(340), C.Math.toRadians(-24), 760),
+    offset: new C.HeadingPitchRange(C.Math.toRadians(spec.heading), C.Math.toRadians(spec.pitch), spec.range),
   })
+  setHighlight(object)
   document.querySelectorAll('[data-view]').forEach(el => {
     el.classList.remove('active')
     el.setAttribute('aria-pressed', 'false')
@@ -354,6 +475,7 @@ function bindEvents() {
     viewer.scene.canvas.style.cursor = pickObject(event.endPosition) ? 'pointer' : ''
   }, C.ScreenSpaceEventType.MOUSE_MOVE)
   window.addEventListener('reservoir:focus', event => focusObject(event.detail?.id))
+  window.addEventListener('reservoir:clear', clearHighlight)
 
   document.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', () => setView(el.dataset.view)))
   for (const name of ['layers', 'help']) {
@@ -386,7 +508,11 @@ function bindEvents() {
       document.querySelectorAll('.popover').forEach(p => { p.hidden = true })
       document.querySelectorAll('[aria-controls]').forEach(b => b.setAttribute('aria-expanded', 'false'))
     }
-    if (['INPUT', 'BUTTON', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return
+    // Buttons keep focus after a click; only text entry and the slider should
+    // swallow the 1/2/3 view shortcuts.
+    const active = document.activeElement
+    const tag = active?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable) return
     const key = { '1': 'overview', '2': 'dam', '3': 'lake' }[event.key]
     if (key) setView(key)
   })
@@ -420,49 +546,72 @@ function fail(error) {
   document.documentElement.dataset.sceneReady = 'false'
 }
 
-async function loadImage(name) {
-  const image = new Image()
-  image.src = asset(name)
-  await image.decode()
-  return image
+/** Downscale the ortho before upload when the GPU cannot take 8192². */
+function fitImage(image, limit) {
+  const side = Math.min(image.width, image.height, limit)
+  if (side >= image.width && side >= image.height) return image
+  const canvas = document.createElement('canvas')
+  canvas.width = side
+  canvas.height = side
+  const context = canvas.getContext('2d')
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(image, 0, 0, side, side)
+  return canvas
+}
+
+function loadImage(name, onProgress) {
+  if (!onProgress) {
+    const image = new Image()
+    image.src = asset(name)
+    return image.decode().then(() => image)
+  }
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('GET', asset(name))
+    request.responseType = 'blob'
+    request.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total)
+    }
+    request.onload = () => {
+      const url = URL.createObjectURL(request.response)
+      const image = new Image()
+      image.onload = () => { URL.revokeObjectURL(url); resolve(image) }
+      image.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`${name} 无法解码`)) }
+      image.src = url
+    }
+    request.onerror = () => reject(new Error(`${name} 下载失败`))
+    request.send()
+  })
 }
 
 async function start() {
   C.Ion.defaultAccessToken = ''
   meta = await (await fetch(asset('meta.json'))).json()
   half = meta.half_m
-  const [demBuffer, ortho, shore] = await Promise.all([
-    fetch(asset(meta.dem.file)).then(r => r.arrayBuffer()),
-    loadImage(meta.ortho.file),
-    meta.shore_distance ? loadImage(meta.shore_distance.file) : Promise.resolve(null),
-  ])
-  const stored = new Float32Array(demBuffer)
-  const target = meta.grid.size
   const params = new URLSearchParams(location.search)
-  const render = Math.max(128, Math.min(target, Number(params.get('res')) || 1024))
-  count = render
-  field = resampleGrid(stored, target, render)
+  const loadMessage = node('load-message')
 
   origin = C.Cartesian3.fromDegrees(meta.center.lon, meta.center.lat, 0)
   frame = C.Transforms.eastNorthUpToFixedFrame(origin)
   inverseFrame = C.Matrix4.inverseTransformation(frame, new C.Matrix4())
-  images.set('ortho', ortho)
-  if (shore) images.set('shore', shore)
 
+  // Create the widget first so the texture budget can follow the actual GPU limit
+  // instead of failing outright on a 4096-max machine.
   viewer = new C.CesiumWidget('scene', {
     globe: false, baseLayer: false, skyBox: false, skyAtmosphere: false, sun: false, moon: false,
     animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false,
     sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, infoBox: false,
     selectionIndicator: false,
+    scene3DOnly: true,
     requestRenderMode: true, maximumRenderTimeChange: Infinity, shadows: false,
-    contextOptions: { webgl: { alpha: true, antialias: true, preserveDrawingBuffer: true } },
+    contextOptions: { webgl: { alpha: true, antialias: true } },
     creditContainer: document.createElement('div'),
   })
   const scene = viewer.scene
-  scene.backgroundColor = color('#a8bfc9')
+  scene.backgroundColor = C.Color.TRANSPARENT
   scene.fog.enabled = false
-  scene.postProcessStages.fxaa.enabled = true
-  viewer.resolutionScale = Math.min(window.devicePixelRatio, 1.5)
+  scene.postProcessStages.fxaa.enabled = false
+  viewer.resolutionScale = Math.min(window.devicePixelRatio, 1.25)
   // Relief is baked into the albedo as a cartographic hillshade, so the terrain is
   // drawn unlit. A second dynamic light on top of the aerial photo made steep,
   // canopy-rough slopes streak vertically and look painted.
@@ -475,13 +624,45 @@ async function start() {
   scene.screenSpaceCameraController.maximumZoomDistance = 9000
   scene.screenSpaceCameraController.enableCollisionDetection = false
 
-  const terrainMaterial = C.Material.fromType('Image', {
+  if (loadMessage) loadMessage.textContent = '读取 swissALTI3D 0.5 米高程与 SWISSIMAGE 10 厘米影像'
+  const [demBuffer, orthoImage, shore] = await Promise.all([
+    fetch(asset(meta.dem.file)).then(r => r.arrayBuffer()),
+    loadImage(meta.ortho.file, fraction => {
+      if (loadMessage) loadMessage.textContent = `读取 SWISSIMAGE 10 厘米影像 ${Math.round(fraction * 100)}%`
+    }),
+    meta.shore_distance ? loadImage(meta.shore_distance.file) : Promise.resolve(null),
+  ])
+  const stored = new Float32Array(demBuffer)
+  const target = meta.grid.size
+  const render = Math.max(128, Math.min(target, Number(params.get('res')) || 1024))
+  count = render
+  field = resampleGrid(stored, target, render)
+  // The pool does not need the full terrain grid; 512 keeps slider rebuilds cheap
+  // and is indistinguishable at screen scale. Override with ?water=1024.
+  waterCount = Math.max(128, Math.min(render, Number(params.get('water')) || 512))
+  waterField = resampleGrid(stored, target, waterCount)
+
+  const maxTexture = C.ContextLimits.maximumTextureSize || 4096
+  const requested = Number(params.get('tex')) || meta.ortho.size
+  const ortho = fitImage(orthoImage, Math.min(maxTexture, requested))
+  if (shore) images.set('shore', shore)
+  if (loadMessage) loadMessage.textContent = '构建三维地形与库面'
+
+  const terrainMaterial = new C.Material.fromType('Image', {
     image: ortho, repeat: new C.Cartesian2(1, 1), color: C.Color.WHITE,
   })
-  terrain = addMesh(buildTerrain(field), new C.MaterialAppearance({
+  const built = buildTerrain(field)
+  addMesh({ positions: built.positions, uv: built.uv, indices: built.indices }, new C.MaterialAppearance({
     material: terrainMaterial, translucent: false, flat: true, closed: false,
     faceForward: true, renderState: { cull: { enabled: false } },
   }), 'terrain', 'terrain')
+  if (built.face.indices.length) {
+    addMesh(built.face, new C.MaterialAppearance({
+      material: new C.Material.fromType('Color', { color: color('#8d8d86') }),
+      translucent: false, flat: true, closed: false,
+      faceForward: true, renderState: { cull: { enabled: false } },
+    }), 'terrain')
+  }
 
   const skirt = buildSkirt(field)
   addMesh(skirt, new C.MaterialAppearance({
@@ -490,20 +671,29 @@ async function start() {
     renderState: { cull: { enabled: false } },
   }), 'terrain')
 
+  if (Array.isArray(meta.dam_crest) && meta.dam_crest.length > 1) {
+    addMesh(buildCrestRoad(meta.dam_crest, meta.dam_crest_width_m || 6), crestRoadAppearance(), 'terrain')
+  }
+
   registerObjects()
   // The public DEM stores a flat water surface, not bathymetry, so lowering the
   // level would drain the whole pool instead of exposing a slope. Only raising it
-  // produces a physically meaningful inundation extent from this data.
+  // produces a physically meaningful inundation extent from this data, and the
+  // ceiling is the lowest crest/road point: above that the model would show water
+  // standing over the dam without any spillway discharge.
   const slider = node('water-level')
   const surface = Math.round(meta.lake_surface_m * 10) / 10
+  const crests = (meta.dam_crest || []).map(p => p[2]).filter(Number.isFinite)
+  const crest = crests.length ? Math.min(...crests) : (meta.objects.find(o => o.id === 'dam')?.z ?? meta.lake_surface_m + 8)
+  const ceiling = Math.min(meta.lake_surface_m + 12, crest - 0.3)
   if (slider) {
     slider.min = String(surface)
-    slider.max = String(Math.round((meta.lake_surface_m + 12) * 10) / 10)
+    slider.max = String(Math.round(ceiling * 10) / 10)
     slider.step = '0.5'
     slider.value = String(surface)
     if (node('level-output')) node('level-output').innerHTML = `${meta.lake_surface_m.toFixed(1)} <small>m</small>`
     if (node('water-note')) {
-      node('water-note').textContent = `记录水面 ${meta.lake_surface_m.toFixed(1)} m 起向上推演淹没范围 · 非实测水位`
+      node('water-note').textContent = `记录水面 ${meta.lake_surface_m.toFixed(1)} m · 推演上限 ${ceiling.toFixed(1)} m（按坝顶控制）· 非实测水位`
     }
   }
   rebuildWater(meta.lake_surface_m)

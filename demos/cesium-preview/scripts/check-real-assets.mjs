@@ -86,6 +86,14 @@ assert(/globe:\s*false/.test(scene) && /baseLayer:\s*false/.test(scene), 'no glo
 assert(scene.includes('compressVertices: false'), 'repeating UVs must not use Cesium [0,1] compression')
 assert(existsSync(new URL('real.html', root)))
 assert(existsSync(new URL('src/dashboard-real.js', root)))
+const page = readFileSync(new URL('real.html', root), 'utf8')
+for (const stale of ['USGS', 'NAIP', '3DEP', 'Fontana']) {
+  assert(!page.includes(stale), `stale US provenance in real.html: ${stale}`)
+}
+assert(/swissALTI3D/.test(page) && /SWISSIMAGE/.test(page), 'Swiss sources named in the page copy')
+assert(/swisstopo/.test(page), 'swisstopo attribution present')
+assert(Array.isArray(meta.dam_crest) && meta.dam_crest.length > 10, 'crest road detected')
+assert(meta.dam_crest.every(point => point[2] > level && point[2] < level + 8), 'crest road sits above the pool')
 
 console.log(JSON.stringify({
   ok: true,

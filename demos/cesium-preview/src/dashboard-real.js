@@ -7,7 +7,7 @@ const objects = {
   dam: {
     name: '主坝', kind: '水工建筑物',
     description: '瑞士弗里堡州罗桑大坝的主坝。坝体与坝顶通道依据 SWISSIMAGE 10 厘米正射影像判读定位，地形由 swissALTI3D 0.5 米高程构建。',
-    note: '坝体尺寸、坝顶标高与结构细节未经现场测绘核对；不提供应力、渗流或安全监测信息。',
+    note: '坝体尺寸、坝顶标高与结构细节未经现场测绘核对；坝顶道路为按影像中心线生成的简化带状面，不代表道路宽度或结构；不提供应力、渗流或安全监测信息。',
   },
   spillway: {
     name: '溢洪道', kind: '泄水建筑物',
@@ -58,6 +58,7 @@ function closeDetails() {
   const hint = byId('object-hint')
   if (hint) hint.hidden = false
   document.querySelectorAll('[data-object]').forEach(button => button.setAttribute('aria-pressed', 'false'))
+  window.dispatchEvent(new CustomEvent('reservoir:clear'))
 }
 
 function setSourceOpen(open) {
@@ -99,7 +100,7 @@ function showObject(detail, moveFocus = false) {
   byId('detail-title').textContent = name
   byId('detail-kind').textContent = kind
   byId('detail-description').textContent = description
-  byId('detail-detail').textContent = '位置为影像判读近似值：对象锚点来自正射影像目视判读，不是测绘控制点，也不代表工程坐标。'
+  byId('detail-detail').textContent = '锚点来自正射影像目视判读，不是测绘控制点，也不代表工程坐标。'
   byId('detail-note').textContent = `无实时数据：本页不显示实测水位、流量、出力或闸门状态，也不调用平台接口。${object.note}`
 
   const hint = byId('object-hint')

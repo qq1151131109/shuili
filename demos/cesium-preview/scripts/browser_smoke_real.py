@@ -30,6 +30,16 @@ with sync_playwright() as p:
     page.wait_for_timeout(800)
     page.screenshot(path=str(out / 'overview.png'))
 
+    # Provenance guard: the page must not still describe the US site, and the
+    # loading copy must name the Swiss sources even though it is already hidden.
+    html = page.request.get(args.url).text()
+    for stale in ['USGS', 'NAIP', '3DEP', 'Fontana']:
+        assert stale not in html, f'stale provenance string in page: {stale}'
+    assert 'swissALTI3D' in html and 'SWISSIMAGE' in html
+    terrain_label = page.locator('label:has([data-layer="terrain"])').inner_text()
+    assert 'swissALTI3D' in terrain_label and 'USGS' not in terrain_label
+    assert page.locator('[data-layer="labels"]').is_checked()
+
     shots = []
     for label, filename in [('大坝', 'dam.png'), ('库区', 'lake.png')]:
         page.get_by_role('button', name=label, exact=True).click()
@@ -77,6 +87,12 @@ with sync_playwright() as p:
     page.locator('[data-object="powerhouse"]').click()
     page.wait_for_timeout(900)
     assert '厂房' in page.locator('#detail-title').inner_text()
+    header = page.evaluate("""() => {
+      const panel = document.getElementById('objects-panel').getBoundingClientRect()
+      const title = document.getElementById('objects-title').getBoundingClientRect()
+      return { visible: title.top >= panel.top, scrollTop: document.getElementById('objects-panel').scrollTop }
+    }""")
+    assert header['visible'], 'object panel header must stay visible after opening a detail'
     assert before != page.locator('canvas').screenshot(), 'object focus must move the camera'
     page.screenshot(path=str(out / 'object-detail.png'))
     assert '判读' in page.locator('#detail-description').inner_text() + page.locator('#detail-note').inner_text()
@@ -85,10 +101,24 @@ with sync_playwright() as p:
     # Provenance panel must state the public US sources and that it is not a Chinese site.
     page.locator('#source-button').click()
     source = page.locator('#source-panel').inner_text()
-    for needle in ['swissALTI3D', 'SWISSIMAGE', 'Rossens', '非中国水库']:
+    for needle in ['swissALTI3D', 'SWISSIMAGE', 'Rossens', '非中国水库', 'swisstopo']:
         assert needle in source, needle
+    assert 'USGS' not in source
     page.screenshot(path=str(out / 'source.png'))
     page.keyboard.press('Escape')
+
+    # The slider ceiling is the lowest crest/road point, not surface + 12 m.
+    meta = page.evaluate("() => fetch('/cesium-preview/scenery/real/meta.json').then(r => r.json())")
+    crest = min(point[2] for point in meta['dam_crest'])
+    ceiling = float(page.get_by_role('slider').get_attribute('max'))
+    assert ceiling <= crest - 0.2 + 0.06, (ceiling, crest)
+
+    # 1/2/3 must still work after clicking a view button (focus stays on it).
+    page.get_by_role('button', name='大坝', exact=True).click()
+    page.wait_for_timeout(900)
+    page.keyboard.press('1')
+    page.wait_for_timeout(900)
+    assert page.get_by_role('button', name='全景', exact=True).get_attribute('aria-pressed') == 'true'
 
     assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
     page.set_viewport_size({'width': 1280, 'height': 720})
@@ -98,7 +128,8 @@ with sync_playwright() as p:
     assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
 
     origin = args.url.split('/cesium-preview/')[0] + '/'
-    external = [u for u in requests if not u.startswith(origin)]
+    # blob: URLs are the decoded local image, not a network request.
+    external = [u for u in requests if not (u.startswith(origin) or u.startswith('blob:') or u.startswith('data:'))]
     report = {
         'viewport': '1440x900 and 1280x720', 'errors': errors, 'failed_requests': failures,
         'external_requests': external, 'views': True, 'water_level': [low, high],

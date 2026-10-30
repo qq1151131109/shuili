@@ -100,3 +100,30 @@ h1 .brand-real {
 }
 #scene canvas { cursor: grab; }
 #scene canvas:active { cursor: grabbing; }
+
+/* The bounded data block floats over a soft sky gradient; a flat colour made the
+   terrain rim read as a table edge. */
+#scene { background: linear-gradient(180deg, #6d8898 0%, #8fa8b4 42%, #b9cad1 78%, #cfdbdf 100%); }
+
+/* Opening a detail scrolls the aside; without a pinned header the title disappeared
+   under the topbar and the panel looked clipped. */
+.object-panel .panel-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-bottom: 9px;
+  background: linear-gradient(180deg, rgba(13, 35, 47, .985) 62%, rgba(13, 35, 47, .82));
+}
+.object-details { scroll-margin-top: 48px; }
+
+/* The water note is read at projection distance; 9px with an orphaned last line
+   was not acceptable. */
+.water-control { width: 236px; }
+.water-control p { font-size: 10px; line-height: 1.55; margin-top: 4px; }
+
+@media (max-width: 1000px) {
+  .water-control { width: 196px; }
+}
+@media (max-height: 780px) and (min-width: 801px) {
+  .water-control { width: 206px; }
+}

@@ -68,6 +68,15 @@ def bbox_lv95():
 
 
 def fetch_ortho(bbox):
+    cached = CACHE / f'ortho-source-{ORTHO_PX}.jpg'
+    if cached.exists():
+        try:
+            image = Image.open(cached).convert('RGB')
+            if image.size == (ORTHO_PX, ORTHO_PX):
+                print(f'  using cached mosaic {cached.name} {image.size}')
+                return image
+        except Exception:  # noqa: BLE001 - a corrupt cache should just refetch
+            pass
     e0, n0, e1, n1 = bbox
     step_e = (e1 - e0) / ORTHO_TILES
     step_n = (n1 - n0) / ORTHO_TILES
@@ -87,6 +96,7 @@ def fetch_ortho(bbox):
             payload = fetch(f'{WMS}?{urllib.parse.urlencode(query)}')
             canvas.paste(Image.open(io.BytesIO(payload)).convert('RGB'),
                          (col * tile, (ORTHO_TILES - 1 - row) * tile))
+    canvas.save(cached, quality=92)
     return canvas
 
 
@@ -143,6 +153,9 @@ def main():
     centre_e = (bbox[0] + bbox[2]) / 2
     centre_n = (bbox[1] + bbox[3]) / 2
     centre_lon, centre_lat = TO_WGS.transform(centre_e, centre_n)
+    half_m = SITE['half_m']
+    dam_e, dam_n = TO_LV95.transform(SITE['dam_lon'], SITE['dam_lat'])
+    dam_x, dam_y = dam_e - centre_e, dam_n - centre_n
 
     print('ortho tiles…')
     ortho = fetch_ortho(bbox)
@@ -154,40 +167,10 @@ def main():
     # Committed grid: row 0 is north.
     dem.astype('<f4').tofile(OUT / 'terrain.f32')
 
-    counts, edges = np.histogram(dem[np.isfinite(dem)], bins=400)
-    level = float((edges[int(np.argmax(counts))] + edges[int(np.argmax(counts)) + 1]) / 2)
-
-    relief = dem
-    span = (bbox[2] - bbox[0]) / (DEM_SIZE - 1)
-    gy, gx = np.gradient(relief, span, span)
-    azimuth, altitude = np.radians(315.0), np.radians(42.0)
-    slope = np.pi / 2 - np.arctan(np.hypot(gx, gy))
-    aspect = np.arctan2(-gx, gy)
-    shade = np.clip(0.62 + 0.52 * (np.sin(altitude) * np.sin(slope)
-                                  + np.cos(altitude) * np.cos(slope) * np.cos(azimuth - aspect)), 0.55, 1.14)
-    shade_full = np.asarray(Image.fromarray(shade.astype(np.float32)).resize(
-        (ORTHO_PX, ORTHO_PX), Image.Resampling.BICUBIC))
-
-    # A vertical face (the dam, cliffs) has almost no ortho information: the plan
-    # view compresses it into a few pixels, so draping it over a heightfield smears
-    # into bright stripes. Replace the steepest faces with a neutral shaded surface
-    # instead of showing that artefact as if it were detail.
-    slope_deg = np.degrees(np.arctan(np.hypot(gx, gy)))
-    weight = np.clip((slope_deg - 42.0) / 20.0, 0.0, 1.0) * 0.88
-    weight_full = np.asarray(Image.fromarray(weight.astype(np.float32)).resize(
-        (ORTHO_PX, ORTHO_PX), Image.Resampling.BILINEAR))[:, :, None]
-    concrete = np.array([132.0, 131.0, 126.0], dtype=np.float32)
-    base = np.asarray(ortho, dtype=np.float32)
-    base = base * (1.0 - weight_full) + concrete * weight_full
-    # Hillshade is meaningless on a near-vertical face and produced the last of the
-    # striping, so hold it flat wherever the slope blend already took over.
-    shade_flat = shade_full * (1.0 - weight_full[:, :, 0] * 0.9) + 0.9 * weight_full[:, :, 0] * 0.9
-    lit = np.clip(base * shade_flat[:, :, None], 0, 255).astype(np.uint8)
-    Image.fromarray(lit).filter(ImageFilter.UnsharpMask(radius=1.4, percent=52, threshold=2))\
-        .save(OUT / 'ortho.jpg', quality=80, subsampling=1, optimize=True)
-
     # The DTM stores a flat water surface. Label every wet region and keep the
     # largest one, so the pool does not depend on guessing a seed pixel.
+    counts, edges = np.histogram(dem[np.isfinite(dem)], bins=400)
+    level = float((edges[int(np.argmax(counts))] + edges[int(np.argmax(counts)) + 1]) / 2)
     wet = dem <= level
     labels = np.zeros((DEM_SIZE, DEM_SIZE), dtype=np.int32)
     area = {}
@@ -215,6 +198,68 @@ def main():
     if not lake[seed_row, seed_col]:
         seed_row, seed_col = int(rows[0]), int(cols[0])
     print(f'  pool: largest region {area[biggest]} cells of {DEM_SIZE * DEM_SIZE}')
+
+    # The pool sits on one side of the dam; its centroid gives the upstream direction.
+    lake_x = -half_m + cols.mean() / (DEM_SIZE - 1) * 2 * half_m
+    lake_y = half_m - rows.mean() / (DEM_SIZE - 1) * 2 * half_m
+    upstream = np.array([lake_x, lake_y])
+    upstream /= (np.linalg.norm(upstream) or 1.0)
+    downstream = -upstream
+
+    relief = dem
+    span = (bbox[2] - bbox[0]) / (DEM_SIZE - 1)
+    gy, gx = np.gradient(relief, span, span)
+    azimuth, altitude = np.radians(315.0), np.radians(42.0)
+    slope = np.pi / 2 - np.arctan(np.hypot(gx, gy))
+    aspect = np.arctan2(-gx, gy)
+    # A gentler bake than before: the photo already carries its own illumination,
+    # and the old 0.55 floor crushed shaded forest into black smudges.
+    shade = np.clip(0.66 + 0.46 * (np.sin(altitude) * np.sin(slope)
+                                  + np.cos(altitude) * np.cos(slope) * np.cos(azimuth - aspect)), 0.60, 1.12)
+    shade_full = np.asarray(Image.fromarray(shade.astype(np.float32)).resize(
+        (ORTHO_PX, ORTHO_PX), Image.Resampling.BICUBIC))
+
+    # The dam face is re-stated as a concrete mesh in the scene (the plan-view
+    # crest strip would otherwise stretch into vertical streaks when draped over
+    # the heightfield), so the photo itself stays untouched here. Only the crest
+    # road centreline is detected, to drive that mesh.
+    xs = -half_m + np.arange(DEM_SIZE) / (DEM_SIZE - 1) * 2 * half_m
+    ys = half_m - np.arange(DEM_SIZE) / (DEM_SIZE - 1) * 2 * half_m
+    grid_x, grid_y = np.meshgrid(xs, ys)
+    side = (grid_x - dam_x) * upstream[0] + (grid_y - dam_y) * upstream[1]
+    along = grid_x * (-upstream[1]) + grid_y * upstream[0]
+
+    lum = np.asarray(ortho.resize((DEM_SIZE, DEM_SIZE), Image.Resampling.BILINEAR),
+                     dtype=np.float32).mean(axis=2)
+    band_geo = ((side > -70.0) & (side < 8.0) & (along > -80.0) & (along < 95.0)
+                & (dem > 640.0))
+    dam_crest = []
+    for t in np.arange(-150.0, 150.1, 2.5):
+        window = band_geo & (np.abs(along - t) < 1.8)
+        if not window.any():
+            continue
+        index = int(np.argmax(np.where(window, lum, -1.0)))
+        row, col = divmod(index, DEM_SIZE)
+        if lum[row, col] < 120.0:
+            continue
+        dam_crest.append([float(grid_x[row, col]), float(grid_y[row, col]), float(dem[row, col])])
+    if dam_crest:
+        crude = np.array(dam_crest)
+        along_crude = crude[:, 0] * (-upstream[1]) + crude[:, 1] * upstream[0]
+        keep = ((crude[:, 2] >= level + 1.2) & (crude[:, 2] <= level + 7.0)
+                & (along_crude >= -75.0) & (along_crude <= 150.0))
+        crude = crude[keep]
+        order = np.argsort(crude[:, 0] * (-upstream[1]) + crude[:, 1] * upstream[0])
+        crude = crude[order]
+        for _ in range(2):
+            crude[1:-1] = (crude[:-2] + crude[1:-1] * 2 + crude[2:]) / 4
+        dam_crest = [[round(float(x), 1), round(float(y), 1), round(float(z), 1)] for x, y, z in crude]
+    print(f'  crest road: {len(dam_crest)} points')
+
+    lit = np.clip(np.asarray(ortho, dtype=np.float32) * shade_full[:, :, None], 0, 255).astype(np.uint8)
+    Image.fromarray(lit).filter(ImageFilter.UnsharpMask(radius=1.4, percent=52, threshold=2))\
+        .save(OUT / 'ortho.jpg', quality=80, subsampling=1, optimize=True)
+
     reach = 120.0
     cells = max(1, int(round(reach / span)))
     inside = lake.copy()
@@ -230,15 +275,6 @@ def main():
     distance[inside] = cells
     Image.fromarray(np.uint8(np.clip(distance / cells * 255, 0, 255))).save(OUT / 'shore-distance.png', optimize=True)
 
-    e0, n0, e1, n1 = bbox
-    def elev(x, y):
-        col = max(0, min(DEM_SIZE - 1, int(round((half_m + x) / (2 * half_m) * (DEM_SIZE - 1)))))
-        row = max(0, min(DEM_SIZE - 1, int(round((half_m - y) / (2 * half_m) * (DEM_SIZE - 1)))))
-        return round(float(dem[row, col]), 1)
-
-    dam_e, dam_n = TO_LV95.transform(SITE['dam_lon'], SITE['dam_lat'])
-    half_m = SITE['half_m']
-
     def to_cell(x, y):
         col = max(0, min(DEM_SIZE - 1, int(round((half_m + x) / (2 * half_m) * (DEM_SIZE - 1)))))
         row = max(0, min(DEM_SIZE - 1, int(round((half_m - y) / (2 * half_m) * (DEM_SIZE - 1)))))
@@ -248,13 +284,6 @@ def main():
         row, col = to_cell(x, y)
         return round(float(dem[row, col]), 1)
 
-    # The pool sits on one side of the dam; its centroid gives the upstream direction.
-    lake_rows, lake_cols = np.nonzero(lake)
-    lake_x = -half_m + lake_cols.mean() / (DEM_SIZE - 1) * 2 * half_m
-    lake_y = half_m - lake_rows.mean() / (DEM_SIZE - 1) * 2 * half_m
-    upstream = np.array([lake_x, lake_y])
-    upstream /= (np.linalg.norm(upstream) or 1.0)
-    downstream = -upstream
     along = np.array([-upstream[1], upstream[0]])  # along the crest
 
     # Walk along the crest line and keep the highest ground within 30 m of it.
@@ -304,6 +333,11 @@ def main():
         'elevation_range': [round(float(dem.min()), 1), round(float(dem.max()), 1)],
         'objects': objects,
         'crest_line': [crest[0], crest[len(crest) // 2], crest[-1]],
+        # Brightest pixel per station across the dam crest in the ortho: the road
+        # centreline, re-stated as a 6 m ribbon so the crest survives the concrete
+        # texture replacement. Derived from SWISSIMAGE, not survey data.
+        'dam_crest': dam_crest,
+        'dam_crest_width_m': 6.0,
         'pool_side': {'upstream': [round(float(upstream[0]), 3), round(float(upstream[1]), 3)]},
         'anchor_note': 'Object anchors are approximate screen positions derived from the dam coordinate and the imagery; not survey control.',
         'sources': [
