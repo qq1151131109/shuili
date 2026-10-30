@@ -22,8 +22,8 @@
   },
   "ortho": {
     "file": "ortho.jpg",
-    "size": 2880,
-    "ground_m_per_px": 0.868
+    "size": 3600,
+    "ground_m_per_px": 0.694
   },
   "elevation_range": [
     388.2,

@@ -40,7 +40,7 @@ SITE = {
     'dam_lon': -83.80445,
 }
 DEM_SIZE = 2048
-ORTHO_SIZE = 2880
+ORTHO_SIZE = 3600
 
 DEM_SERVICE = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
 ORTHO_SERVICE = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'
