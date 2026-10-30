@@ -199,6 +199,14 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("内置技能包登记失败")
     report_task = None
+    # 演示默认会启用境外免费气象源（Open-Meteo），它只授权非商业用途。
+    # 商用交付必须换成气象部门/授权服务，或设 WEATHER_PROVIDER=none 关掉；
+    # 这里明确打一行日志，避免带着第三方数据静默上线。
+    if (settings.weather_provider or "none").strip().lower() == "open-meteo":
+        logger.warning(
+            "气象源为 Open-Meteo（境外免费源，仅授权非商业用途）；商用交付前必须替换为气象部门或授权服务，"
+            "或设置 WEATHER_PROVIDER=none 关闭"
+        )
     if settings.province_report_enabled and settings.province_report_url:
         report_task = asyncio.create_task(_province_report_loop())
     escalation_task = asyncio.create_task(_alarm_escalation_loop())

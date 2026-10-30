@@ -141,7 +141,14 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
     finally { operationBusy.current = false; setBusyIds([]); }
   }
   const levelTag = (level: number) => <Tag color={levelMeta[level]?.color}>{levelMeta[level]?.label || `${level}级`}</Tag>;
-  const statusTag = (status: string) => <Tag color={statusMeta[status]?.color}>{statusMeta[status]?.label || enumLabel(status)}</Tag>;
+  // 关闭不强制先确认（暴雨期间值班员可能来不及逐条确认），但跳过确认这件事要看得见，
+  // 否则台账里「已关闭」会掩盖没人认领过的事实。
+  const statusTag = (status: string, row?: AlarmRecord) => {
+    if (status === 'closed' && row && !row.acked_at) {
+      return <Tag color="default">未确认关闭</Tag>;
+    }
+    return <Tag color={statusMeta[status]?.color}>{statusMeta[status]?.label || enumLabel(status)}</Tag>;
+  };
   const actions = (row: AlarmRecord) => <Space wrap onClick={(event) => event.stopPropagation()}>
     {canAck && row.status === 'open' && <Button size="small" loading={busyIds.includes(row.id)} disabled={busyIds.length > 0} onClick={() => void mutate([row.id], 'ack')}>确认知悉</Button>}
     {manageable && row.status !== 'closed' && <Button size="small" danger disabled={busyIds.length > 0} onClick={() => requestClose([row.id])}>完成处置</Button>}
@@ -202,10 +209,10 @@ function AlarmWorkbench({ siteId, stations, ignoreFocus }: { siteId: number | nu
           { title: '测站 / 内容', render: (_: unknown, row) => <><strong>{stationName(row)}</strong><div>#{row.id} · {alarmDetail(row)}</div></> },
           { title: '触发值', width: 108, render: (_: unknown, row) => valueText(row) },
           { title: '触发时间', dataIndex: 'triggered_at', width: 160, render: formatBusinessTime },
-          { title: '状态', dataIndex: 'status', render: statusTag }, { title: '操作', width: 244, render: (_: unknown, row) => actions(row) },
+          { title: '状态', dataIndex: 'status', render: (_: unknown, row) => statusTag(row.status, row) }, { title: '操作', width: 244, render: (_: unknown, row) => actions(row) },
         ]} /></div>
         <div className="alarm-mobile-list">{!invalidFilter && rows.map((row) => <Card className="alarm-mobile-card" size="small" key={row.id}>
-          <Space wrap>{canAck && <Checkbox aria-label={`选择预警${row.id}`} checked={selectedKeys.includes(row.id)} onChange={(event) => setSelection({ query, keys: event.target.checked ? [...selectedKeys, row.id] : selectedKeys.filter((id) => id !== row.id) })} />}{levelTag(row.level)}{statusTag(row.status)}<span>#{row.id}</span></Space>
+          <Space wrap>{canAck && <Checkbox aria-label={`选择预警${row.id}`} checked={selectedKeys.includes(row.id)} onChange={(event) => setSelection({ query, keys: event.target.checked ? [...selectedKeys, row.id] : selectedKeys.filter((id) => id !== row.id) })} />}{levelTag(row.level)}{statusTag(row.status, row)}<span>#{row.id}</span></Space>
           {/* 卡片里站名排在文案下面，去掉前缀会先看不到站名，所以移动端保留原文。 */}
           <Typography.Paragraph strong>{row.message}</Typography.Paragraph><div>{stationName(row)} · 触发值 {valueText(row)}</div><div>{formatBusinessTime(row.triggered_at)}</div>{actions(row)}
         </Card>)}{alarms.isLoading && <Spin />}{!rows.length && !alarms.isLoading && <Empty description={alarms.isError ? '请求失败，请重试' : '当前筛选下暂无预警'} />}</div>
