@@ -28,6 +28,7 @@ cp .env.example .env
 ```
 
 - 首次启动 `SEED_DEMO=1` 会写入青山水库演示数据；生产设 `SEED_DEMO=0`。
+- 演示模式（`SEED_DEMO=1`）默认启动**演示心跳**（`DEMO_HEARTBEAT_MINUTES`，默认 5 分钟）：按采样间隔补齐演示站点观测并刷新在线状态，避免演示约 20 分钟后全部判离线；生产 `SEED_DEMO=0` 不启动。
 - `SEED_DEMO=0` 的空库会创建管理员账号（`BOOTSTRAP_ADMIN_USERNAME` + `ADMIN_PASSWORD`）；若设置 `BOOTSTRAP_SITE_CODE`/`BOOTSTRAP_SITE_NAME`，同时创建一个空水库，否则登录后在「首次使用：登记水库」页面创建。
 - 浏览器访问 `http://<host>:8796`，根路径即 React 控制台（旧原生 SPA 已随 0fc33de/d8bf34c 归档删除）；`/console/` 仍可访问同一控制台。控制台未构建时根路径返回 503 并提示先运行 `make build`。
 - 健康检查：`GET /api/health`（返回 `status`/`database`/`version`）。
@@ -44,7 +45,7 @@ export DATABASE_URL='postgresql+psycopg://ros:password@127.0.0.1:5432/ros'
 USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8796 --workers 2
 ```
 
-迁移链（共 17 个版本，50 张业务表，SQLite/PostgreSQL 兼容）：
+迁移链（共 27 个版本，67 张业务表，SQLite/PostgreSQL 兼容）：
 
 1. `e28aebe024e3` 初始 16 表
 2. `9b2fc3db650d` 堤防/危险源/应急资源/处置/资产/管护/档案/知识库/上报/流量曲线
@@ -63,6 +64,16 @@ USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.
 15. `c9d0e1f2a3b4` 调度指令、值班交接与档案附件
 16. `d0e1f2a3b4c5` 应急响应事件
 17. `e1f2a3b4c5d6` 预报参数与率定曲线（`forecast_parameters` 表、泄流曲线闸门站与点列）
+18. `f2a3b4c5d6e7` 兴利调度（年度供水计划、放水台账、生态流量核定）
+19. `a3b4c5d6e7f8` 危险源可能性/后果必填、预警关闭人、预报人工修正留痕
+20. `b4c5d6e7f8a9` 大坝安全断面与测点归属
+21. `c1d2e3f4a5b6` 闸门运行记录（票号、监护人、操作历时、遥测对账字段）
+22. `b5c6d7e8f9a0` 考核评价指标、人工评分与期间快照
+23. `c6d7e8f9a0b1` 督查/病险/降等报废/白蚁/入侵/溃坝专题表
+24. `d7e8f9a0b1c2` 白蚁点位装置状态与危害等级拆分
+25. `c2d3e4f5a6b7` 调度开闸下游通知对象
+26. `d3e4f5a6b7c8` 周期养护计划
+27. `e4f5a6b7c8d9` 巡检补录双时间戳与三项防伪标记
 
 已有 SQLite 库升级：
 
@@ -103,10 +114,18 @@ make build    # 等价于 cd platform/frontend && npm run build
 三维孪生作为同源平台应用运行在 `/twin-app/`：
 
 ```bash
-make twin     # 构建到 platform/app/static/twin/
+make twin     # 构建到 platform/app/static/twin/，并生成合成底板 static/twin-assets/（3DGS 点云 + 3D Tiles 瓦片）
 ```
 
 未构建时访问 `/twin-app/` 返回 503 并提示先运行 `make twin`。孪生 iframe 使用 5 分钟有效、仅限 `/api/twin/*` 的 scoped token（见第 6 节），iframe 允许来源由 `TWIN_FRAME_ORIGINS` 控制（默认 `http://127.0.0.1:8100`）。
+
+另有独立的离线 Cesium 视觉预览（非业务孪生）：
+
+```bash
+make cesium-preview   # 构建到 platform/app/static/cesium-preview/（约 56MB 地形与影像资源）
+```
+
+包含 `/cesium-preview/`（合成场景）与 `/cesium-preview/real.html`（美国 Fontana Dam，USGS 3DEP + NAIP 公开数据，页面常驻署名）两个入口；构建与运行均不联网、不显示实时业务读数。资源随静态目录交付，目标机无需 Node 环境。
 
 React 构建不引入 CDN、远程字体或外部运行时资源，API 使用同源 `/api`，附件使用作用域附件 Cookie 鉴权。上线前需在真实浏览器检查 CSP、资源 404 和站点切换数据隔离。
 
@@ -139,7 +158,8 @@ scripts/restore.sh backups/reservoir-os-YYYYmmdd-HHMMSS.tar.gz --yes
 WITH_WHEELS=1 scripts/build_offline_package.sh
 ```
 
-产物含源码、迁移、测试、部署脚本、`.env.example` 与 wheels。安装步骤见包内 `INSTALL-OFFLINE.md`。
+打包整个 `platform/`（排除 `.venv`、数据库、`uploads`、`backups`、`node_modules`、`dist`、`.env` 等），因此会一并带上已构建的前端与三维静态产物：控制台 `app/static/console/`、孪生 `app/static/twin/` 与 `twin-assets/`、Cesium 预览 `app/static/cesium-preview/`（约 56MB），不含 wheels 时包体约 60MB 量级。安装步骤见包内 `INSTALL-OFFLINE.md`；目标机不需要 Node 环境。若修改了前端或三维源码，需先在构建机执行 `make build`、`make twin`、`make cesium-preview` 再打包。
+
 wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统信同架构机器上构建，并替换为达梦/金仓驱动。
 
 ## 6. 安全加固清单
@@ -150,12 +170,13 @@ wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统
 - PBKDF2-SHA256 60 万次迭代（旧哈希仍按原迭代次数校验）；密码最小长度 10 位，需字母+数字，弱密码拒绝。
 - 连续登录失败 5 次锁定 15 分钟（可配）；失败/锁定写审计日志。
 - 四角色 RBAC、按水库隔离；非管理员 `site_ids` 为空=无权；升级迁移会把旧空范围回填为全部现有水库，升级后请人工复核。
-- 设备接入使用独立 `X-API-Key`；附件下载需登录（作用域 Cookie 或 Bearer）并校验水库范围。
+- 设备接入使用独立 `X-API-Key`，可选 `INGEST_SITE_KEYS` **一库一钥**（JSON 映射，按库密钥只能写入指定水库，测站编码跨库重复时失败关闭 409）；附件下载需登录（作用域 Cookie 或 Bearer）并校验水库范围。
 - 写操作审计；CSP、nosniff、SAMEORIGIN、Referrer-Policy、Permissions-Policy；报表 HTML 自动转义。
 - 图片上传校验、重编码去 EXIF、大小与像素上限；前端对照片/证书 URL 只允许 `/uploads/` 或 http(s)。
 - 短信/企微/语音/上报未配置时记 skipped，不伪造成功。
 - `SEED_DEMO=0` 时启动自检：检测到默认/过短 JWT、设备密钥、默认管理员密码或 `CORS_ORIGINS=*` 任一项都会拒绝启动。
 - 多实例部署使用 `service_leases` 租约，省报上报、升级叫应与自动预报任务（`forecast_job`）不会重复执行；健康检查数据库故障返回 HTTP 503。
+- 周期养护后台任务**默认开启**（`MAINTENANCE_JOB_ENABLED=1`，60 分钟一轮）：到期计划自动生成养护工单并推进下一周期，只生成工单、不发通知、不代替现场作业与验收；现场不需要时显式设为 `0`。
 - 数字孪生 iframe 只接收 5 分钟有效、仅限 `/api/twin/*` 的 scoped token，不传递完整登录令牌；CSP `frame-src` 由 `TWIN_FRAME_ORIGINS` 控制，默认只允许 `http://127.0.0.1:8100`。
 
 上线前必须完成：
@@ -208,10 +229,12 @@ wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统
 | 命令 | 作用 |
 |---|---|
 | `make setup` / `make dev` | 安装依赖 / 启动平台（默认 8796，`PORT=` 可改） |
-| `make build` / `make twin` | 构建 React 控制台 / 三维孪生产物 |
+| `make build` / `make twin` | 构建 React 控制台 / 三维孪生产物（含合成 3DGS 与 3D Tiles 底板） |
+| `make cesium-preview` | 构建离线 Cesium 视觉预览与真实公开数据大屏（`/cesium-preview/`） |
 | `make typecheck` / `make lint` | 前端 TypeScript 检查 / ESLint |
 | `make test` / `make test-frontend` | 后端 pytest / 前端 Vitest |
-| `make demo-data` | 刷新演示库最近 24 小时观测与在线状态（仅演示库） |
+| `make demo-data` | 重建演示库最近 30 天观测、运行记录与专题演示数据（仅演示库；只刷 24 小时可单跑 `scripts/refresh_demo.py --no-history`） |
+| `make demo-multi-site` | 增加 2 座演示水库，用于县市多库总览（仅演示库） |
 | `make demo` / `make gauge` | 网页演示（8795）/ 水尺识别服务（8765） |
 | `make backup` / `make prune` | 备份数据库与附件 / 按保留策略清理日志（dry-run） |
 | `make lock-deps` | 生成 `requirements.lock`（可复现构建） |
@@ -223,8 +246,9 @@ wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统
 
 - 基础：`DATABASE_URL`、`USE_ALEMBIC`、`SEED_DEMO`、`TIMEZONE`、`APP_VERSION`
 - 认证与会话：`JWT_SECRET`、`JWT_EXPIRE_MINUTES`、`REFRESH_TOKEN_DAYS`、`COOKIE_SECURE`、`LOGIN_MAX_ATTEMPTS`、`PASSWORD_MIN_LENGTH`
-- 设备接入：`INGEST_API_KEY`、`SL651_TCP_HOST`、`SL651_TCP_PORT`（默认 9500）
+- 设备接入：`INGEST_API_KEY`、`INGEST_SITE_KEYS`（一库一钥，JSON 映射）、`SL651_TCP_HOST`、`SL651_TCP_PORT`（默认 9500）
 - 气象与自动预报：`WEATHER_PROVIDER`（none/open-meteo）、`WEATHER_API_BASE`、`WEATHER_TIMEOUT_SECONDS`、`WEATHER_CACHE_MINUTES`、`FORECAST_JOB_ENABLED`、`FORECAST_JOB_INTERVAL_MINUTES`、`FORECAST_JOB_INITIAL_DELAY_SECONDS`、`FORECAST_RUN_MIN_INTERVAL_MINUTES`、`WEATHER_AUTO_FETCH`、`FORECAST_AUTO_WARNING`
+- 后台任务：`DEMO_HEARTBEAT_MINUTES`（演示心跳，演示库默认 5 分钟、生产 0 不启动）、`MAINTENANCE_JOB_ENABLED`（周期养护自动工单，默认开启）、`MAINTENANCE_JOB_INTERVAL_MINUTES`（默认 60）
 - 视频与孪生：`GB28181_WVP_URL/USERNAME/PASSWORD`、`GAUGE_SERVICE_URL`、`GAUGE_SERVICE_TIMEOUT_SECONDS`、`TWIN_FRAME_ORIGINS`
 - 叫应通道：`ALARM_WEBHOOK_*`、`SMS_*`、`ALIYUN_SMS_*`、`VOICE_*`、`ALARM_NOTIFY_*`、`ALARM_ESCALATE_*`、`ALARM_EVAL_MAX_AGE_HOURS`
 - 可观测与安全：`METRICS_TOKEN`、`ACCESS_LOG_JSON`、`ENABLE_API_DOCS`、`CORS_ORIGINS`

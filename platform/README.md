@@ -108,7 +108,7 @@ scripts/build_console.sh
 
 侧边栏：值班台（总览、预警、值班交接、值班一页纸、巡检、巡检配置）、监测感知（水情监测、工情监测、安全监测、视频识别复核、气象监测、白蚁危害监测、入侵检测告警）、预报预警（水情预报、纳雨能力、监测预报预警、正反演分析、溃坝影响）、调度运用（调度工作台：计划、指令、闸门操作票；兴利调度：供水计划、放水台账、生态流量）、安全应急（应急响应、安全鉴定、病险水库、除险加固、降等报废、风险防控、堤防运管）、监督考核（运行管理督查、考核评价、运行管理矩阵）、档案与资料（一库一档、水库名录、库容曲线、管理台账、报表、知识库）、设备与管护（设备运行监控、测站管理、视频通道、数据接入、数据质量、管护运维）、综合展现（多库总览、一张图、数字孪生）、系统管理（系统设置、Agent 扩展、用户管理、操作日志、系统状态）；顶栏常驻「数字孪生」大屏入口与「Agent 助手」全局抽屉（Ctrl/⌘+K）。
 
-没有数据源的模块（白蚁、入侵、病险、降等报废、督查、考核、溃坝影响）只展示接入清单和状态，不展示示意数据；有接口的模块（水情、工情、安全、气象、视频识别复核、数据质量、水库名录、库容曲线、安全鉴定、除险加固、设备、测站、视频通道、数据接入、纳雨能力、正反演、监测预报预警、调度运用、兴利调度、多库总览、值班交接、值班一页纸、应急响应、附件）直接读真实 API。
+专题模块（白蚁、入侵、病险、降等报废、督查、考核、溃坝影响）均有真实接口与页面：台账登记、人工上报/检查记录、整改销号与考核取数直连 API，**设备自动采集未接入时明确标注、不展示模拟数据**；有接口的模块（水情、工情、安全、气象、视频识别复核、数据质量、水库名录、库容曲线、安全鉴定、除险加固、设备、测站、视频通道、数据接入、纳雨能力、正反演、监测预报预警、调度运用、兴利调度、多库总览、值班交接、值班一页纸、应急响应、附件）同样直接读真实 API。
 
 ## SL651 设备模拟
 
@@ -150,7 +150,7 @@ make twin
 
 - 构建入口在 `demos/reservoir-twin/app/`，Vite 只打包 Vue 3 + Three.js + TresJS 和水库场景，主包约 1.2MB；3DGS 的 Spark 运行时单独成块并懒加载。`make twin` 还会用示意地形生成两份合成底板资产（`static/twin-assets/`：3DGS 点云与 16 块 3D Tiles 瓦片），均为本项目自生成、可随离线包分发。静态资源无 CDN/远程字体。
 - 三维端可在“分析工具 → 底板”切换 3DGS / 3D Tiles / 示意地形，状态里写明“合成资产，非现场实景”；现场接入真实倾斜摄影/BIM 时只换配置。
-- 平台页通过 `postMessage` 完成握手：三维应用发 `ros:twin-ready`，父窗口回 `ros:auth`（5 分钟 scoped token）；父窗口还可发 `ros:focus`（定位测点）和 `ros:view`（总览/上游水尺/下游水尺/巡航/复位），三维应用回 `ros:twin-state`（平台模式、站点、当前测点、巡航、数据时间、错误）。
+- 平台页通过 `postMessage` 完成握手：三维应用发 `ros:twin-ready`，父窗口回 `ros:auth`（5 分钟 scoped token）；父窗口还可发 `ros:focus`（定位测点）和 `ros:view`（总览/上游水尺/下游水尺/巡航/复位），三维应用回 `ros:twin-state`（平台模式、站点、当前测点、巡航、数据时间、错误）；场景内换库时三维应用发 `ros:request-site`，「带画面问数」发 `ros:open-assistant`（父窗口带当前画面上下文打开 Agent 抽屉）；焦点在三维画布按 Esc 时发 `ros:exit-screen` 请求退出全屏大屏。
 - 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 scoped token，自动进入平台实时模式，并显示“返回平台”；未登录时明确显示“演示数据”，不冒充实时。
 - 平台内嵌页提供定位测点、场景视角、巡航/复位、全屏、新窗口和深链接 `#/twin?station=<三维测点>`；一张图测点卡可直接跳转到对应三维测点。
 - 底部「水位过程」面板把历史实测（实线）、最近预报（虚线）和汛限参考线画在同一张过程线上，拖动曲线即定位时刻，可收起成一行。平台模式不提供场景布景面板：时间由时间轴帧驱动、天气跟随站址、画质按像素预算自动、曝光按昼夜自动；演示页 `/twin-app/` 仍保留时间/天气/画质/曝光设置。
@@ -199,7 +199,17 @@ docker compose -f deploy/docker-compose.yml up -d --build
 - 气象拉取状态：`migrations/versions/b2c3d4e5f6a8_weather_fetch_status.py`
 - 调度指令/值班交接/档案附件：`migrations/versions/c9d0e1f2a3b4_dispatch_duty_attachments.py`
 - 应急响应事件：`migrations/versions/d0e1f2a3b4c5_emergency_events.py`
-- 预报参数与率定曲线：`migrations/versions/e1f2a3b4c5d6_forecast_parameters_rating.py`，当前共 50 张业务表
+- 预报参数与率定曲线：`migrations/versions/e1f2a3b4c5d6_forecast_parameters_rating.py`
+- 兴利调度（供水计划/放水台账/生态流量）：`migrations/versions/f2a3b4c5d6e7_supply_ecological.py`
+- 危险源/预警/预报证据收口：`migrations/versions/a3b4c5d6e7f8_hazard_alarm_forecast_evidence.py`
+- 大坝安全断面：`migrations/versions/b4c5d6e7f8a9_dam_sections.py`
+- 闸门运行记录：`migrations/versions/c1d2e3f4a5b6_gate_operation_record.py`
+- 考核评价：`migrations/versions/b5c6d7e8f9a0_assessment_indicators_scores_runs.py`
+- 督查/病险/降等/白蚁/入侵/溃坝专题：`migrations/versions/c6d7e8f9a0b1_supervision_defect_decommission_termite_intrusion.py`
+- 白蚁装置状态拆分：`migrations/versions/d7e8f9a0b1c2_termite_device_status_split.py`
+- 开闸下游通知对象：`migrations/versions/c2d3e4f5a6b7_dispatch_downstream_notice.py`
+- 周期养护计划：`migrations/versions/d3e4f5a6b7c8_maintenance_plans.py`
+- 巡检补录防伪标记：`migrations/versions/e4f5a6b7c8d9_inspection_backfill_flags.py`，当前共 27 个版本、67 张业务表
 
 ```bash
 DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alembic upgrade head
@@ -212,7 +222,7 @@ DATABASE_URL=postgresql+psycopg://user:pass@host/db ../.venv/bin/python -m alemb
 ```bash
 cd platform
 ../.venv/bin/python -m pytest -q --cov=app
-# 248 passed，覆盖率 85%（2026-10-29 实测）
+# 401 passed，覆盖率 85%（2026-10-30 实测）
 
 # 前端检查
 cd frontend && npm run typecheck && npm run lint && npm run test
@@ -242,9 +252,19 @@ scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
 | GET | `/metrics`、`/api/metrics` | Prometheus 文本指标（可设 `METRICS_TOKEN`） |
 | GET/POST | `/api/inspection/*` | 点位/路线/任务/记录/照片/隐患/二维码 |
 | GET | `/api/monitoring/completeness` | 按测站登记间隔的到报率/完整率 |
-| GET/POST/PATCH | `/api/dispatch/*` | 调度计划、调度指令（拟令/下达/回令/关闭/取消）、闸门操作票、汇总 |
+| GET/POST/PATCH | `/api/dispatch/*` | 调度计划、调度指令（拟令/下达/回令/关闭/取消）、闸门操作票、下游通知对象、汇总 |
 | GET/POST | `/api/duty/*` | 值班安排、交接班、叫应台账与叫应率 |
 | GET/POST/PATCH | `/api/emergency/*` | 应急响应事件（启动/更新措施/结束/复盘）、预案演练汇总 |
+| GET/POST/PATCH | `/api/supply/*` | 年度供水计划、放水台账、生态流量核定与达标率 |
+| GET/POST/PATCH | `/api/assessment/*` | 考核指标模板、自动取分与人工评分、多库排名、期间快照、CSV |
+| GET/POST/PATCH | `/api/supervision/*` | 运行管理督查任务、问题清单、整改与销号 |
+| GET/POST/PATCH | `/api/dam-condition/*` | 病险认定（含限制运用）、降等报废申请→批复→生效 |
+| GET/POST | `/api/termite/*` | 白蚁监测桩/诱饵站台账、人工检查、转防治工单 |
+| GET/POST | `/api/intrusion/*` | 入侵告警（设备密钥推送/人工上报）、知悉与关闭 |
+| GET/POST | `/api/dam-break/*` | 溃坝下游对象台账与静态影响判读 |
+| GET/POST | `/api/safety/*` | 大坝安全断面、浸润线剖面、渗压—库水位相关图 |
+| GET/POST | `/api/manual-observations/*` | 人工观测录入（写入 measurements 主链；到报率与考核统计排除人工补数） |
+| GET | `/api/gis/state` | 一张图 24 小时时间轴回放 |
 | GET/POST/PATCH/PUT | `/api/video-gauge/*` | 视频通道、水尺标定、识别读数与人工复核、平台接入状态 |
 | GET | `/api/twin/snapshot` | 孪生快照（scoped token） |
 | GET/POST/PATCH | `/api/management-records/*` | 管理台账登记与附件上传 |
@@ -287,9 +307,9 @@ platform/
                   quality/audit/stations/dispatch/duty/emergency/video_gauge
     services/     sl651/alarm_engine/notifications/rag/forecast/reporting/reports/observability
     static/       React 控制台、孪生产物、Leaflet 底图、PWA、视频水尺样例
-    models.py     50 张业务表
-  migrations/     Alembic 基线与增量（17 个版本）
+    models.py     67 张业务表
+  migrations/     Alembic 基线与增量（27 个版本）
   scripts/        模拟器、接入压测、浏览器 E2E、备份、恢复、离线包、数据保留
   deploy/         Dockerfile、compose（db/app/sl651/backup）、nginx、离线安装说明
-  tests/          248 项 pytest
+  tests/          401 项 pytest
 ```

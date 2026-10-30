@@ -1,6 +1,6 @@
 # 端到端平台实施状态（0.3.0）
 
-- **更新日期**：2026-10-29
+- **更新日期**：2026-10-30
 - **目标**：把能力地图中的 42 项做到可交付水平；不依赖硬件的部分全部落地
 - **当前结论**：**功能级已具备交付/演示/部署条件；安全会话、配置闭环与部署链路已复验**；真实设备、视频、等保、信创、专业洪水模型仍为外部依赖。本文件只记录已验证事实，不把计划当完成。
 
@@ -43,11 +43,11 @@
 | 体验 | 中文 locale、打印样式、演示数据角标、移动端全页 390×844 无横向溢出 | 浏览器实测（见 §2） |
 | 交付 | Docker Compose 四服务（app/db/sl651/backup）、备份保留、离线包、数据保留脚本 | `deploy/docker-compose.yml`、`scripts/prune_data.py`、`scripts/backup.sh` |
 | 分页与报表 | 预警/通知/审计游标分页；报表拆分为 `reports/{common,xlsx,templates,integrity,docx}.py` | `before_id` 查询参数；`services/reports/` |
-| 演示数据全量补齐与保活（2026-10-29） | 演示库从"每个模块有几条"补到"每座水库都能演示"：`refresh_demo.py` 默认刷新全部演示水库并补齐库容曲线/预报参数；新增 `seed_demo_full.py` 为兄弟水库补断面、渗压/位移/闸门/出库测点、预警规则、泄流曲线、值班叫应、巡检隐患、调度指令、兴利计划、应急事件与物资、危险源、堤防、资产/工单/备件/合同/平台巡检、知识库、管理台账、病险/降等、白蚁、入侵、溃坝对象、督查与考核快照；青山补设备流转、接入批次与专题；新增 `services/demo_heartbeat.py`，演示模式下按采样间隔补齐观测并刷新 `last_seen_at`，解决"启动 20 分钟后全部判离线"。设备接入支持 `INGEST_SITE_KEYS` 一库一钥，测站编码跨库重复时失败关闭；省级上报与通用 Webhook 解析回执码，业务失败不再记成发送成功 | `services/demo_values.py`、`services/demo_heartbeat.py`、`scripts/refresh_demo.py`、`scripts/seed_demo_full.py`、`services/ingest.py`、`security.py`、`services/reporting.py`、`services/notifications.py`；`tests/test_demo_and_ingest_scope.py`（5 项）、332 项后端、128 项前端；真实演示库 13 页截图 + 0 控制台错误 |
+| 演示数据全量补齐与保活（2026-10-29） | 演示库从"每个模块有几条"补到"每座水库都能演示"：`refresh_demo.py` 默认刷新全部演示水库并补齐库容曲线/预报参数；新增 `seed_demo_full.py` 为兄弟水库补断面、渗压/位移/闸门/出库测点、预警规则、泄流曲线、值班叫应、巡检隐患、调度指令、兴利计划、应急事件与物资、危险源、堤防、资产/工单/备件/合同/平台巡检、知识库、管理台账、病险/降等、白蚁、入侵、溃坝对象、督查与考核快照；青山补设备流转、接入批次与专题；新增 `services/demo_heartbeat.py`，演示模式下按采样间隔补齐观测并刷新 `last_seen_at`，解决"启动 20 分钟后全部判离线"。设备接入支持 `INGEST_SITE_KEYS` 一库一钥，测站编码跨库重复时失败关闭；省级上报与通用 Webhook 解析回执码，业务失败不再记成发送成功 | `services/demo_values.py`、`services/demo_heartbeat.py`、`scripts/refresh_demo.py`、`scripts/seed_demo_full.py`、`services/ingest.py`、`security.py`、`services/reporting.py`、`services/notifications.py`；`tests/test_demo_and_ingest_scope.py`（5 项）、401 项后端、137 项前端（2026-10-30 复测）；真实演示库 13 页截图 + 0 控制台错误 |
 | 逐页数据表达与入口（2026-10-29） | 去掉三处"预填正常"（闸门操作票流态/设备/检查项、平台巡检结果、白蚁检查结论）；在线口径统一到 AI 助手、Agent 工具、数据质量与 `/metrics`，新建测站默认离线；补齐督查问题、白蚁点位、应急资源、服务合同、平台巡检计划、巡检历史、视频标定新建与历史、溃坝对象编辑、考核快照删除；`SiteProvider` 暴露水库/测站加载失败，总览与会商不再把失败显示成"全部在线"，12 个台账页补请求失败提示；通知通道 `sms:<provider>`、`sl651-tcp`、`slope`、水库规模档位统一中文化；报表中心新增专题台账 Excel（督查/病险/降等/白蚁/入侵/下游对象），值班、叫应、督查、白蚁、入侵台账补 CSV | `sites/SiteProvider.tsx`、`components/QueryState.tsx`、`services/reports/topics.py`、`api/reports.py`、`utils/display.ts`、各业务页；`npm run typecheck`、`npm run build`、`scripts/e2e_smoke.py` 36 视图 0 控制台错误 |
-| 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 318.2KB、总览累计 401.5KB gzip（2026-10-29 复测，新增 7 个懒加载页面后仍在 500KB 约束内） | 浏览器 Resource Timing + 本地 gzip 求和 |
+| 首屏 | 总览改零依赖 SVG 过程线，移除 ProComponents；登录 319.5KB、总览累计 407.2KB gzip（2026-10-30 复测：信息架构重排与考核/兴利/专题等全部新模块合入后，仍在 500KB 约束内） | 浏览器 Resource Timing + 本地 gzip 求和（临时库 + Chrome 实测） |
 | PostgreSQL 与大数据 | 4 worker × 50 并发、100k 点/60 秒持续写入；1 年 × 100 站 876,100 点与 49 份报表；10 万要素 Leaflet 容量 | [性能报告](2026-10-28-PostgreSQL与大规模数据性能报告.md)、`evidence/performance/*.json` |
-| 工程化 | 327 项后端测试、85% 覆盖率（2026-10-29 实测）、前端 ESLint/Vitest、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
+| 工程化 | 401 项后端测试、85% 覆盖率（2026-10-30 实测）、前端 137 项 Vitest、ESLint、依赖审计、构建产物一致性 | CI 配置与本地执行记录 |
 
 仍未完成的是外部依赖：真实 RTU/GB28181 现场/省级字段映射、30 天误报统计、72h 浸泡、等保/密评/信创。它们不能靠改代码替代，已在剩余清单中单列。PostgreSQL 4×50、10 万要素容量与 1 年报表整编已完成短时基准，不等同生产 SLA。
 
@@ -85,7 +85,7 @@
 | 平台巡检与 SLA | 日/周/月巡检计划、检查项、巡检记录；工单响应时间、SLA 目标/达标率、逾期提醒 |
 | 大坝安全分析 | 安全监测断面（桩号、坝顶高程、设计浸润线折点）与测点归属（沿断面位置+测点高程）；浸润线剖面（测压管水位 = 测点高程 + kPa/9.80665，叠加设计线、库水位、坝顶，逐点差值）；渗压—库水位相关图（小时配对、Pearson r、回归斜率）；测点不足或缺高程时说明原因 | `app/services/safety.py`、`api/safety.py`、`pages/monitoring/SafetyAnalysis.tsx`、迁移 `b4c5d6e7f8a9`；`tests/test_dam_section.py` |
 | 一张图增强 | 地图优先布局；测点预警/关注/质量回退/离线/超时/无数据六态；视频点单列；库区离线底图；测点/危险源/隐患/堤防/巡查点/轨迹图层；统一搜索与深链接；测距/测面/框选/全屏；24h 过程线；24 小时时间轴回放（`/api/gis/state`，播放/暂停/回实时，回放读数与当前状态分开标注）；站名标注单行自适应宽度 |
-| 数字孪生一体化 | 三维产物同源构建到 `/twin-app/`（1.1MB，随离线包交付）；`ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state` 双向协议；平台侧定位测点/场景视角/巡航/复位/全屏/新窗口；深链 `#/twin?station=`；直接打开 `/twin-app/` 用刷新 Cookie 自动进入平台实时模式 |
+| 数字孪生一体化 | 三维产物同源构建到 `/twin-app/`（主包约 1.2MB；2026-10-30 起含合成底板 `twin-assets/` 后静态目录约 3.5MB，随离线包交付）；`ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state`/`ros:exit-screen` 双向协议，另有场景内换库 `ros:request-site` 与带画面问数 `ros:open-assistant`；平台侧定位测点/场景视角/巡航/复位/全屏/新窗口；深链 `#/twin?station=`；直接打开 `/twin-app/` 用刷新 Cookie 自动进入平台实时模式 |
 | 数字孪生时间轴 | `/api/twin/context` 单请求：48h 多指标历史 + 最近预报 + 特征水位 + 蓄水量/库容占比/可纳雨量 + 业务对象；历史实线与预报虚线的水位过程面板（拖曲线即定位、可收起成一行）逐帧驱动水面、闸门、雨强、渗压、位移与场景光照；3D 汛限/坝顶高程面；巡检点/危险源/堤防/视频按经纬度配准上图并支持点选；`gate`/`flow` 接入实时，陈旧数据与质量回退写入来源说明 |
 | 数字孪生模拟数据补齐（2026-10-30） | 六项“缺硬件”能力里五项用合成数据落地并全程标注：模拟视频源（`context.video_sources`，`simulated=true` 演示回放，视频墙/弹窗/坝面投影同源）、合成 3DGS（`build-splat.mjs` 生成 68,636 点，Spark 懒加载，可切 3DGS/3D Tiles/示意地形）、合成 3D Tiles（`build-tiles.mjs` 导出 4×4 GLB + tileset 1.1，按逐瓦片包围体中心细化）、简化运动波洪水演进（`/api/twin/flood`，断面到达时间 + 地形求交）、闸门控制沙盘（`/api/twin/control/rehearse`，PI 控制，`dispatched=false` 不写库不下发）；云渲染明确不做。CSP 仅加 `wasm-unsafe-eval` 与 `worker-src 'self' blob:`，无远程源 | `demos/reservoir-twin/scripts/`、`common/baseLayer.js`、`components/hud/FloodPanel.vue`、`SandboxPanel.vue`、`app/services/flood.py`、`control_sandbox.py`、`api/twin.py`、`main.py`；`tests/test_twin_flood_control.py`、`checks/generated-assets.mjs`、`checks/twin-capabilities.mjs`；真实 Chromium 1440×900 截图验收 |
 | Cesium 真实公开数据大屏 | 独立 `/cesium-preview/real.html`：美国 Fontana Dam，USGS 3DEP 高程（1024²，约 2.44 m）+ NAIP 正射影像（4096²，约 0.61 m/px），真实地形块、按水面连通泛洪的库面、岸线距离场浅水过渡、6 个影像判读锚点可点选定位；水位只允许从记录水面向上推演。数据为美国政府公开数据并常驻署名，明确非中国水库、无实时遥测。构建与运行不联网 | `demos/cesium-preview/real.html`、`src/scene-real.js`、`src/dashboard-real.js`、`scripts/fetch_real_data.py`、`prepare_real_assets.py`、`check-real-assets.mjs`；验收见 `docs/tech/2026-10-30-真实公开数据三维大屏.md` |
@@ -101,12 +101,12 @@
 | 工程化交付 | `deploy/Dockerfile`、`docker-compose.yml`（PostgreSQL）、`nginx.conf`；`scripts/backup.sh`、`restore.sh`、`build_offline_package.sh`；`docs/tech/DEPLOYMENT.md` |
 | 安全修复（本轮） | SL651 BCD 真实帧、跨库写入拦截、空站点范围=无权、报表 autoescape、附件下载鉴权、CSP、默认密钥拒绝启动、回填不改变当前报警、acked 恢复、孪生 5 分钟 scoped token |
 | 后台任务租约 | `service_leases` 表 + `services/leases.py`；多实例部署时升级叫应/省报只有持租约实例执行；测站超时自动置 offline |
-| 数据库迁移 | 24 个版本（初始 `e28aebe024e3` 至白蚁装置状态拆分 `d7e8f9a0b1c2`）；共 65 张业务表；SQLite/PostgreSQL 兼容 |
+| 数据库迁移 | 27 个版本（初始 `e28aebe024e3` 至巡检补录防伪 `e4f5a6b7c8d9`）；共 67 张业务表；SQLite/PostgreSQL 兼容 |
 
-**测试结果：327 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-29 实测）；前端 `tsc --noEmit`、ESLint、Vitest 通过。
+**测试结果：401 passed，覆盖率 85%**（`platform/` 下 `../.venv/bin/python -m pytest -q --cov=app`，2026-10-30 实测）；前端 `tsc --noEmit`、ESLint、Vitest 137 项通过。
 **性能基线**：Apple M4 / SQLite 单进程，100k 点 5.25 s（19,043 点/秒）；启用四类高级规则后 50k 点 4.34 s（11,527 点/秒）；2 分钟持续写入 199 万点零错误，p95 约 245 ms。详见 `docs/tech/PERFORMANCE.md`，不构成生产容量承诺。
-**迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 65 张业务表；`b5c6d7e8f9a0`、`c6d7e8f9a0b1`、`d7e8f9a0b1c2` 均已做 downgrade/upgrade 往返验证；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
-**离线包验证**：`scripts/build_offline_package.sh` 生成 268 KB 源码包（含迁移/测试/部署脚本/`.env.example`）；`WITH_WHEELS=1` 需联网构建。
+**迁移验证**：全新 SQLite 执行 `alembic upgrade head` 建 67 张业务表；`b5c6d7e8f9a0`、`c6d7e8f9a0b1`、`d7e8f9a0b1c2` 均已做 downgrade/upgrade 往返验证；`b2c3d4e5f6a7` 已做 downgrade/upgrade 往返验证。
+**离线包验证**：`scripts/build_offline_package.sh` 打包整个 `platform/`（排除 venv/数据库/uploads/node_modules 等），含已构建静态产物（console 3.7MB、twin+twin-assets 3.5MB、cesium-preview 约 56MB），不含 wheels 时包体约 60MB 量级；`WITH_WHEELS=1` 需联网构建。
 **备份验证**：`scripts/backup.sh` 生成数据库 + uploads 压缩包，内容含 `platform.db` 与巡检照片。
 
 ---
@@ -215,7 +215,7 @@
 ## 4. 里程碑
 
 ### M1 P0 底座（已完成）
-M1 时 17 项测试；当前 327 项，覆盖率 85%。
+M1 时 17 项测试；当前 401 项，覆盖率 85%。
 
 ### M2 感知与视频（软件完成，硬件待接）
 - [x] SL651 HTTP/TCP、切帧、去重、压测

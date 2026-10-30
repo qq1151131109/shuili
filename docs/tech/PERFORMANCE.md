@@ -89,6 +89,13 @@ scripts/run_benchmark.sh --points 100000 --json-out /tmp/bench.json
 > ```
 >
 > 不禁用时，2 分钟持续写入基准会在第 20 秒左右叠加一次气象外呼（`api.open-meteo.com`）与预报计算，离线环境下该步会失败重试，属预期行为而非基准脚本缺陷。
+>
+> **复现口径补充（2026-10-30 注）**：此后又新增了两个演示态后台任务——演示心跳（`DEMO_HEARTBEAT_MINUTES`，演示库默认 5 分钟，**启动约 5 秒后首轮**即补写演示观测）与周期养护（`MAINTENANCE_JOB_ENABLED` 默认开启，**启动约 15 秒后首轮**可能生成养护工单）。两者都会落进 100k/2 分钟基准窗口。本文数字同样测于这两个任务引入之前；同口径复现请一并禁用：
+>
+> ```bash
+> WEATHER_PROVIDER=none FORECAST_JOB_ENABLED=0 DEMO_HEARTBEAT_MINUTES=0 MAINTENANCE_JOB_ENABLED=0 \
+>   scripts/run_benchmark.sh --points 100000 --batch-size 500 --concurrency 4
+> ```
 
 ---
 

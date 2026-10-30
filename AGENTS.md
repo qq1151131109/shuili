@@ -3,7 +3,7 @@
 ## 仓库定位与目录
 
 - 主产品是 `platform/`：水库管理平台（FastAPI + React 控制台），可离线交付；根 `README.md` 是产品门面。
-- `gauge/` 是独立水尺识别 Demo；`demos/reservoir-twin/` 是 TvT.js 三维插件；`demos/web-demo/` 是纯前端大屏；`docs/` 存方案、验收与市场调研；`ue-project/`、`ue-assets/`、`visual-pilot/` 是历史技术底稿。
+- `gauge/` 是独立水尺识别 Demo；`demos/reservoir-twin/` 是 TvT.js 三维插件；`demos/web-demo/` 是纯前端大屏；`demos/cesium-preview/` 是离线 Cesium 视觉预览与真实公开数据大屏（`make cesium-preview` 产物发布到 `platform/app/static/cesium-preview/`）；`docs/` 存方案、验收与市场调研；`ue-project/`、`ue-assets/`、`visual-pilot/` 是历史技术底稿。
 - `platform/` 同时是 Docker 构建上下文、离线包、备份脚本和 CI 的工作目录；没有完整迁移验证前，不要把它铺平到仓库根目录。
 
 ## 常用命令
@@ -22,7 +22,7 @@
 - 页面组件按 `layouts/`、`pages/`、`components/`、`api/`、`auth/`、`sites/`、`types/` 和 `theme/` 分层；业务页面不得直接拼接全局 HTML 或复用旧式 `innerHTML` 渲染器。
 - 所有业务数据必须通过 FastAPI API 获取；不得在 React 页面伪造实时水情、预警或监测数据。未接入、示意、无数据和请求失败必须分别表达。
 - 保留现有 JWT Bearer、`ros_upload` HttpOnly 附件 Cookie、水库可见范围、RBAC、Asia/Shanghai 业务时间和 `/api` 错误语义。401 清理 React 会话，站点切换必须清理站点级查询缓存。
-- 三维孪生使用同源 `/twin-app/`（`make twin` 产物）和 scoped token；继续使用 `ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state`/`ros:exit-screen` postMessage 协议，不能把完整登录 token 放进 iframe URL 或存入 iframe 存储。顶栏常驻大屏入口 `#/twin-screen`、平台内嵌页 `#/twin`、独立全屏页 `/twin-app/` 三个入口，以及深链 `#/twin?station=`、`#/twin-screen?station=` 和一张图三维定位都不要退化。
+- 三维孪生使用同源 `/twin-app/`（`make twin` 产物，含 `twin-assets/` 合成底板）和 scoped token；继续使用 `ros:twin-ready`/`ros:auth`/`ros:focus`/`ros:view`/`ros:twin-state`/`ros:exit-screen` postMessage 协议，以及场景内换库 `ros:request-site`、带画面问数 `ros:open-assistant`，不能把完整登录 token 放进 iframe URL 或存入 iframe 存储。顶栏常驻大屏入口 `#/twin-screen`、平台内嵌页 `#/twin`、独立全屏页 `/twin-app/` 三个入口，以及深链 `#/twin?station=`、`#/twin-screen?station=` 和一张图三维定位都不要退化。
 - 巡检照片、扫码、定位、离线队列和 `client_uuid` 幂等必须保留；迁移时兼容 `ros_inspection_queue_v1` 与 `ros_inspection_cache_v1`，不得丢弃未同步记录。
 - 预报页面必须明确标注“非专业洪水预报、不得作为调度依据”；省市上报、短信和企微未配置时只能显示未配置/未发送，不能伪造成功。
 - 不引入 CDN、远程字体、远程图标或运行时外链；静态资源必须能随离线包交付并符合 CSP。API 和附件使用同源绝对路径。
@@ -40,7 +40,7 @@
 - 访问令牌已改为内存 + HttpOnly 刷新 Cookie；`ros_upload` 为作用域附件 Cookie，不要再改回 localStorage。
 - 真实 RTU/视频/短信/企微/省市字段映射仍需现场或伙伴联调；未接入前不得对外承诺。
 - 视频水尺离线样例页与通用语音网关代码已完成；PostgreSQL 4×50、1 年×100 站与 10 万要素短时基准已完成。真实 GB28181/WVP 直播、运营商语音实拨、30 天统计、72h 浸泡、真实 RTU/省报/等保仍需外部配合，详见 `docs/tech/2026-10-28-剩余工作清单.md`。
-- 设备全生命周期、考证表、通信费/资料库、游标分页、报表拆分和首屏优化已完成；首屏总览 401.5KB gzip（2026-10-29 复测），不要再把 ECharts 或 ProComponents 引入首屏。
+- 设备全生命周期、考证表、通信费/资料库、游标分页、报表拆分和首屏优化已完成；首屏总览 407.2KB gzip（2026-10-30 复测），不要再把 ECharts 或 ProComponents 引入首屏。
 - 演示库数据会过期：演示前执行 `make demo-data` 重建最近 30 天观测、在线状态，补齐值班/巡检/工单过程记录与督查、白蚁、入侵上报、溃坝下游对象等专题数据（考核评价、月报按整月口径）；该命令只用于演示库，`--no-history` 可退回只刷 24 小时。
 
 ## 文档与验收
