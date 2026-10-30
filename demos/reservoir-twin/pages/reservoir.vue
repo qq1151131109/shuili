@@ -252,6 +252,9 @@ const initialTarget = [-48, 22, -145]
 // 平台取数 10s 一次）都会产生一个新数组，三维渲染器把它当成新位置重新写进相机，
 // 与镜头飞行动画抢控制权，表现为点水尺/巡航后镜头被拉回远景。initialTarget 同理。
 const initialCameraPosition = [350, 245, 445]
+// 必须声明在 useWeather 之前：下面的 disallowDirectProvider 是立即求值的回调
+// （data/weather.js 会同步调用它），放到后面会撞进暂时性死区，整个场景起不来。
+const platformMode = ref(false)
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
     refresh: refreshWeather, setManual, setMode: setWeatherMode } = useWeather(SITE_CONFIG, {
         // 平台模式受 CSP 限制且须离线交付，禁止直连 open-meteo，只允许站内代理
@@ -332,7 +335,6 @@ const resetNonce = ref(0)
 const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 const clock = ref(timeFormatter.format(new Date()))
 const updatedAt = ref(clock.value)
-const platformMode = ref(false)
 const platformSite = ref(null)
 const platformUpdatedAt = ref('')
 const platformError = ref('')
