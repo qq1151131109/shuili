@@ -184,3 +184,51 @@ def test_deactivate_force_overrides_pending_guard(client, handover):
     )
     assert res.status_code == 200, res.text
     assert res.json()["active"] is False
+
+
+def test_duplicate_full_name_falls_back_to_username(client, site_id):
+    """重名时只按登录名归属：宁可少算，也不要把别人的工作一起移交出去。"""
+    headers = _admin(client)
+    created: list[int] = []
+    order_id = None
+    try:
+        for username in ("dupa", "dupb"):
+            res = client.post(
+                "/api/auth/users",
+                headers=headers,
+                json={
+                    "username": username,
+                    "password": LEAVER_PASSWORD,
+                    "full_name": "张三",
+                    "role": "inspector",
+                    "site_ids": [site_id],
+                },
+            )
+            assert res.status_code == 201, res.text
+            created.append(res.json()["id"])
+        with SessionLocal() as db:
+            order = MaintenanceOrder(site_id=site_id, title="同名派单", assignee="张三", status="pending")
+            db.add(order)
+            db.commit()
+            order_id = order.id
+
+        for user_id in created:
+            work = client.get(f"/api/auth/users/{user_id}/pending-work", headers=headers).json()
+            assert work["total"] == 0, "重名时按姓名统计会把别人的活算进来"
+
+        # 移交也不会按姓名批量改走别人的单
+        res = client.post(
+            f"/api/auth/users/{created[0]}/reassign-work",
+            headers=headers,
+            json={"to_username": "manager"},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["total"] == 0
+        with SessionLocal() as db:
+            assert db.get(MaintenanceOrder, order_id).assignee == "张三"
+    finally:
+        with SessionLocal() as db:
+            if order_id is not None:
+                db.execute(delete(MaintenanceOrder).where(MaintenanceOrder.id == order_id))
+            db.execute(delete(User).where(User.username.in_(["dupa", "dupb"])))
+            db.commit()

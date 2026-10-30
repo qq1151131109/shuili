@@ -5,6 +5,7 @@ import type {
   InspectionRoute,
   InspectionTask,
 } from '../../types/api';
+import { bytesToJpegDataUrl, dataUrlToBytes, extractExifSegment, injectExifSegment } from './exif';
 
 export const INSPECTION_QUEUE_KEY = 'ros_inspection_queue_v1';
 export const INSPECTION_CACHE_KEY = 'ros_inspection_cache_v1';
@@ -393,27 +394,47 @@ export function readFileAsDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
   if (!file.type.startsWith('image/') || file.size <= 800 * 1024) return raw();
+  // 压缩是为了把离线队列塞进 localStorage，但 canvas 会丢掉 EXIF，而拍摄时间
+  // 和 GPS 正是防作弊判断的依据，所以压缩后要把原始 APP1 段搬回去。
+  const originalBytes = new Promise<Uint8Array>((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const buffer = reader.result;
+      resolve(buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(0));
+    };
+    reader.onerror = () => resolve(new Uint8Array(0));
+    reader.readAsArrayBuffer(file);
+  });
   return new Promise<string>((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
-      try {
-        const maxSide = 1600;
-        const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(image.width * scale));
-        canvas.height = Math.max(1, Math.round(image.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('无法压缩照片');
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      } catch (error) {
-        reject(error);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
+      void (async () => {
+        try {
+          const maxSide = 1600;
+          const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.width * scale));
+          canvas.height = Math.max(1, Math.round(image.height * scale));
+          const context = canvas.getContext('2d');
+          if (!context) throw new Error('无法压缩照片');
+          context.fillStyle = '#fff';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.8);
+          const exif = extractExifSegment(await originalBytes);
+          if (!exif) {
+            resolve(compressed);
+            return;
+          }
+          const merged = injectExifSegment(dataUrlToBytes(compressed), exif);
+          resolve(merged.length > 2 ? bytesToJpegDataUrl(merged) : compressed);
+        } catch (error) {
+          reject(error);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      })();
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);

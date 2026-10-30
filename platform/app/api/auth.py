@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
@@ -318,12 +318,26 @@ ACTIVE_TASK_STATUS = ("done",)
 ACTIVE_ORDER_STATUS = ("done", "cancelled")
 
 
-def _work_names(user: User) -> set[str]:
-    return {name for name in (user.username, user.full_name) if name}
+def _work_names(db: Session, user: User) -> set[str]:
+    """在办工作按登录名归属；姓名只在全库唯一时才一起匹配。
+
+    任务/隐患/工单的责任人是姓名字符串（外部单位人员也要能派单），所以按姓名
+    匹配是必要的。但重名一出现，按姓名匹配就会把两个人的活算到一起、移交时
+    一起改掉。重名时退回只按登录名匹配——宁可少算，也不要把别人的工作移交出去。
+    """
+    names = {user.username} if user.username else set()
+    if not user.full_name:
+        return names
+    duplicates = db.scalar(
+        select(func.count()).select_from(User).where(User.full_name == user.full_name, User.id != user.id)
+    ) or 0
+    if duplicates == 0:
+        names.add(user.full_name)
+    return names
 
 
 def _pending_work(db: Session, user: User) -> dict:
-    names = _work_names(user)
+    names = _work_names(db, user)
     if not names:
         return {"inspection_tasks": 0, "hazards": 0, "maintenance_orders": 0, "supervision_issues": 0, "total": 0, "items": []}
     tasks = db.scalars(
@@ -398,7 +412,7 @@ def reassign_work(
     if not target.active:
         raise HTTPException(status_code=422, detail="接手账号已停用，请先启用")
 
-    names = _work_names(source)
+    names = _work_names(db, source)
     if not names:
         raise HTTPException(status_code=422, detail="该账号没有可识别的责任人姓名，无需移交")
     new_name = target.full_name or target.username

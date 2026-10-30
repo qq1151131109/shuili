@@ -55,6 +55,12 @@ export function UsersPage() {
 
   const siteName = (id: number) => sites.find((site) => site.id === id)?.name || `#${id}`;
 
+  // 重名会让「按姓名的在办工作」无法归属（后端退回只按登录名匹配），提前在表单里说明。
+  const createName = Form.useWatch('full_name', form);
+  const editName = Form.useWatch('full_name', editForm);
+  const duplicateName = (value?: string) =>
+    Boolean(value) && (users.data || []).some((row) => row.full_name === value && row.id !== editing?.id);
+
   const pendingWork = useQuery({
     queryKey: ['user-pending-work', handover?.id],
     queryFn: () => api<PendingWork>(`/api/auth/users/${handover!.id}/pending-work`),
@@ -189,7 +195,7 @@ export function UsersPage() {
       <Modal title="新建账号" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => void form.submit()} okText="创建">
         <Form form={form} layout="vertical" onFinish={create} initialValues={{ role: 'viewer', site_ids: [], password: '' }}>
           <Form.Item name="username" label="登录账号" rules={[{ required: true, message: '请输入登录账号' }]}><Input autoComplete="off" placeholder="zhangsan" /></Form.Item>
-          <Form.Item name="full_name" label="姓名"><Input placeholder="张三" /></Form.Item>
+          <Form.Item name="full_name" label="姓名" extra={duplicateName(createName) ? '已有同名账号：重名后系统只按登录名归属在办工作，按姓名的派单不会自动落到这个账号' : undefined}><Input placeholder="张三" /></Form.Item>
           <Form.Item name="password" label="初始密码" rules={[{ required: true, message: '请输入初始密码' }, { min: 10, message: '至少 10 位' }]}><Input.Password autoComplete="new-password" placeholder="至少 10 位，需含字母和数字" /></Form.Item>
           <Form.Item name="role" label="角色" rules={[{ required: true }]}><Select options={roleOptions} /></Form.Item>
           <Form.Item name="site_ids" label="水库范围" extra="不选表示可访问全部水库；非管理员建议至少指定一个水库"><Select mode="multiple" allowClear options={sites.map((site) => ({ value: site.id, label: site.name }))} /></Form.Item>
@@ -198,7 +204,7 @@ export function UsersPage() {
 
       <Modal title={`编辑账号 · ${editing?.username || ''}`} open={Boolean(editing)} onCancel={() => setEditing(null)} onOk={() => void editForm.submit()} okText="保存">
         <Form form={editForm} layout="vertical" onFinish={save}>
-          <Form.Item name="full_name" label="姓名"><Input /></Form.Item>
+          <Form.Item name="full_name" label="姓名" extra={duplicateName(editName) ? '已有同名账号：重名后系统只按登录名归属在办工作，按姓名的派单不会自动落到这个账号' : undefined}><Input /></Form.Item>
           <Form.Item name="role" label="角色" rules={[{ required: true }]}><Select options={roleOptions} disabled={editing?.id === current.id} /></Form.Item>
           <Form.Item name="site_ids" label="水库范围"><Select mode="multiple" allowClear options={sites.map((site) => ({ value: site.id, label: site.name }))} /></Form.Item>
           <Form.Item name="active" label="启用账号" valuePropName="checked"><Switch disabled={editing?.id === current.id} /></Form.Item>

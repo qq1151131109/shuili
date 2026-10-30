@@ -232,9 +232,20 @@ def create_order(
     return order
 
 
-def _require_status(order: DispatchOrder, allowed: set[str], action: str) -> None:
-    if order.status not in allowed:
-        raise HTTPException(status_code=409, detail=f"当前状态不能{action}")
+ORDER_STATUS_LABEL = {"draft": "草稿", "issued": "已下达", "acknowledged": "已回令", "closed": "已关闭", "cancelled": "已取消"}
+
+
+def _require_transition(order: DispatchOrder, target: str, action: str) -> None:
+    """状态流转只认 ORDER_TRANSITIONS 这一份定义。
+
+    以前每个端点各写一套允许集合，而常量放在旁边没人用，两边只改一处就会
+    出现「常量说能、实现说不能」的漂移。
+    """
+    if target not in ORDER_TRANSITIONS.get(order.status, set()):
+        raise HTTPException(
+            status_code=409,
+            detail=f"当前状态「{ORDER_STATUS_LABEL.get(order.status, order.status)}」不能{action}",
+        )
 
 
 @router.post("/orders/{order_id}/issue", response_model=DispatchOrderOut)
@@ -245,7 +256,7 @@ def issue_order(
     db: Session = Depends(get_db),
 ):
     order = _order_or_404(db, order_id, user)
-    _require_status(order, {"draft"}, "下达")
+    _require_transition(order, "issued", "下达")
     now = platform_now()
     order.status = "issued"
     order.issued_by = user.full_name or user.username
@@ -266,7 +277,7 @@ def acknowledge_order(
     db: Session = Depends(get_db),
 ):
     order = _order_or_404(db, order_id, user)
-    _require_status(order, {"issued"}, "回令")
+    _require_transition(order, "acknowledged", "回令")
     now = platform_now()
     order.status = "acknowledged"
     order.acknowledged_by = user.full_name or user.username
@@ -287,7 +298,7 @@ def close_order(
     db: Session = Depends(get_db),
 ):
     order = _order_or_404(db, order_id, user)
-    _require_status(order, {"issued", "acknowledged"}, "关闭")
+    _require_transition(order, "closed", "关闭")
     feedback = payload.feedback.strip()
     if not feedback:
         raise HTTPException(status_code=422, detail="请填写执行结果与复盘说明")
@@ -310,7 +321,7 @@ def cancel_order(
     db: Session = Depends(get_db),
 ):
     order = _order_or_404(db, order_id, user)
-    _require_status(order, {"draft", "issued", "acknowledged"}, "取消")
+    _require_transition(order, "cancelled", "取消")
     note = payload.note.strip() or "未填写原因"
     order.status = "cancelled"
     order.feedback = f"已取消：{note}"
