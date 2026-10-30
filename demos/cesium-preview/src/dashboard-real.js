@@ -6,7 +6,7 @@ const byId = id => document.getElementById(id)
 const objects = {
   dam: {
     name: '主坝', kind: '水工建筑物',
-    description: '瑞士弗里堡州罗桑大坝的主坝。坝体与坝顶通道依据 SWISSIMAGE 10 厘米正射影像判读定位，地形由 swissALTI3D 0.5 米高程构建。',
+    description: '瑞士弗里堡州罗桑大坝的主坝。坝体与坝顶通道依据 SWISSIMAGE 10 厘米正射影像判读定位，地形与地表来自公开高程/表面模型。',
     note: '坝体尺寸、坝顶标高与结构细节未经现场测绘核对；坝顶道路为按影像中心线生成的简化带状面，不代表道路宽度或结构；不提供应力、渗流或安全监测信息。',
   },
   spillway: {

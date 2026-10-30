@@ -4,7 +4,8 @@ import './style.css'
 import './style-real.css'
 
 const base = '/cesium-preview/'
-const asset = name => `${base}scenery/real/${name}`
+const site = document.body.dataset.site === 'ultra' ? 'ultra' : 'real'
+const asset = name => `${base}scenery/${site}/${name}`
 const color = hex => C.Color.fromCssColorString(hex)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -474,7 +475,7 @@ function panBy(dx, dy) {
   viewer.scene.requestRender()
 }
 
-const views = {
+let views = {
   overview: { target: [-60, -80, 690], heading: 218, pitch: -24, range: 1450 },
   dam: { target: [-5, -6, 686], heading: 218, pitch: -33, range: 820 },
   lake: { target: [-380, -500, 676], heading: 218, pitch: -26, range: 1650 },
@@ -522,7 +523,7 @@ function registerObjects() {
 }
 
 const OBJECT_TEXT = {
-  dam: { name: '主坝', kind: '混凝土坝', description: '罗桑大坝坝顶。几何来自 swissALTI3D 0.5 米高程与 SWISSIMAGE 10 厘米影像。' },
+  dam: { name: '主坝', kind: '混凝土坝', description: '罗桑大坝坝顶。几何来自公开高程/表面模型与 SWISSIMAGE 10 厘米影像。' },
   spillway: { name: '溢洪道', kind: '泄水设施', description: '坝址东侧的溢洪道与闸室区域，位置由影像判读确定。' },
   powerhouse: { name: '厂房', kind: '发电设施', description: '坝下厂房与尾水区域。发电机组状态与出力未接入。' },
   switchyard: { name: '开关站', kind: '电气设施', description: '厂房下游的开关站场区，位置由影像判读确定。' },
@@ -741,6 +742,7 @@ function loadImage(name, onProgress) {
 async function start() {
   C.Ion.defaultAccessToken = ''
   meta = await (await fetch(asset('meta.json'))).json()
+  if (meta.views) views = meta.views
   half = meta.half_m
   const params = new URLSearchParams(location.search)
   const loadMessage = node('load-message')
@@ -792,7 +794,7 @@ async function start() {
   ])
   const stored = new Float32Array(demBuffer)
   const target = meta.grid.size
-  const render = Math.max(128, Math.min(target, Number(params.get('res')) || 1024))
+  const render = Math.max(128, Math.min(target, Number(params.get('res')) || target))
   count = render
   field = resampleGrid(stored, target, render)
   // The pool does not need the full terrain grid; 512 keeps slider rebuilds cheap
