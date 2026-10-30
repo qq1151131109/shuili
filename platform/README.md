@@ -159,6 +159,7 @@ make twin
 - 三维地形/坝体/水尺为程序化示意，不是真实测绘成果；未接 DEM/倾斜摄影/BIM。闸门、坝后渗流量等未接入点位继续标注“示意（平台暂无数据）”。
 - 新增两个只读推演接口：`GET /api/twin/flood`（简化运动波洪水演进：断面到达时间与峰值水深）与 `GET /api/twin/control/rehearse`（闸门控制沙盘：库容曲线 + 水位—流量曲线 + 比例积分控制）。沙盘固定返回 `simulated=true`、`dispatched=false`、`command_id=null`，不写库、不下发。
 - 视频来源走 `context.video_sources`：只有登记了同源回放文件的通道才可播，且固定标 `simulated=true`（演示回放，非现场实时）；没有回放文件的通道显示“未接入”。
+- Cesium 视觉预览独立位于 `/cesium-preview/`，平台内嵌孪生页在预览产物存在时提供入口。根目录执行 `make cesium-preview` 安装锁定依赖并构建；资源与 Worker 全部同源，随离线包交付。此预览使用合成地形和示意土石坝，不绑定真实水库、不显示实时业务读数，水位滑杆仅用于视觉演示。原孪生入口与鉴权协议保持原样。详见 [`demos/cesium-preview/README.md`](../demos/cesium-preview/README.md)。
 - 开发调试仍可在 TvT 基座运行 `npx cross-env FES_ENV=predev fes dev --port 8100`；修改 `demos/reservoir-twin/` 后执行 `make twin` 更新平台产物。
 
 ## 部署与安全

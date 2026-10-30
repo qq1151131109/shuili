@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#142a2a" />
+  <link rel="icon" type="image/svg+xml" href="/cesium-preview/favicon.svg" />
+  <title>山水之间 · Cesium 三维 GIS 预览</title>
+</head>
+<body>
+  <main id="scene" aria-label="合成水库三维场景"></main>
+  <header class="topbar">
+    <a class="back" href="/#/twin" aria-label="返回平台数字孪生">←<span>返回平台</span></a>
+    <div class="brand"><span class="brand-mark">∿</span><div><h1>山水之间</h1><p>CESIUM · 三维 GIS 视觉预览</p></div></div>
+    <div class="source"><span class="status-dot"></span><span>本地场景<span class="source-detail"> / 无实时数据</span></span></div>
+  </header>
+  <section class="scene-caption" aria-label="场景说明"><span class="eyebrow">SYNTHETIC LANDSCAPE / 01</span><h2>一坝山水，<br>纵览库湾。</h2><p>合成地形 · 示意工程 / 非现场实景</p></section>
+  <nav class="views glass" aria-label="预设镜头">
+    <button type="button" class="view active" data-view="overview" aria-pressed="true"><span>01</span>全景</button>
+    <button type="button" class="view" data-view="dam" aria-pressed="false"><span>02</span>大坝</button>
+    <button type="button" class="view" data-view="cove" aria-pressed="false"><span>03</span>库湾</button>
+  </nav>
+  <aside class="tools" aria-label="场景工具">
+    <button id="layers-button" class="tool glass" aria-expanded="false" aria-controls="layers-panel" title="图层">▱<span>图层</span></button>
+    <button id="help-button" class="tool glass" aria-expanded="false" aria-controls="help-panel" title="操作帮助">?<span>帮助</span></button>
+    <button id="reset-button" class="tool glass" title="复位全景">⌂<span>复位</span></button>
+  </aside>
+  <section id="layers-panel" class="popover glass" aria-label="图层设置" hidden><h3>场景图层</h3><label><input type="checkbox" data-layer="terrain" checked />山体地形</label><label><input type="checkbox" data-layer="water" checked />示意库面</label><label><input type="checkbox" data-layer="engineering" checked />工程与道路</label><label><input type="checkbox" data-layer="trees" checked />近景树林</label><label><input type="checkbox" data-layer="labels" />工程标注</label><p>全部为本地合成资产</p></section>
+  <section id="help-panel" class="popover glass" aria-label="操作帮助" hidden><h3>探索这片山水</h3><dl><dt>左键拖动</dt><dd>平移视点</dd><dt>滚轮 / 双指捏合</dt><dd>缩放</dd><dt>右键拖动</dt><dd>缩放视距</dd><dt>中键 / Ctrl + 左键</dt><dd>旋转、俯仰</dd><dt>键盘 1 / 2 / 3</dt><dd>切换镜头</dd><dt>Esc</dt><dd>关闭浮层</dd></dl><p>水位滑杆仅改变示意水面，不是实时水情或调度预演。地形没有现场坐标配准。</p></section>
+  <footer class="bottom-bar">
+    <div class="water-control glass"><div class="water-heading"><label for="water-level">水位演示<span>仅示意</span></label><output id="level-output" for="water-level">141.0 <small>m</small></output></div><input id="water-level" type="range" min="131" max="153" step="0.5" value="141" aria-describedby="water-note" /><div class="range-labels"><span>低水位</span><span id="water-note">局部模型相对标高 · 非实测</span><span>高水位</span></div></div>
+    <div class="scene-note"><span>离线渲染 · CesiumJS / WebGL</span><p>未接入影像、DEM 与业务数据</p></div>
+  </footer>
+  <div id="loading" role="status"><div class="loader-mark">∿</div><h2>正在展开山水</h2><p id="load-message">载入本地地形与工程纹理</p><div class="loading-line"></div></div>
+  <div id="error" role="alert" hidden><h2>场景暂时无法显示</h2><p id="error-message"></p><button id="retry-button">重新载入</button><a href="/#/twin">返回平台</a></div>
+  <script type="module" src="/src/bootstrap.js"></script>
+</body>
+</html>

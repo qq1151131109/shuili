@@ -441,6 +441,7 @@ def create_app() -> FastAPI:
             "demo_data": settings.seed_demo,
             "twin_app": twin_index.is_file(),
             "twin_app_url": "/twin-app/" if twin_index.is_file() else None,
+            "cesium_preview": (static_dir / "cesium-preview" / "index.html").is_file(),
             "implemented": [
                 "auth_rbac",
                 "audit_log",

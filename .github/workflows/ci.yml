@@ -68,6 +68,15 @@ jobs:
             echo "-> $check"
             node "$check"
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Cesium preview asset checks and build
+        working-directory: demos/cesium-preview
+        run: |
+          npm ci
+          npm run check
+          npm run build
       - name: Typecheck and build
         working-directory: platform/frontend
         run: npm run build

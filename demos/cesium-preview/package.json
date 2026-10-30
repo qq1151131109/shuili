@@ -1,0 +1,21 @@
+{
+  "name": "cesium-reservoir-preview",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "node scripts/check-assets.mjs && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "generate": "python3 scripts/generate_assets.py",
+    "check": "node scripts/check-assets.mjs"
+  },
+  "devDependencies": {
+    "@cesium/engine": "26.4.0",
+    "cesium": "1.146.0",
+    "vite": "8.3.5"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

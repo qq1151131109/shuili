@@ -634,6 +634,11 @@ def test_twin_app_is_served_with_platform_meta(client):
     meta = client.get("/api/meta").json()
     assert meta["twin_app"] is True
     assert meta["twin_app_url"] == "/twin-app/"
+    assert isinstance(meta["cesium_preview"], bool)
+    if meta["cesium_preview"]:
+        preview = client.get("/cesium-preview/")
+        assert preview.status_code == 200
+        assert "text/html" in preview.headers["content-type"]
     page = client.get("/twin-app/")
     assert page.status_code == 200
     assert "text/html" in page.headers["content-type"]

@@ -1,0 +1,78 @@
+# Cesium 三维 GIS 视觉预览
+
+独立、离线交付的 CesiumJS / WebGL 2 场景。绿色山谷、蓝绿色库湾、分格护坡土石坝、坝顶道路、管理建筑与树林均为本项目本地程序生成，页面常驻显示 **“合成地形 · 示意工程 / 非现场实景”**，没有真实站名、影像、DEM、测绘配准或实时业务数据。水位滑杆仅改变模型示意水面，不计算洪水、库容或调度结果。
+
+## 构建与入口
+
+需要 Node.js 22.12+（建议 Node 22 LTS）及 npm，依赖固定为 Cesium 1.146.0、Vite 8.3.5，完整依赖及校验值在 `package-lock.json` 中。
+
+```bash
+cd demos/cesium-preview
+npm ci
+npm run check
+npm run build
+```
+
+构建自动运行数值与资产检查，直接读取已生成并随源码保留的 `public/scenery/`；**日常构建不需要 Python、NumPy 或 Pillow**。产物写入 `platform/app/static/cesium-preview/`，沿用项目已跟踪静态资源的发布方式。产物不是临时 dist；可随 `platform/` Docker / 离线包一起分发。
+
+平台启动后打开 `http://127.0.0.1:8796/cesium-preview/`。返回平台链接固定同源 `/#/twin`。也可在仓库根运行：
+
+```bash
+python3 -m http.server 8798 --directory platform/app/static --bind 127.0.0.1
+# http://127.0.0.1:8798/cesium-preview/
+```
+
+独立静态服务未运行平台时，“返回平台”只能链接到该服务的根路径；正式部署保持平台同源。不要直接 `file://` 打开，需要 HTTP 服务以读取二进制地形、模块与 Cesium 运行资源。开发可 `npm run dev`，访问终端显示端口的 `/cesium-preview/`；`npm run preview` 用于预览构建产物。
+
+## 场景和操作
+
+- **全景 / 大坝 / 库湾** 三个预设镜头；键盘 `1` / `2` / `3` 同效。复位回到全景，遵循系统减少动态效果设置。
+- 左键平移、滚轮或双指捏合缩放、中键或 `Ctrl + 左键` 旋转俯仰、右键缩放；帮助按钮提供操作说明。
+- 水位范围 131–153 m，默认 141 m，均为局部模型相对标高。库面用地形三角形与水位平面求交裁剪，坝前边界按上游坡面收束；坝顶模型标高 177 m。
+- 图层开关控制山体、库面、工程道路、近景树林和工程标注；标注默认关闭。`Esc` 关闭浮层。
+- 页面显示无实时数据，不调用平台 API，不接收或存储登录令牌，不绑定平台站点。
+
+## 本地资产与离线机制
+
+- `src/main.js` 使用真正的 `@cesium/engine`：`CesiumWidget` / `Primitive` / `MaterialAppearance` / `GeometryPipeline` 渲染，避免引入含动态求值初始化的 Widgets/Knockout 组件；不放宽平台 CSP。本地 ENU 坐标通过数学锚点转至 Cesium ECEF。锚点不是模型实际所在地，页面不展示其经纬度。
+- `src/geometry.mjs` 共享地形采样、网格绕序与水面裁剪逻辑，检查与渲染使用相同函数。
+- `public/scenery/terrain.f32`：385×449 的 Float32 小端高程，172,865 顶点、344,064 三角形；地形延展超出预设镜头视野。
+- `valley-color.jpg`：4096×4096 自制山体颜色纹理；`riprap.jpg`、`concrete.jpg`、`asphalt.jpg` 为细粒纹理。`tree-*.png` 为带透明度树冠，树木采用交叉卡片，`trees.json` 存固定种子生成的 11,047 株位置。
+- 库面是独立的着色三角网，带细微颜色变化；水位滑杆重建裁剪网格，图层关闭状态保持。
+- 未启用 globe、默认底图、Ion、在线 terrain、地理编码、天空盒或远程地图。设置空 Ion token；`CESIUM_BASE_URL` 固定 `/cesium-preview/cesium/`，页面无 CDN、远程字体或运行时外链。
+- 构建复制 Cesium 的完整 `Workers/`、`Assets/`、`Widgets/`、`ThirdParty/`，不复制 SampleData、Apps、源码或未压缩示例；附带 Cesium 和依赖许可证以及第三方清单。
+- `requestRenderMode` 降低静止画面的重绘开销；有效像素倍率上限 1.5，使用 FXAA。没有业务轮询、服务工作线程或后台在线请求。
+
+资产重生成仅在修改山谷或贴图算法时需要。使用 Python 3.11+，已验证 Pillow 13.0.0 / NumPy 2.4.3：
+
+```bash
+# 可使用仓库已有 .venv，或在本工程自建虚拟环境
+python3 -m venv .venv
+.venv/bin/pip install numpy==2.4.3 pillow==13.0.0
+.venv/bin/python scripts/generate_assets.py
+npm run check
+npm run build
+```
+
+生成固定随机种子 `20261029`；`manifest.json` 记录生成参数及各资产 SHA-256。Python/图像库版本不同可能改变 JPEG/PNG 编码字节；高程/位置和纹理场规则保持确定性，重生成后 manifest 自动更新。仓库已生成资产可避免离线交付机器安装这些工具。
+
+## 验证
+
+`npm run check` 执行真实数值检查：资产 SHA-256、文件尺寸、高程有限性、顶点/UV/索引有效性、全部地形与三个水位网格的三角形朝向与退化情况、岸线范围、两岸出水、坝顶余高，以及水位上升导致水域面积递增、本地资源路径、无在线地图调用。它不代替真实浏览器视觉验收。
+
+初版验证结果：默认水域面积约 3.30 km²，低/高示意水位约 2.81 / 3.87 km²；这些数字仅用于生成器的几何自检，**不是实际水库参数**，页面不作为业务指标展示。独立构建通过，平台静态入口 HTTP 200。真实 Chromium 1440×900 验收已通过：三个镜头实际画面不同、水位改变岸线、图层切换、帮助与 Esc、无横向溢出、零页面异常、零失败请求、零外网请求。复测命令：
+
+```bash
+.venv/bin/python demos/cesium-preview/scripts/browser_smoke.py
+# 可加 --chromium /path/to/chrome --output /tmp/cesium-acceptance
+```
+
+验收截图及边界见 `docs/tech/2026-10-30-Cesium视觉预览验收.md`。
+
+## 已知边界
+
+这是着重桌面构图的可交付预览，尚不是现场三维成果或专业 GIS 编辑器。树冠为交叉卡片，近距离可见卡片特征；水面为示意材质，没有屏幕空间山体倒影、流体或波浪模拟；建筑与道路为概化模型。自由相机可移动到模型边界或地形下方，预设镜头用来恢复构图。弱 GPU / 软件 WebGL 可能加载较慢，需支持 WebGL 2 与硬件加速。页面初始化异常会明确显示错误和重载出口。
+
+## 第三方许可
+
+见 `THIRD-PARTY-NOTICES.txt`，构建后同名文件在入口目录。CesiumJS Apache-2.0 原文在 `cesium/LICENSE.md`，上游第三方清单在 `cesium/ThirdParty*.json`，依赖许可原文在 `cesium/licenses/`。Vite MIT，仅用于构建。所有场景资产由本工程生成，没有采集或复制外部影像、DEM、站址或第三方模型；本说明不为项目自有代码/资产另行授予许可。

@@ -1,0 +1,30 @@
+CESIUM GIS PREVIEW — THIRD-PARTY NOTICES
+
+CesiumJS 1.146.0
+Copyright Cesium GS, Inc. and contributors.
+License: Apache License 2.0.
+Upstream: https://github.com/CesiumGS/cesium (reference only; not requested at runtime).
+The complete upstream LICENSE.md is shipped at cesium/LICENSE.md.
+Third-party runtime notices provided by Cesium are retained in the copied
+Workers, Assets, Widgets and ThirdParty distributions. The build additionally
+copies the installed engine/widgets license and third-party notices, if present,
+into cesium/licenses/. Those notices and licenses apply to their components.
+Cesium Ion, Bing imagery, Google imagery, online terrain, geocoding and online
+basemaps are not enabled. No imagery or DEM has been copied from a map provider.
+
+Vite 8.3.5 (build tooling, not a runtime service)
+Copyright (c) 2019-present, Yuxi (Evan) You and Vite contributors.
+License: MIT. Its installed license is copied into cesium/licenses/ at build.
+Node package dependency versions and integrity hashes are recorded in package-lock.json.
+
+SCENE ASSETS
+All terrain elevation fields, textures, vegetation cutouts and placements, and
+engineering geometry in this preview are deterministically generated locally by
+this project. They are synthetic illustrations, not survey, photogrammetry,
+aerial imagery, hydraulic simulation or real business/monitoring data. They do
+not depict a named reservoir. This notice does not grant a separate open-source
+license to the project's own code or generated assets; the repository owner's
+terms apply.
+
+No remote fonts, icons, image generation services, CDN resources, tokens or
+third-party map service accounts are required to display the built preview.

@@ -9,7 +9,7 @@ import { normalizeTwinStation, TWIN_STATION_OPTIONS } from './stationMap';
 import { TWIN_STATUS_COLOR, TWIN_STATUS_LABEL, useTwinSession } from './useTwinSession';
 
 const TWIN_PATH = '/twin-app/';
-type TwinMeta = { twin_app?: boolean };
+type TwinMeta = { twin_app?: boolean; cesium_preview?: boolean };
 
 const VIEW_OPTIONS = [
   { value: 'overview', label: '总览' },
@@ -17,7 +17,7 @@ const VIEW_OPTIONS = [
   { value: 'tailwater', label: '下游水尺' },
 ];
 
-function TwinSession({ siteId }: { siteId: number }) {
+function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview: boolean }) {
   const { site, setSiteId } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
@@ -136,6 +136,7 @@ function TwinSession({ siteId }: { siteId: number }) {
           <Button icon={<AimOutlined />} onClick={() => postView('reset')}>复位</Button>
           {status !== 'ready' && <Button icon={<ReloadOutlined />} onClick={retry}>重新连接</Button>}
           <Button icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={() => void toggleFullscreen()}>{fullscreen ? '退出全屏' : '全屏'}</Button>
+          {cesiumPreview && <Button href="/cesium-preview/" target="_blank" rel="noreferrer">Cesium 视觉预览</Button>}
           <Button icon={<ExportOutlined />} href={`${TWIN_PATH}?site_id=${siteId}`} target="_blank" rel="noreferrer">新窗口</Button>
         </Space>
       </div>
@@ -198,7 +199,7 @@ export function TwinPage() {
   return (
     <div className="page-wrap twin-page">
       {siteId && !meta.isLoading && meta.data?.twin_app !== false ? (
-        <TwinSession key={siteId} siteId={siteId} />
+        <TwinSession key={siteId} siteId={siteId} cesiumPreview={meta.data?.cesium_preview === true} />
       ) : (
         <>
           {!siteId ? (
