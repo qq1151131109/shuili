@@ -86,4 +86,4 @@ docs/market/attachments/*
 .DS_Store
 
 # Full-resolution public-data download; reduced assets are committed
-demos/cesium-preview/public/scenery/real/terrain-source.f32
+demos/cesium-preview/.cache/

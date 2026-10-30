@@ -89,3 +89,14 @@ h1 .brand-real {
   .source-panel { right: 12px; width: min(372px, calc(100vw - 24px)); max-height: calc(100dvh - 120px); }
   .popover { width: min(284px, calc(100vw - 24px)); }
 }
+
+/* Camera drags must own the gesture inside every embedding webview. */
+#scene,
+#scene canvas,
+.cesium-widget,
+.cesium-widget canvas {
+  touch-action: none;
+  user-select: none;
+}
+#scene canvas { cursor: grab; }
+#scene canvas:active { cursor: grabbing; }

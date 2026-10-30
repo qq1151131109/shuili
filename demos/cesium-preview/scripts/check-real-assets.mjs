@@ -28,7 +28,7 @@ assert(high - low > 200, 'real relief present (not a flat placeholder)')
 
 // --- imagery ----------------------------------------------------------------
 assert(existsSync(new URL(meta.ortho.file, real)))
-assert.equal(meta.ortho.size, 4096)
+assert(meta.ortho.size >= 2880, 'imagery export present')
 assert(meta.ortho.ground_m_per_px < 1.2, 'imagery finer than the render grid')
 
 // --- pool -------------------------------------------------------------------

@@ -437,7 +437,7 @@ async function start() {
   const stored = new Float32Array(demBuffer)
   const target = meta.grid.size
   const params = new URLSearchParams(location.search)
-  const render = Math.max(128, Math.min(target, Number(params.get('res')) || 768))
+  const render = Math.max(128, Math.min(target, Number(params.get('res')) || 1024))
   count = render
   field = resampleGrid(stored, target, render)
 
@@ -461,10 +461,13 @@ async function start() {
   scene.fog.enabled = false
   scene.postProcessStages.fxaa.enabled = true
   viewer.resolutionScale = Math.min(window.devicePixelRatio, 1.5)
+  // Relief is baked into the albedo as a cartographic hillshade, so the terrain is
+  // drawn unlit. A second dynamic light on top of the aerial photo made steep,
+  // canopy-rough slopes streak vertically and look painted.
   const direction = C.Matrix4.multiplyByPointAsVector(frame, new C.Cartesian3(-0.42, 0.36, -0.83), new C.Cartesian3())
   scene.light = new C.DirectionalLight({
     direction: C.Cartesian3.normalize(direction, direction),
-    color: color('#fff4e2'), intensity: 2.0,
+    color: color('#fff4e2'), intensity: 1.6,
   })
   scene.screenSpaceCameraController.minimumZoomDistance = 80
   scene.screenSpaceCameraController.maximumZoomDistance = 9000
@@ -474,7 +477,7 @@ async function start() {
     image: ortho, repeat: new C.Cartesian2(1, 1), color: C.Color.WHITE,
   })
   terrain = addMesh(buildTerrain(field), new C.MaterialAppearance({
-    material: terrainMaterial, translucent: false, closed: false,
+    material: terrainMaterial, translucent: false, flat: true, closed: false,
     faceForward: true, renderState: { cull: { enabled: false } },
   }), 'terrain', 'terrain')
 

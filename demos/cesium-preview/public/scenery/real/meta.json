@@ -22,8 +22,8 @@
   },
   "ortho": {
     "file": "ortho.jpg",
-    "size": 4096,
-    "ground_m_per_px": 0.61
+    "size": 2880,
+    "ground_m_per_px": 0.868
   },
   "elevation_range": [
     388.2,
@@ -91,7 +91,6 @@
       "z": 527.8
     }
   ],
-  "anchor_note": "Object anchors read from the 50 m grid over the ortho mosaic; approximate screen positions, not survey control.",
   "crest_line": [
     {
       "x": -330.0,
@@ -113,5 +112,6 @@
     "file": "shore-distance.png",
     "size": 1024,
     "max_m": 120.0
-  }
+  },
+  "anchor_note": "Object anchors read from the 50 m grid over the ortho mosaic; approximate screen positions, not survey control."
 }

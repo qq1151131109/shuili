@@ -13,6 +13,7 @@ import io
 import json
 import math
 import struct
+import time
 import urllib.parse
 import urllib.request
 
@@ -22,6 +23,10 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'public' / 'scenery' / 'real'
 OUT.mkdir(parents=True, exist_ok=True)
+# Raw downloads stay out of the published output so the offline bundle is not
+# inflated by the 16 MB full-resolution grid and the un-hillshaded mosaic.
+CACHE = ROOT / '.cache'
+CACHE.mkdir(parents=True, exist_ok=True)
 
 SITE = {
     'name': 'Fontana Dam',
@@ -35,8 +40,7 @@ SITE = {
     'dam_lon': -83.80445,
 }
 DEM_SIZE = 2048
-ORTHO_SIZE = 4096
-ORTHO_SOURCE = 2880
+ORTHO_SIZE = 2880
 
 DEM_SERVICE = 'https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage'
 ORTHO_SERVICE = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage'
@@ -53,11 +57,19 @@ def bbox_of(site):
     return (site['lon'] - dlon, site['lat'] - dlat, site['lon'] + dlon, site['lat'] + dlat)
 
 
-def fetch(url, timeout=180):
-    with urllib.request.urlopen(url, timeout=timeout) as response:
-        if response.status != 200:
-            raise RuntimeError(f'{url} -> HTTP {response.status}')
-        return response.read()
+def fetch(url, timeout=180, attempts=3):
+    """Retry transient TLS/HTTP failures; the public services occasionally drop."""
+    last = None
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
+                if response.status != 200:
+                    raise RuntimeError(f'{url} -> HTTP {response.status}')
+                return response.read()
+        except Exception as error:  # noqa: BLE001 - surface the last failure only
+            last = error
+            time.sleep(2 + attempt * 3)
+    raise last
 
 
 def export_url(service, bbox, size, image_format='tiff'):
@@ -136,13 +148,14 @@ def fetch_dem(bbox):
 
 
 def fetch_ortho(bbox):
-    """One full-extent request. The service caps a single export at 4000 px and
-    times out near that size, so the committed mosaic is ~0.87 m/px rather than
-    the 0.3 m source; hand-tiling it introduced seam duplication.
+    """One full-extent export. The service snaps quadrant requests to its own pixel
+    grid, so hand-tiling produced seams and duplicated features; a single request
+    at the largest reliable size is both correct and simpler. That caps the
+    texture near 0.85 m/px, which is why the scene also bakes a DEM-derived
+    hillshade and renders a finer terrain grid to carry the missing detail.
     """
-    payload = fetch(export_url(ORTHO_SERVICE, bbox, (ORTHO_SOURCE, ORTHO_SOURCE), 'png32'), timeout=420)
-    image = Image.open(io.BytesIO(payload)).convert('RGB')
-    return image.resize((ORTHO_SIZE, ORTHO_SIZE), Image.Resampling.LANCZOS)
+    payload = fetch(export_url(ORTHO_SERVICE, bbox, (ORTHO_SIZE, ORTHO_SIZE), 'png32'), timeout=420)
+    return Image.open(io.BytesIO(payload)).convert('RGB')
 
 
 def main():
@@ -153,9 +166,9 @@ def main():
     # Nodata is reported as a very negative sentinel by some 3DEP products.
     dem[dem < -1000] = float(np.nanmedian(dem[dem > -1000]))
     # Full-resolution download stays out of git; prepare_real_assets.py reduces it.
-    (OUT / 'terrain-source.f32').write_bytes(dem.astype('<f4').tobytes())
+    (CACHE / 'terrain-source.f32').write_bytes(dem.astype('<f4').tobytes())
     ortho = fetch_ortho(bbox)
-    ortho.save(OUT / 'ortho.jpg', quality=88, subsampling=1, optimize=True)
+    ortho.save(CACHE / 'ortho-source.jpg', quality=92, subsampling=1, optimize=True)
     meta = {
         'synthetic': False,
         'site': SITE['name'],
@@ -164,7 +177,7 @@ def main():
         'center': {'lat': SITE['lat'], 'lon': SITE['lon']},
         'bbox': bbox,
         'half_m': SITE['half_m'],
-        'dem': {'file': 'terrain-source.f32', 'size': DEM_SIZE, 'dtype': 'float32-le', 'unit': 'metre'},
+        'dem': {'file': 'terrain.f32', 'size': DEM_SIZE, 'dtype': 'float32-le', 'unit': 'metre'},
         'ortho': {'file': 'ortho.jpg', 'size': ORTHO_SIZE},
         'elevation_range': [float(dem.min()), float(dem.max())],
         'sources': [
