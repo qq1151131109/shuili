@@ -11,6 +11,10 @@ export function useAgentChat(siteId: number | null, sceneContext?: string) {
   const [loading, setLoading] = useState(false);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const abortRef = useRef<AbortController | null>(null);
+  const stoppedRef = useRef(false);
+
+  // 组件卸载（如大屏页关闭问数抽屉）时中止在途 SSE，避免连接在后台读完
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
 
   const refreshConversations = useCallback(async () => {
     if (!siteId) return;
@@ -43,6 +47,7 @@ export function useAgentChat(siteId: number | null, sceneContext?: string) {
     setLoading(true);
     const controller = new AbortController();
     abortRef.current = controller;
+    stoppedRef.current = false;
 
     const patchAssistant = (patch: (message: ChatMessage) => ChatMessage) => {
       setMessages((prev) => prev.map((item) => (item.id === assistantId ? patch(item) : item)));
@@ -110,15 +115,22 @@ export function useAgentChat(siteId: number | null, sceneContext?: string) {
         controller.signal,
       );
     } catch (error) {
-      const detail = error instanceof Error ? error.message : '请求失败';
-      patchAssistant((message) => ({ ...message, status: 'error', error: detail }));
+      // 用户主动停止或卸载触发的 abort 不是故障，保留已收到的部分回答
+      if (stoppedRef.current || (error instanceof DOMException && error.name === 'AbortError')) {
+        patchAssistant((message) => ({ ...message, status: 'done' }));
+      } else {
+        const detail = error instanceof Error ? error.message : '请求失败';
+        patchAssistant((message) => ({ ...message, status: 'error', error: detail }));
+      }
     } finally {
       setLoading(false);
       abortRef.current = null;
+      stoppedRef.current = false;
     }
   }, [conversationId, loading, refreshConversations, sceneContext, siteId]);
 
   const stop = useCallback(() => {
+    stoppedRef.current = true;
     abortRef.current?.abort();
     setLoading(false);
     setMessages((prev) => prev.map((item) => (item.status === 'pending' ? { ...item, status: 'done' } : item)));

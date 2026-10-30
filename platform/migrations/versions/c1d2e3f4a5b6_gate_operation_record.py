@@ -54,11 +54,14 @@ def upgrade() -> None:
         with op.batch_alter_table("stations") as batch:
             batch.add_column(sa.Column("gate_no", sa.String(length=16), nullable=False, server_default=""))
 
-    # 历史票补票号：ZM-申请日期-序号；必须在加唯一约束前完成，否则重复空串会冲突
+    # 历史票补票号：ZM-申请日期-序号；必须在加唯一约束前完成，否则重复空串会冲突。
+    # 序号按同日递增分配而不是对 id 取模，避免同日超过 1000 条时票号重复、
+    # 唯一约束创建失败导致升级卡死且无法重跑自愈。
     bind.execute(sa.text("UPDATE gate_operations SET checklist = '[]' WHERE checklist IS NULL"))
     rows = bind.execute(
         sa.text("SELECT id, applied_at FROM gate_operations WHERE op_no IS NULL OR op_no = '' ORDER BY id")
     ).fetchall()
+    daily_sequences: dict[str, int] = {}
     for row in rows:
         applied_at = row[1]
         if hasattr(applied_at, "strftime"):
@@ -68,9 +71,11 @@ def upgrade() -> None:
             day = applied_at[:10].replace("-", "")
         else:
             day = "00000000"
+        sequence = daily_sequences.get(day, 0) + 1
+        daily_sequences[day] = sequence
         bind.execute(
             sa.text("UPDATE gate_operations SET op_no = :op_no WHERE id = :id"),
-            {"op_no": f"ZM-{day}-{int(row[0]) % 1000:03d}", "id": row[0]},
+            {"op_no": f"ZM-{day}-{sequence:03d}", "id": row[0]},
         )
 
     inspector = sa.inspect(bind)

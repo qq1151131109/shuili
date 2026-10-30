@@ -319,7 +319,7 @@ disposeTres(scene)
 assert.equal(worldRoot.children.length, 0, 'Tres already removed root children')
 assert([...disposalCounts.values()].every(count => count === 0), 'material disposal does not release Water private resources')
 const unmountBody = source.slice(source.lastIndexOf('onBeforeUnmount(() => {') + 'onBeforeUnmount(() => {'.length, source.lastIndexOf('\n})'))
-const teardown = { stopLoop: null, finishFlight() {}, resizeObserver: null, clearInterval() {}, animationHeartbeat: null, canvasEl: null, lakeMesh: water, riverMesh: river, scene: { value: scene }, previousFog: null, root: worldRoot, window: {}, baseLayerGroup: null, sparkRenderer: null }
+const teardown = { stopLoop: null, finishFlight() {}, resizeObserver: null, clearInterval() {}, animationHeartbeat: null, canvasEl: null, lakeMesh: water, riverMesh: river, scene: { value: scene }, previousFog: null, root: worldRoot, window: {}, baseLayerGroup: null, baseLayerSyncToken: 0, sparkRenderer: null }
 runInNewContext(`(() => { ${unmountBody}\n})()`, teardown)
 assert([...disposalCounts.values()].every(count => count === 1), 'World retained references free both targets and normal textures after Tres cleanup')
 runInNewContext(`(() => { ${unmountBody}\n})()`, teardown)

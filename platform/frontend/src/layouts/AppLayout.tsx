@@ -175,7 +175,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
       </Sider>
       <Layout>
         <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}</Space><Space>
-          {meta.data?.twin_app !== false && (
+          {meta.isSuccess && meta.data?.twin_app !== false && (
             <Tooltip title={siteId ? '全屏三维大屏：Esc 或场景 HUD 头的「返回后台」退出' : '请先选择水库'}>
               <Button className="twin-entry-btn" icon={<DeploymentUnitOutlined />} disabled={!siteId} onClick={() => onNavigate('/twin-screen', { state: { back: pathname } })} data-testid="twin-entry">数字孪生</Button>
             </Tooltip>

@@ -253,7 +253,10 @@ const initialTarget = [-48, 22, -145]
 // 与镜头飞行动画抢控制权，表现为点水尺/巡航后镜头被拉回远景。initialTarget 同理。
 const initialCameraPosition = [350, 245, 445]
 const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherError, canFollow,
-    refresh: refreshWeather, setManual, setMode: setWeatherMode } = useWeather(SITE_CONFIG)
+    refresh: refreshWeather, setManual, setMode: setWeatherMode } = useWeather(SITE_CONFIG, {
+        // 平台模式受 CSP 限制且须离线交付，禁止直连 open-meteo，只允许站内代理
+        disallowDirectProvider: () => platformMode.value,
+    })
 const { daylight, timeMode, playing: timePlaying, minute: timeMinute, dateLabel, timeLabel, locationLabel,
     setMinute, setPlaying, setLive, setTimestamp } = useDaylight(SITE_CONFIG)
 const quality = ref('auto')

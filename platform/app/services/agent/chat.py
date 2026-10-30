@@ -29,6 +29,33 @@ from .skills import active_skills
 logger = logging.getLogger("uvicorn.app.agent.chat")
 
 MAX_SUMMARY_LENGTH = 400
+# 会话历史上限：多轮对话与工具返回全文会把 history_json 与每轮上下文撑到无上限，
+# 超限后轻则请求超模型上下文，重则 DB 单行膨胀拖慢加载。这里按「用户提问」边界截断。
+MAX_HISTORY_MESSAGES = 40
+MAX_HISTORY_BYTES = 200_000
+
+
+def _history_tail(messages: list) -> list:
+    """保留最近的会话历史，只在用户提问边界上截断，保证工具调用/返回配对完整。"""
+    cut_points = [
+        index
+        for index, message in enumerate(messages)
+        if isinstance(message, pa_messages.ModelRequest)
+        and any(isinstance(part, pa_messages.UserPromptPart) for part in message.parts)
+    ] + [len(messages)]
+    start = 0
+    for cut in cut_points:
+        if len(messages) - cut <= MAX_HISTORY_MESSAGES:
+            start = cut
+            break
+    tail = messages[start:]
+    while start > 0 and len(pa_messages.ModelMessagesTypeAdapter.dump_json(tail)) > MAX_HISTORY_BYTES:
+        earlier = [cut for cut in cut_points if cut < start]
+        if not earlier:
+            break
+        start = earlier[-1]
+        tail = messages[start:]
+    return tail
 
 
 class ConversationNotFound(Exception):
@@ -106,12 +133,19 @@ async def stream_chat(
 
     if not llm_configured():
         yield sse("message_start", {"conversation_id": conv_id, "mode": "local"})
-        db = session_factory()
-        try:
+
+        def answer_local(db: Session) -> dict:
             site_row = legacy_site_lookup(db, site)
-            answer = legacy_assistant.answer_question(db, site_row, question)
-        finally:
-            db.close()
+            return legacy_assistant.answer_question(db, site_row, question)
+
+        try:
+            answer = await run_db(answer_local)
+        except ConversationNotFound:
+            raise
+        except Exception as exc:
+            logger.exception("local answer failed")
+            yield sse("error", {"message": f"本地回答失败：{exc}"})
+            return
         yield sse("text_delta", {"delta": answer["answer"]})
 
         def persist_local(db: Session) -> int:
@@ -137,7 +171,8 @@ async def stream_chat(
 
     history_json, skills = await run_db(load_history)
     try:
-        agent, _warnings = build_agent(session_factory, site, user, skills, scene_context)
+        # build_agent 内部有同步 DB 查询（站点状态、MCP 配置），放线程池避免阻塞事件循环
+        agent, _warnings = await asyncio.to_thread(build_agent, session_factory, site, user, skills, scene_context)
     except Exception as exc:
         logger.exception("agent build failed")
         yield sse("error", {"message": f"Agent 初始化失败：{exc}"})
@@ -146,7 +181,7 @@ async def stream_chat(
     history = None
     if history_json:
         try:
-            history = pa_messages.ModelMessagesTypeAdapter.validate_json(history_json)
+            history = _history_tail(pa_messages.ModelMessagesTypeAdapter.validate_json(history_json))
         except Exception:
             history = None  # 历史损坏时重新开始，不让用户卡死
 
@@ -192,7 +227,7 @@ async def stream_chat(
                             parts.append({"type": "text", "text": delta})
                         yield sse("text_delta", {"delta": delta})
             final = result_events.result
-        history_blob = final.all_messages_json().decode("utf-8")
+        history_blob = pa_messages.ModelMessagesTypeAdapter.dump_json(_history_tail(final.all_messages())).decode("utf-8")
     except Exception as exc:
         logger.exception("agent run failed")
         model_error = str(exc)[:255]

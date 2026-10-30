@@ -36,6 +36,10 @@ assert.equal(url.searchParams.get('longitude'), '0')
 assert.equal(url.searchParams.get('wind_speed_unit'), 'ms')
 assert.equal(url.searchParams.get('timeformat'), 'unixtime')
 const proxy = (proxyUrl) => ({ ...site, weather: { enabled: true, provider: 'proxy', proxyUrl } })
+// 平台模式受 CSP 限制，禁止直连 open-meteo，只允许站内代理
+assert.equal(getFollowAvailability(site, { disallowDirectProvider: true }).canFollow, false, '平台模式禁用直连')
+assert.match(getFollowAvailability(site, { disallowDirectProvider: true }).reason, /平台模式/)
+assert.equal(getFollowAvailability(proxy('/api/weather'), { disallowDirectProvider: true }).canFollow, true, '平台模式代理可用')
 for (const endpoint of ['/api/weather', 'https://example.test/api/weather']) assert.equal(getFollowAvailability(proxy(endpoint)).canFollow, true)
 for (const endpoint of ['', '//example.test/api', '/api?key=secret', 'https://u:p@example.test/api', 'http://example.test', 'https:example.test', 'api/weather', '/api#key', '/a\\b']) {
     assert.equal(getFollowAvailability(proxy(endpoint)).canFollow, false, endpoint)

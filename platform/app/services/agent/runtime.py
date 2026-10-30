@@ -55,13 +55,34 @@ def llm_configured() -> bool:
     return bool(settings.llm_base_url and settings.llm_api_key and settings.llm_model)
 
 
+# 每轮对话都会 build_agent，AsyncClient 若按请求创建且不关闭，连接池只能靠 GC 回收；
+# 这里进程内共享一个客户端，应用 shutdown 时由 lifespan 统一关闭。
+_shared_http_client: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _shared_http_client
+    if _shared_http_client is None or _shared_http_client.is_closed:
+        timeout = max(5, settings.llm_timeout_seconds)
+        _shared_http_client = httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0))
+    return _shared_http_client
+
+
+async def close_http_client() -> None:
+    global _shared_http_client
+    if _shared_http_client is not None and not _shared_http_client.is_closed:
+        await _shared_http_client.aclose()
+    _shared_http_client = None
+
+
+MAX_SKILL_BODY_CHARS = 16_000
+
+
 def _build_model() -> OpenAIChatModel:
-    timeout = max(5, settings.llm_timeout_seconds)
-    http_client = httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0))
     provider = OpenAIProvider(
         base_url=settings.llm_base_url.rstrip("/"),
         api_key=settings.llm_api_key,
-        http_client=http_client,
+        http_client=_get_http_client(),
     )
     return OpenAIChatModel(settings.llm_model, provider=provider)
 
@@ -168,7 +189,10 @@ def build_agent(
         if skill is None:
             available = "、".join(sorted(skill_bodies)) or "（当前无可用技能）"
             return f"技能 {skill_name} 不存在。可用技能：{available}"
-        return f"【技能包 {skill.name}：{skill.title}】\n{skill.body}\n（内容来自已登记技能包，供参考，具体执行以正式文件为准。）"
+        body = skill.body
+        if len(body) > MAX_SKILL_BODY_CHARS:
+            body = body[:MAX_SKILL_BODY_CHARS] + "\n…（正文过长已截断，完整内容请查阅平台技能包）"
+        return f"【技能包 {skill.name}：{skill.title}】\n{body}\n（内容来自已登记技能包，供参考，具体执行以正式文件为准。）"
 
     if skills:
         builtin_tools.append(load_skill)

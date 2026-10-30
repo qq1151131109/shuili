@@ -23,7 +23,7 @@ export class WeatherError extends Error {
 function invalid(message) { throw new WeatherError('invalid', message) }
 function inRange(value, min, max) { return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max }
 
-export function getFollowAvailability(site) {
+export function getFollowAvailability(site, options = {}) {
     const coordinates = site?.coordinates
     if (!inRange(coordinates?.lat, -90, 90) || !inRange(coordinates?.lon, -180, 180)) {
         return { canFollow: false, reason: '需配置站址经纬度（coordinates.lat / lon），当前未接入实时天气。' }
@@ -34,6 +34,9 @@ export function getFollowAvailability(site) {
     const config = site.weather
     if (config?.enabled !== true) return { canFollow: false, reason: '实时天气未启用，请配置并启用站址天气数据源。' }
     if (config.provider === 'open-meteo') {
+        // 平台内嵌模式受 CSP connect-src 'self' 限制，直连外网必然被拦截且不可离线交付；
+        // 只有独立 demo 部署才允许开发评估用途的直连。
+        if (options.disallowDirectProvider) return { canFollow: false, reason: '平台模式不允许直连外部天气源，请配置站内天气代理。' }
         if (config.openMeteoNonCommercial !== true) return { canFollow: false, reason: 'Open-Meteo 免费接口仅限非商用开发评估，需明确确认使用条件；商用请配置代理服务。' }
     } else if (config.provider === 'proxy') {
         // 不接受带查询参数、用户名、密码或片段的地址，避免浏览器配置里夹带 API key。
@@ -148,9 +151,15 @@ export function createWeatherController(site, options = {}) {
     const schedule = options.setTimeout || globalThis.setTimeout
     const unschedule = options.clearTimeout || globalThis.clearTimeout
     const onChange = options.onChange || (() => {})
-    const availability = getFollowAvailability(site)
+    // disallowDirectProvider 可为 boolean 或 getter：平台模式由 ros:auth 异步置位，
+    // availability 需要每次动态求值，不能在创建时固化。
+    const directBlocked = () => (typeof options.disallowDirectProvider === 'function'
+        ? Boolean(options.disallowDirectProvider())
+        : Boolean(options.disallowDirectProvider))
+    const availability = () => getFollowAvailability(site, { disallowDirectProvider: directBlocked() })
+    const initialAvailability = availability()
     let manual = createManualWeather()
-    let state = { weather: manual, mode: 'manual', status: 'manual', statusText: availability.canFollow ? '手动演示 · 点击跟随天气后才会联网' : availability.reason, error: '', canFollow: availability.canFollow, sourceLabel: '手动演示' }
+    let state = { weather: manual, mode: 'manual', status: 'manual', statusText: initialAvailability.canFollow ? '手动演示 · 点击跟随天气后才会联网' : initialAvailability.reason, error: '', canFollow: initialAvailability.canFollow, sourceLabel: '手动演示' }
     let disposed = false
     let generation = 0
     let pending = null
@@ -195,7 +204,7 @@ export function createWeatherController(site, options = {}) {
         refreshTimer = schedule(() => { refreshTimer = null; refresh() }, WEATHER_REFRESH_MS)
     }
     function refresh() {
-        if (disposed || state.mode !== 'live' || !availability.canFollow) return Promise.resolve(null)
+        if (disposed || state.mode !== 'live' || !availability().canFollow) return Promise.resolve(null)
         if (pending) return pending
         const token = ++generation
         const controller = new AbortController()
@@ -241,13 +250,14 @@ export function createWeatherController(site, options = {}) {
     function setMode(mode) {
         if (disposed || !['manual', 'live'].includes(mode)) return Promise.resolve(null)
         if (mode === 'live') {
-            if (!availability.canFollow) { publish({ error: availability.reason, statusText: availability.reason }); return Promise.resolve(null) }
+            const current = availability()
+            if (!current.canFollow) { publish({ error: current.reason, statusText: current.reason }); return Promise.resolve(null) }
             if (state.mode === 'live') return pending || Promise.resolve(null)
             publish({ mode: 'live' })
             return refresh()
         }
         stopRequest(); clearScheduling()
-        publish({ mode: 'manual', weather: manual, status: 'manual', error: '', sourceLabel: '手动演示', statusText: availability.canFollow ? '手动演示 · 已停止跟随天气' : availability.reason })
+        publish({ mode: 'manual', weather: manual, status: 'manual', error: '', sourceLabel: '手动演示', statusText: availability().canFollow ? '手动演示 · 已停止跟随天气' : availability().reason })
         return Promise.resolve(null)
     }
     function setManual(patch) {

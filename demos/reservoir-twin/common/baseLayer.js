@@ -197,7 +197,13 @@ async function loadTileset(level, config, distance, cameraPosition = null) {
     const addContent = async (uri, matrix) => {
         const url = contentUrl(uri, base)
         try {
-            const buffer = await (await fetch(url)).arrayBuffer()
+            const response = await fetch(url)
+            if (!response.ok) {
+                stats.failed += 1
+                stats.errors.push(`瓦片读取失败（${response.status}）：${uri}`)
+                return
+            }
+            const buffer = await response.arrayBuffer()
             const info = tilePayloadInfo(buffer)
             if (!info || info.kind === 'pnts') {
                 stats.skipped += 1

@@ -67,21 +67,44 @@ export function ManualObservationModal({
     queryFn: ({ signal }) => api<ManualObservation[]>(`/api/manual-observations?site_id=${siteId}&limit=8`, { signal }),
   });
 
+  const initializedRef = React.useRef(false);
   React.useEffect(() => {
-    if (!open) return;
+    // 只在弹窗「关闭→打开」的跳变时初始化一次：父页 60 秒轮询与窗口聚焦都会重渲染并更换
+    // stations 引用，若每次重跑会清空正在填写的观测时间、天气与说明。
+    if (!open) {
+      initializedRef.current = false;
+      return;
+    }
+    if (initializedRef.current) return;
+    initializedRef.current = true;
     const station = stations.find((item) => item.id === defaultStationId) || stations[0];
     form.setFieldsValue({
       station_id: station?.id,
-      metric: station?.metric && options.data?.metrics.some((item) => item.metric === station.metric) ? station.metric : options.data?.metrics[0]?.metric,
       ts: dayjs(),
       weather: '',
       note: '',
     });
+  }, [open, defaultStationId, stations, form]);
+
+  // 指标选项异步到位后，若用户尚未选择，补默认指标（优先测站绑定指标）
+  React.useEffect(() => {
+    if (!open || !options.data?.metrics.length) return;
+    if (form.getFieldValue('metric')) return;
+    const station = stations.find((item) => item.id === defaultStationId) || stations[0];
+    const preferred = station?.metric && options.data.metrics.some((item) => item.metric === station.metric)
+      ? station.metric
+      : options.data.metrics[0].metric;
+    form.setFieldsValue({ metric: preferred });
   }, [open, defaultStationId, stations, form, options.data]);
 
   async function submit() {
     if (!siteId) return;
-    const values = await form.validateFields();
+    let values: FormValues;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return; // 校验失败由表单红字提示即可，不产生未处理的 Promise 拒绝
+    }
     setSubmitting(true);
     try {
       const result = await api<ManualObservation & { alarms?: { id: number; level: number; message: string }[] }>('/api/manual-observations', {

@@ -540,8 +540,12 @@ let lastElevationAt = 0
 function disposeNode(node) {
     node.traverse?.((child) => {
         child.geometry?.dispose?.()
-        if (Array.isArray(child.material)) child.material.forEach((item) => item.dispose?.())
-        else child.material?.dispose?.()
+        const list = Array.isArray(child.material) ? child.material : [child.material]
+        // material.dispose() 不释放贴图，纹理必须单独 dispose，否则换层后旧底板一直占显存
+        for (const material of list.filter(Boolean)) {
+            for (const value of Object.values(material)) if (value?.isTexture) value.dispose?.()
+            material.dispose?.()
+        }
     })
 }
 
@@ -993,6 +997,8 @@ function buildFlowParticles() {
 }
 
 let baseLayerGroup = null
+// 换层代际号：loadBaseLayer 异步可达秒级，防止先发慢请求完成时覆盖掉已就位的新层级
+let baseLayerSyncToken = 0
 let baseLayerCheckAt = 0
 let fusionPlane = null
 let fusionVideo = null
@@ -1029,6 +1035,7 @@ function disposeBaseLayer() {
 async function syncBaseLayer(distance = 0) {
     const config = props.baseLayer || {}
     const entry = resolveBaseLayerEntry(config, distance)
+    const token = ++baseLayerSyncToken
     if (!entry) {
         if (baseLayerGroup) disposeBaseLayer()
         setTerrainReplaced(false)
@@ -1038,9 +1045,16 @@ async function syncBaseLayer(distance = 0) {
     if (baseLayerGroup?.userData?.baseLayerUrl === entry.url) return
     try {
         if (entry.kind === '3dgs' || entry.kind === 'splat') await ensureSparkRenderer()
+        if (token !== baseLayerSyncToken) return
         const cam = activeCamera()
         const scene = await loadBaseLayer(config, distance, { cameraPosition: cam?.position || null })
         if (!scene) throw new Error('模型中没有可用场景')
+        if (token !== baseLayerSyncToken) {
+            // 更新的换层请求已先完成，这份迟到结果就地释放，不覆盖现层级
+            scene.userData.splatMesh?.dispose?.()
+            disposeNode(scene)
+            return
+        }
         disposeBaseLayer()
         baseLayerGroup = scene
         baseLayerGroup.name = 'base-layer'
@@ -1075,6 +1089,7 @@ async function syncBaseLayer(distance = 0) {
                 .catch(() => {})
         }
     } catch (error) {
+        if (token !== baseLayerSyncToken) return // 迟到的失败不推翻已就位的新层级
         // 加载失败就退回示意地形，绝不留下半张底板冒充实景。
         disposeBaseLayer()
         setTerrainReplaced(false)
@@ -1618,6 +1633,7 @@ onMounted(async () => {
     stopLoop = onBeforeRender(animate)
     // Desktop webviews can suspend rAF while still showing a captured page.
     animationHeartbeat = setInterval(() => {
+        if (document.hidden) return // 后台标签页只需保活，不做状态计算空转
         if (performance.now() - lastAnimationAt > 100) animate()
     }, 100)
 })
@@ -1660,6 +1676,7 @@ watch(() => props.cruise, (on) => {
     }
 })
 onBeforeUnmount(() => {
+    baseLayerSyncToken++ // 使在途的换层加载作废，其迟到结果不会再挂到已卸载的场景
     stopLoop?.off?.()
     finishFlight()
     resizeObserver?.disconnect()

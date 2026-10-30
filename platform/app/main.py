@@ -223,6 +223,11 @@ async def lifespan(app: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+    # 关闭 Agent 共享的 LLM HTTP 客户端，避免连接池滞留
+    from .services.agent.runtime import close_http_client
+
+    with suppress(Exception):
+        await close_http_client()
 
 
 def _check_production_secrets() -> None:

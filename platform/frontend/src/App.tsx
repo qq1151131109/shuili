@@ -71,7 +71,8 @@ function LandingRedirect() {
   const { siteId } = useSite();
   const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<AppMeta>('/api/meta'), staleTime: 300_000 });
   if (meta.isLoading) return <div className="boot-screen">正在进入三维大屏…</div>;
-  const canUseTwin = Boolean(siteId) && meta.data?.twin_app !== false;
+  // meta 拉取失败时按「无孪生产物」处理：默认入口直接回控制台，不要落在大屏 15 秒超时页
+  const canUseTwin = Boolean(siteId) && meta.isSuccess && meta.data?.twin_app !== false;
   return <Navigate to={canUseTwin ? '/twin-screen' : consoleHomePath(user?.role)} replace />;
 }
 
