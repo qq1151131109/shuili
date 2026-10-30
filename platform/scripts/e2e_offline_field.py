@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""断网巡检现场场景：作业中没网/标签被系统杀掉，重新打开还能补填并同步。
+
+与 `e2e_offline_queue.py`（在线→断网保存→联网同步）互补，这条走的是
+「离线冷启动」：整页刷新会丢掉内存里的访问令牌，必须靠本地缓存会话进入，
+再靠本机缓存的任务与点位填报，最后联网把队列同步回服务端。
+
+依赖 playwright；服务与数据库都是临时目录，不污染开发库。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from e2e_smoke import free_port, start_server  # noqa: E402
+
+FAILURES: list[str] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(("PASS" if ok else "FAIL"), "|", name, "|", detail, flush=True)
+    if not ok:
+        FAILURES.append(name)
+
+
+async def run(base: str) -> None:
+    from playwright.async_api import async_playwright
+
+    async with async_playwright() as playwright:
+        try:
+            browser = await playwright.chromium.launch(headless=True)
+        except Exception:
+            browser = await playwright.chromium.launch(headless=True, channel="chrome")
+        context = await browser.new_context(viewport={"width": 1440, "height": 900})
+        page = await context.new_page()
+        await page.goto(base, wait_until="domcontentloaded")
+        await page.locator('input[type="text"]').first.fill("inspector")
+        await page.locator('input[type="password"]').fill("inspector123")
+        await page.locator('form button[type="submit"]').click()
+        await page.wait_for_selector(".console-header, .twin-screen", timeout=20000)
+        await page.wait_for_timeout(1200)
+        # 等 service worker 完成预缓存，否则断网后壳不完整
+        await page.evaluate("() => navigator.serviceWorker.ready")
+        await page.goto(f"{base}/#/inspection", wait_until="domcontentloaded")
+        await page.wait_for_selector(".console-content", timeout=20000)
+        await page.wait_for_timeout(2000)
+        check("在线时能拿到巡检任务", await page.locator("button", has_text="填报").count() > 0)
+
+        await context.set_offline(True)
+        try:
+            await page.reload(wait_until="domcontentloaded", timeout=20000)
+        except Exception as exc:  # noqa: BLE001 - 断网刷新本身就允许失败，后面用 DOM 判断
+            print("reload 异常：", str(exc)[:120], flush=True)
+        await page.wait_for_timeout(3000)
+        check("断网重开后控制台外壳仍在", await page.locator(".console-header").count() == 1)
+        check("断网重开不是登录页", await page.locator('input[type="password"]').count() == 0)
+        check("断网重开显示离线标识", await page.locator('[data-testid="offline-badge"]').count() == 1)
+
+        fill = page.locator("button", has_text="填报").first
+        if not await fill.count():
+            check("断网重开后仍能填报", False, "任务来自本机缓存，这里应该有填报入口")
+            await browser.close()
+            return
+        await fill.click()
+        modal = page.locator(".ant-modal").filter(has_text="填报 ·").first
+        await modal.wait_for(timeout=15000)
+        await modal.locator(".ant-select").first.click()
+        await page.locator(".ant-select-item-option").first.wait_for(timeout=8000)
+        await page.locator(".ant-select-item-option").first.click()
+        await modal.get_by_role("button", name="下一步").click()
+        await page.wait_for_timeout(400)
+        await modal.locator(".ant-radio-button-wrapper").first.click()
+        await modal.locator("textarea").first.fill("断网重开后补填的记录")
+        await modal.get_by_role("button", name="下一步").click()
+        await page.wait_for_timeout(400)
+        await modal.get_by_role("button", name="保存记录").click()
+        await page.wait_for_timeout(1500)
+
+        raw = await page.evaluate("() => localStorage.getItem('ros_inspection_queue_v1')")
+        queue = json.loads(raw) if raw else []
+        uuid = queue[0].get("client_uuid") if queue else ""
+        check(
+            "断网填报进入本地队列",
+            len(queue) == 1 and bool(uuid) and queue[0].get("site_id") == 1 and queue[0].get("status") == "normal",
+            f"count={len(queue)}",
+        )
+
+        await context.set_offline(False)
+        await page.wait_for_timeout(4000)
+        if await page.locator('[data-testid="offline-badge"]').count():
+            sync = page.get_by_role("button", name="同步我的记录").first
+            if await sync.count() and await sync.is_enabled():
+                await sync.click()
+                await page.wait_for_timeout(2500)
+        raw_after = await page.evaluate("() => localStorage.getItem('ros_inspection_queue_v1')")
+        left = json.loads(raw_after) if raw_after else []
+        check("联网后队列清空", len(left) == 0, f"remaining={len(left)}")
+        check("联网后退出离线态", await page.locator('[data-testid="offline-badge"]').count() == 0)
+
+        token = httpx.post(
+            f"{base}/api/auth/login", json={"username": "inspector", "password": "inspector123"}, timeout=10
+        ).json()["access_token"]
+        records = httpx.get(
+            f"{base}/api/inspection/tasks/1/records", headers={"Authorization": f"Bearer {token}"}, timeout=10
+        ).json()
+        hits = [row for row in records if row.get("client_uuid") == uuid]
+        check("服务端该 client_uuid 只落一条", len(hits) == 1, f"count={len(hits)}")
+        if hits:
+            print("服务端记录：", {key: hits[0].get(key) for key in ("id", "status", "note", "is_backfill")}, flush=True)
+        await browser.close()
+
+
+def main() -> int:
+    port = free_port()
+    tmp = Path(tempfile.mkdtemp(prefix="ros-offline-field-"))
+    server = start_server(port, tmp / "field.db")
+    base = f"http://127.0.0.1:{port}"
+    print("server:", base, flush=True)
+    try:
+        asyncio.run(run(base))
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=15)
+        except Exception:
+            server.kill()
+    print(f"\nSUMMARY fail={len(FAILURES)}", flush=True)
+    return 0 if not FAILURES else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

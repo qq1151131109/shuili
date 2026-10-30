@@ -46,11 +46,16 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       setError(null);
       const stored = Number(localStorage.getItem('ros_site_id'));
       const nextId = nextSites.some((site) => site.id === stored) ? stored : nextSites[0]?.id ?? null;
+      // 记住当前水库：离线进入时要靠它定位巡检缓存（按 用户+水库 分区）。
+      if (nextId) localStorage.setItem('ros_site_id', String(nextId));
       setSiteIdState(nextId);
     }).catch((cause) => {
-      // 失败时保留空列表，但用 error 让页面区分“没有水库”和“请求失败”
+      // 失败时保留空列表，但用 error 让页面区分“没有水库”和“请求失败”。
+      // 离线时沿用上次选中的水库：巡检缓存按 (用户, 水库) 分区，没有 siteId
+      // 就取不到本地点位与任务，断网巡检会直接不可用。
       setSites([]);
-      setSiteIdState(null);
+      const stored = Number(localStorage.getItem('ros_site_id'));
+      setSiteIdState(Number.isFinite(stored) && stored > 0 ? stored : null);
       setError(messageOf(cause));
     }).finally(() => setLoading(false));
   }, [user, version]);

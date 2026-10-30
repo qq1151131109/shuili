@@ -13,6 +13,15 @@ export function LoginPage() {
       <Typography.Title level={2}>水库管理平台</Typography.Title>
       <Typography.Paragraph type="secondary">运行态势与安全管理</Typography.Paragraph>
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 18 }} />}
+      {typeof navigator !== 'undefined' && !navigator.onLine && (
+        <Alert
+          type="warning"
+          showIcon
+          message="当前设备已断网，无法登录"
+          description="登录需要连接平台服务。已登录过的设备在有效期内可以离线进入，直接刷新页面即可；本页说明本地缓存的登录状态已不可用。"
+          style={{ marginBottom: 18 }}
+        />
+      )}
       <Form layout="vertical" initialValues={{ username: 'admin' }} onFinish={async (values) => {
         setError(''); setSubmitting(true);
         try { await login(values.username, values.password); } catch (e) { setError(e instanceof Error ? e.message : '登录失败'); } finally { setSubmitting(false); }

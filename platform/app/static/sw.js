@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v16";
+const CACHE = "ros-shell-v17";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
@@ -14,6 +14,23 @@ const SHELL = [
   "/geo/basemaps.json",
   "/geo/qingshan-basemap.geojson"
 ];
+
+/**
+ * 取缓存。必须 ignoreVary：静态资源响应带 `Vary: Origin`，预缓存时是 SW 自己发的
+ * 请求（不带 Origin），页面加载模块脚本时带 `Origin`，不忽略 Vary 就永远命不中，
+ * 断网刷新会直接白屏（实测 ros-shell-v16 就是这样）。
+ * 资源名带 hash、入口 HTML 网络优先，忽略 Vary 不会串版本。
+ */
+function matchCached(request) {
+  return caches.match(request, { ignoreVary: true }).then((cached) => {
+    if (cached) return cached;
+    try {
+      return caches.match(new URL(request.url).pathname, { ignoreVary: true });
+    } catch {
+      return undefined;
+    }
+  });
+}
 
 async function precache() {
   const cache = await caches.open(CACHE);
@@ -72,7 +89,7 @@ self.addEventListener("fetch", (event) => {
     if (url.pathname.startsWith("/console/assets/")) {
       // 带 hash 的构建产物可以长缓存；新版本会使用新文件名。
       event.respondWith(
-        caches.match(request).then((cached) => {
+        matchCached(request).then((cached) => {
           const network = fetch(request).then((response) => {
             if (response.ok) void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
             return response;
@@ -88,7 +105,7 @@ self.addEventListener("fetch", (event) => {
             if (response.ok) void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
             return response;
           })
-          .catch(() => caches.match(request).then((cached) => cached || caches.match("/index.html"))),
+          .catch(() => matchCached(request).then((cached) => cached || matchCached("/index.html"))),
       );
     } else {
       event.respondWith(fetch(request));
@@ -114,13 +131,13 @@ self.addEventListener("fetch", (event) => {
           return response;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
+          const cached = await matchCached(request);
           if (cached) return cached;
           if (isTwinNav) {
-            const twin = await caches.match("/twin-app/");
+            const twin = await matchCached("/twin-app/");
             if (twin) return twin;
           }
-          const shell = await caches.match("/index.html");
+          const shell = await matchCached("/index.html");
           return shell || new Response("离线状态下该页面尚未缓存。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
         }),
     );
@@ -128,7 +145,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    caches.match(request).then((cached) => {
+    matchCached(request).then((cached) => {
       if (cached) {
         fetch(request).then((response) => {
           if (response.ok) caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
