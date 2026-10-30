@@ -370,6 +370,110 @@ function setHighlight(object) {
   })
 }
 
+// A local orbit camera: Cesium's default 3D rotate is centred on the globe, which
+// at a 1–2 km site reads as panning a photo. Orbit around a picked target instead.
+const orbit = { target: null, heading: 218, pitch: -24, range: 1450 }
+let orbitAnimation
+
+function applyOrbit() {
+  if (!orbit.target) return
+  const transform = C.Transforms.eastNorthUpToFixedFrame(orbit.target)
+  const heading = C.Math.toRadians(orbit.heading)
+  const pitch = C.Math.toRadians(orbit.pitch)
+  const cos = Math.cos(pitch)
+  const offset = new C.Cartesian3(
+    -orbit.range * cos * Math.sin(heading),
+    -orbit.range * cos * Math.cos(heading),
+    -orbit.range * Math.sin(pitch),
+  )
+  const eye = C.Matrix4.multiplyByPoint(transform, offset, new C.Cartesian3())
+  const direction = C.Cartesian3.normalize(
+    C.Cartesian3.subtract(orbit.target, eye, new C.Cartesian3()), new C.Cartesian3())
+  const upENU = C.Matrix4.multiplyByPointAsVector(transform, new C.Cartesian3(0, 0, 1), new C.Cartesian3())
+  const right = C.Cartesian3.normalize(C.Cartesian3.cross(direction, upENU, new C.Cartesian3()), new C.Cartesian3())
+  const up = C.Cartesian3.cross(right, direction, new C.Cartesian3())
+  viewer.camera.setView({ destination: eye, orientation: { direction, up } })
+}
+
+function animateOrbit(to, duration) {
+  if (orbitAnimation) cancelAnimationFrame(orbitAnimation)
+  const from = {
+    target: orbit.target ? C.Cartesian3.clone(orbit.target) : C.Cartesian3.clone(to.target),
+    heading: orbit.heading, pitch: orbit.pitch, range: orbit.range,
+  }
+  const delta = ((to.heading - from.heading + 540) % 360) - 180
+  if (duration <= 0) {
+    orbit.target = C.Cartesian3.clone(to.target)
+    orbit.heading = to.heading
+    orbit.pitch = to.pitch
+    orbit.range = to.range
+    applyOrbit()
+    viewer.scene.requestRender()
+    return
+  }
+  const start = performance.now()
+  const run = now => {
+    const t = Math.min(1, (now - start) / duration)
+    const e = t * t * (3 - 2 * t)
+    orbit.target = C.Cartesian3.lerp(from.target, to.target, e, new C.Cartesian3())
+    orbit.heading = from.heading + delta * e
+    orbit.pitch = from.pitch + (to.pitch - from.pitch) * e
+    orbit.range = from.range + (to.range - from.range) * e
+    applyOrbit()
+    viewer.scene.requestRender()
+    if (t < 1) orbitAnimation = requestAnimationFrame(run)
+    else { orbitAnimation = undefined; guardCamera() }
+  }
+  orbitAnimation = requestAnimationFrame(run)
+}
+
+function pickGround(position) {
+  const ray = viewer.camera.getPickRay(position)
+  if (!ray) return undefined
+  const origin = C.Matrix4.multiplyByPoint(inverseFrame, ray.origin, new C.Cartesian3())
+  const direction = C.Matrix4.multiplyByPointAsVector(inverseFrame, ray.direction, new C.Cartesian3())
+  C.Cartesian3.normalize(direction, direction)
+  let previous = 0
+  for (let t = 2; t < 12000; t += 3) {
+    const x = origin.x + direction.x * t
+    const y = origin.y + direction.y * t
+    if (Math.abs(x) > half || Math.abs(y) > half) { previous = t; continue }
+    const z = origin.z + direction.z * t
+    if (z <= groundAt(x, y) + 0.5) {
+      let low = previous, high = t
+      for (let i = 0; i < 10; i++) {
+        const mid = (low + high) / 2
+        const mx = origin.x + direction.x * mid
+        const my = origin.y + direction.y * mid
+        const mz = origin.z + direction.z * mid
+        if (mz <= groundAt(mx, my) + 0.5) high = mid
+        else low = mid
+      }
+      const hx = origin.x + direction.x * high
+      const hy = origin.y + direction.y * high
+      return point(hx, hy, groundAt(hx, hy))
+    }
+    previous = t
+  }
+  return undefined
+}
+
+function panBy(dx, dy) {
+  if (!orbit.target) return
+  const scale = 2 * orbit.range * Math.tan(viewer.camera.frustum.fov / 2) / viewer.scene.canvas.clientHeight
+  const shift = new C.Cartesian3()
+  C.Cartesian3.multiplyByScalar(viewer.camera.rightWC, -dx * scale, shift)
+  const vertical = C.Cartesian3.multiplyByScalar(viewer.camera.upWC, dy * scale, new C.Cartesian3())
+  C.Cartesian3.add(shift, vertical, shift)
+  const next = C.Cartesian3.add(orbit.target, shift, new C.Cartesian3())
+  const local = C.Matrix4.multiplyByPoint(inverseFrame, next, new C.Cartesian3())
+  local.x = Math.max(-half + 20, Math.min(half - 20, local.x))
+  local.y = Math.max(-half + 20, Math.min(half - 20, local.y))
+  orbit.target = point(local.x, local.y, Math.max(local.z, groundAt(local.x, local.y) + 1))
+  applyOrbit()
+  viewer.scene.requestRender()
+}
+
 const views = {
   overview: { target: [-60, -80, 690], heading: 218, pitch: -24, range: 1450 },
   dam: { target: [-5, -6, 686], heading: 218, pitch: -33, range: 820 },
@@ -380,16 +484,15 @@ function setView(name, initial = false) {
   const view = views[name]
   if (!view) return
   clearHighlight()
-  viewer.camera.flyToBoundingSphere(new C.BoundingSphere(point(...view.target), 1), {
-    duration: initial || reducedMotion ? 0 : 1.5,
-    offset: new C.HeadingPitchRange(C.Math.toRadians(view.heading), C.Math.toRadians(view.pitch), view.range),
-  })
+  animateOrbit({
+    target: point(...view.target),
+    heading: view.heading, pitch: view.pitch, range: view.range,
+  }, initial || reducedMotion ? 0 : 1.2)
   document.querySelectorAll('[data-view]').forEach(el => {
     const active = el.dataset.view === name
     el.classList.toggle('active', active)
     el.setAttribute('aria-pressed', String(active))
   })
-  viewer.scene.requestRender()
 }
 
 const objects = {}
@@ -444,16 +547,13 @@ function focusObject(id) {
   if (!object) return
   const spec = FOCUS[id] || { heading: 218, pitch: -18, range: 500 }
   const target = [object.position[0], object.position[1], object.position[2] + 2]
-  viewer.camera.flyToBoundingSphere(new C.BoundingSphere(point(...target), 1), {
-    duration: reducedMotion ? 0 : 1.2,
-    offset: new C.HeadingPitchRange(C.Math.toRadians(spec.heading), C.Math.toRadians(spec.pitch), spec.range),
-  })
+  animateOrbit({ target: point(...target), heading: spec.heading, pitch: spec.pitch, range: spec.range },
+    reducedMotion ? 0 : 1.1)
   setHighlight(object)
   document.querySelectorAll('[data-view]').forEach(el => {
     el.classList.remove('active')
     el.setAttribute('aria-pressed', 'false')
   })
-  viewer.scene.requestRender()
 }
 
 function pickObject(position) {
@@ -463,17 +563,71 @@ function pickObject(position) {
 }
 
 function bindEvents() {
-  const handler = new C.ScreenSpaceEventHandler(viewer.scene.canvas)
+  const canvas = viewer.scene.canvas
+  const handler = new C.ScreenSpaceEventHandler(canvas)
+  let drag = null
+  const begin = (mode, position) => {
+    drag = { mode, last: position, moved: 0 }
+    canvas.style.cursor = 'grabbing'
+  }
+  handler.setInputAction(event => begin('orbit', event.position), C.ScreenSpaceEventType.LEFT_DOWN)
+  handler.setInputAction(event => begin('pan', event.position), C.ScreenSpaceEventType.MIDDLE_DOWN)
+  handler.setInputAction(event => begin('pan', event.position), C.ScreenSpaceEventType.RIGHT_DOWN)
+  handler.setInputAction(event => {
+    if (!drag) {
+      canvas.style.cursor = pickObject(event.endPosition) ? 'pointer' : 'grab'
+      return
+    }
+    const dx = event.endPosition.x - drag.last.x
+    const dy = event.endPosition.y - drag.last.y
+    drag.last = event.endPosition
+    drag.moved += Math.abs(dx) + Math.abs(dy)
+    if (drag.mode === 'orbit') {
+      orbit.heading -= dx * 0.25
+      orbit.pitch = Math.max(-85, Math.min(-3, orbit.pitch - dy * 0.2))
+      applyOrbit()
+      viewer.scene.requestRender()
+    } else {
+      panBy(dx, dy)
+    }
+  }, C.ScreenSpaceEventType.MOUSE_MOVE)
+  handler.setInputAction(event => {
+    const mode = drag?.mode
+    const moved = drag?.moved ?? 0
+    drag = null
+    canvas.style.cursor = 'grab'
+    if (mode === 'orbit' && moved < 6) {
+      const object = pickObject(event.position)
+      if (!object) return
+      window.dispatchEvent(new CustomEvent('reservoir:select', {
+        detail: { id: object.id, name: object.name, kind: object.kind, description: object.description, position: [...object.position] },
+      }))
+    }
+  }, C.ScreenSpaceEventType.LEFT_UP)
+  const endDrag = () => { drag = null; canvas.style.cursor = 'grab' }
+  handler.setInputAction(endDrag, C.ScreenSpaceEventType.MIDDLE_UP)
+  handler.setInputAction(endDrag, C.ScreenSpaceEventType.RIGHT_UP)
+  // Cesium passes the wheel delta as the action argument, not event.delta.
+  handler.setInputAction(delta => {
+    const amount = Number(delta)
+    if (!Number.isFinite(amount) || amount === 0) return
+    orbit.range = Math.max(20, Math.min(8000, orbit.range * Math.exp(-amount * 0.0015)))
+    applyOrbit()
+    viewer.scene.requestRender()
+  }, C.ScreenSpaceEventType.WHEEL)
   handler.setInputAction(event => {
     const object = pickObject(event.position)
-    if (!object) return
-    window.dispatchEvent(new CustomEvent('reservoir:select', {
-      detail: { id: object.id, name: object.name, kind: object.kind, description: object.description, position: [...object.position] },
-    }))
-  }, C.ScreenSpaceEventType.LEFT_CLICK)
-  handler.setInputAction(event => {
-    viewer.scene.canvas.style.cursor = pickObject(event.endPosition) ? 'pointer' : ''
-  }, C.ScreenSpaceEventType.MOUSE_MOVE)
+    if (object) { focusObject(object.id); return }
+    const ground = pickGround(event.position)
+    if (!ground) return
+    animateOrbit({
+      target: ground,
+      heading: orbit.heading,
+      pitch: Math.min(orbit.pitch, -20),
+      range: Math.min(orbit.range, 420),
+    }, reducedMotion ? 0 : 0.6)
+  }, C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
+  canvas.addEventListener('contextmenu', event => event.preventDefault())
   window.addEventListener('reservoir:focus', event => focusObject(event.detail?.id))
   window.addEventListener('reservoir:clear', clearHighlight)
 
@@ -611,7 +765,9 @@ async function start() {
   scene.backgroundColor = C.Color.TRANSPARENT
   scene.fog.enabled = false
   scene.postProcessStages.fxaa.enabled = false
-  viewer.resolutionScale = Math.min(window.devicePixelRatio, 1.25)
+  // Match the DPR the model-viewer screenshot uses; ?dpr=1.25 is available for
+  // slow machines and the headless acceptance run.
+  viewer.resolutionScale = Math.min(window.devicePixelRatio, Number(params.get('dpr')) || 2)
   // Relief is baked into the albedo as a cartographic hillshade, so the terrain is
   // drawn unlit. A second dynamic light on top of the aerial photo made steep,
   // canopy-rough slopes streak vertically and look painted.
@@ -620,9 +776,11 @@ async function start() {
     direction: C.Cartesian3.normalize(direction, direction),
     color: color('#fff4e2'), intensity: 1.6,
   })
-  scene.screenSpaceCameraController.minimumZoomDistance = 80
-  scene.screenSpaceCameraController.maximumZoomDistance = 9000
-  scene.screenSpaceCameraController.enableCollisionDetection = false
+  // The custom orbit handler owns all pointer input.
+  scene.screenSpaceCameraController.enableInputs = false
+  viewer.camera.frustum.fov = C.Math.toRadians(50)
+  viewer.camera.frustum.near = 0.5
+  viewer.camera.frustum.far = 40000
 
   if (loadMessage) loadMessage.textContent = '读取 swissALTI3D 0.5 米高程与 SWISSIMAGE 10 厘米影像'
   const [demBuffer, orthoImage, shore] = await Promise.all([
