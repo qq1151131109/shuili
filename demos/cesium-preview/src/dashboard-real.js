@@ -6,7 +6,7 @@ const byId = id => document.getElementById(id)
 const objects = {
   dam: {
     name: '主坝', kind: '水工建筑物',
-    description: '美国田纳西河谷管理局 Fontana Dam 的主坝。坝体与坝顶通道依据 USGS NAIP 正射影像判读定位，地形由 USGS 3DEP 高程数据构建。',
+    description: '瑞士弗里堡州罗桑大坝的主坝。坝体与坝顶通道依据 SWISSIMAGE 10 厘米正射影像判读定位，地形由 swissALTI3D 0.5 米高程构建。',
     note: '坝体尺寸、坝顶标高与结构细节未经现场测绘核对；不提供应力、渗流或安全监测信息。',
   },
   spillway: {
@@ -16,7 +16,7 @@ const objects = {
   },
   powerhouse: {
     name: '厂房', kind: '发电设施',
-    description: '主坝下游侧的发电厂房。建筑位置按公开正射影像判读，地形与周边场地来自 USGS 3DEP。',
+    description: '主坝下游侧的发电厂房。建筑位置按公开正射影像判读，地形与周边场地来自 swissALTI3D。',
     note: '机组台数、出力、发电量与运行工况均未接入。',
   },
   switchyard: {
@@ -26,7 +26,7 @@ const objects = {
   },
   intake: {
     name: '取水口', kind: '取水建筑物',
-    description: '库区侧的取水建筑物，靠近坝前水域。位置由正射影像判读，库面按 3DEP 高程与模型水位推求。',
+    description: '库区侧的取水建筑物，靠近坝前水域。位置由正射影像判读，库面按 swissALTI3D 高程与模型水位推求。',
     note: '取水流量、闸门状态与水质数据均未接入。',
   },
   overlook: {
@@ -89,7 +89,7 @@ function showObject(detail, moveFocus = false) {
   const known = Object.hasOwn(objects, detail.id) ? objects[detail.id] : null
   const object = known || {
     name: '场景对象', kind: '真实场景对象',
-    description: '该对象位于 Fontana Dam 公开数据三维场景中，位置由公开影像与地形表达。',
+    description: '该对象位于罗桑大坝公开数据三维场景中，位置由公开影像与地形表达。',
     note: '该对象未关联任何业务资料。',
   }
   const name = chinese(detail.name) || object.name

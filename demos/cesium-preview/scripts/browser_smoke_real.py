@@ -23,7 +23,8 @@ with sync_playwright() as p:
     page.on('requestfailed', lambda r: failures.append([r.url, r.failure]))
     page.on('request', lambda r: requests.append(r.url))
 
-    page.goto(args.url, wait_until='networkidle')
+    # A 8192px ortho makes networkidle an unreliable gate; wait for the scene instead.
+    page.goto(args.url, wait_until='load', timeout=120000)
     page.locator('#loading').wait_for(state='hidden', timeout=60000)
     assert page.evaluate("() => document.documentElement.dataset.sceneReady === 'true'")
     page.wait_for_timeout(800)
@@ -56,7 +57,7 @@ with sync_playwright() as p:
     slider.press('End')
 
     page.get_by_role('button', name='图层', exact=True).click()
-    water = page.get_by_role('checkbox', name='库面（按 3DEP 高程推求）')
+    water = page.get_by_role('checkbox', name='库面（按 swissALTI3D 推求）')
     before = page.locator('canvas').screenshot()
     water.uncheck()
     page.wait_for_timeout(500)
@@ -84,7 +85,7 @@ with sync_playwright() as p:
     # Provenance panel must state the public US sources and that it is not a Chinese site.
     page.locator('#source-button').click()
     source = page.locator('#source-panel').inner_text()
-    for needle in ['3DEP', 'NAIP', 'Fontana', '非中国水库']:
+    for needle in ['swissALTI3D', 'SWISSIMAGE', 'Rossens', '非中国水库']:
         assert needle in source, needle
     page.screenshot(path=str(out / 'source.png'))
     page.keyboard.press('Escape')

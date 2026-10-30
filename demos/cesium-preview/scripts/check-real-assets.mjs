@@ -9,9 +9,16 @@ const meta = JSON.parse(readFileSync(new URL('meta.json', real), 'utf8'))
 // --- provenance -------------------------------------------------------------
 assert.equal(meta.synthetic, false)
 const sources = meta.sources.map(s => s.name).join(' ')
-assert(sources.includes('3DEP'), 'elevation provenance recorded')
-assert(sources.includes('NAIP'), 'imagery provenance recorded')
-for (const source of meta.sources) assert.match(source.license, /public domain/i)
+assert(meta.sources.length >= 2, 'both providers recorded')
+assert(meta.sources.some(s => /elevation/i.test(s.role)), 'elevation provenance recorded')
+assert(meta.sources.some(s => /imagery|ortho/i.test(s.role)), 'imagery provenance recorded')
+// Either US federal public domain or Swiss open government data is acceptable,
+// but every entry must state its licence and the page must credit the provider.
+for (const source of meta.sources) {
+  assert.match(source.license, /public domain|open government data|attribution/i, `${source.name}: licence`)
+  assert(source.url.startsWith('https://'), `${source.name}: source url`)
+}
+assert(meta.pool_side && Array.isArray(meta.pool_side.upstream), 'upstream direction recorded for the pool clip')
 assert(meta.anchor_note && /approximate/i.test(meta.anchor_note), 'anchors must be labelled approximate')
 
 // --- grid -------------------------------------------------------------------

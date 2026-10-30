@@ -1,117 +1,124 @@
 {
   "synthetic": false,
-  "site": "Fontana Dam",
-  "site_zh": "方塔纳大坝",
-  "region": "Little Tennessee River, North Carolina, USA",
+  "site": "Barrage de Rossens / Lac de la Gruyère",
+  "site_zh": "罗桑大坝 · 格吕耶尔湖",
+  "region": "Sarine, Canton de Fribourg, Switzerland",
   "center": {
-    "lat": 35.4525,
-    "lon": -83.8044
+    "lat": 46.718352,
+    "lon": 7.111812
   },
   "bbox": [
-    -83.81818460070544,
-    35.44119535333804,
-    -83.79061539929457,
-    35.46380464666196
+    2573912.36,
+    1173079.95,
+    2576112.36,
+    1175279.95
   ],
-  "half_m": 1250.0,
+  "crs": "EPSG:2056 (LV95); local ENU anchored at the mosaic centre, grid convergence < 0.3°",
+  "half_m": 1100.0,
   "dem": {
     "file": "terrain.f32",
     "size": 1024,
     "dtype": "float32-le",
     "unit": "metre"
   },
-  "ortho": {
-    "file": "ortho.jpg",
-    "size": 3600,
-    "ground_m_per_px": 0.694
-  },
-  "elevation_range": [
-    388.2,
-    799.7
-  ],
-  "sources": [
-    {
-      "name": "USGS 3DEP Elevation",
-      "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
-      "license": "US Government public domain",
-      "role": "terrain elevation"
-    },
-    {
-      "name": "USGS NAIP orthoimagery (The National Map)",
-      "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer",
-      "license": "Public Domain with attribution",
-      "role": "surface colour, ~0.3 m source"
-    }
-  ],
   "grid": {
     "size": 1024,
     "dtype": "float32-le",
-    "spacing_m": 2.444
+    "spacing_m": 2.151
   },
-  "lake_surface_m": 509.08,
-  "lake_seed": {
-    "x": 0.0,
-    "y": 420.0
+  "ortho": {
+    "file": "ortho.jpg",
+    "size": 8192,
+    "ground_m_per_px": 0.269
   },
-  "objects": [
-    {
-      "id": "dam",
-      "x": -74.0,
-      "y": 8.0,
-      "z": 511.5
-    },
-    {
-      "id": "spillway",
-      "x": 218.0,
-      "y": -10.0,
-      "z": 509.5
-    },
-    {
-      "id": "powerhouse",
-      "x": -52.0,
-      "y": -80.0,
-      "z": 399.8
-    },
-    {
-      "id": "switchyard",
-      "x": -54.0,
-      "y": -142.0,
-      "z": 399.7
-    },
-    {
-      "id": "intake",
-      "x": -232.0,
-      "y": 60.0,
-      "z": 508.8
-    },
-    {
-      "id": "overlook",
-      "x": -352.0,
-      "y": -34.0,
-      "z": 527.8
-    }
-  ],
-  "crest_line": [
-    {
-      "x": -330.0,
-      "y": 10.0,
-      "z": 526.5
-    },
-    {
-      "x": -74.0,
-      "y": 8.0,
-      "z": 511.5
-    },
-    {
-      "x": 174.0,
-      "y": -18.0,
-      "z": 522.1
-    }
-  ],
   "shore_distance": {
     "file": "shore-distance.png",
     "size": 1024,
     "max_m": 120.0
   },
-  "anchor_note": "Object anchors read from the 50 m grid over the ortho mosaic; approximate screen positions, not survey control."
+  "lake_surface_m": 674.29,
+  "lake_seed": {
+    "x": -465.6,
+    "y": -603.2
+  },
+  "elevation_range": [
+    601.4,
+    897.5
+  ],
+  "objects": [
+    {
+      "id": "dam",
+      "x": -4.9,
+      "y": -6.3,
+      "z": 679.2
+    },
+    {
+      "id": "spillway",
+      "x": 78.3,
+      "y": -70.3,
+      "z": 674.0
+    },
+    {
+      "id": "overlook",
+      "x": -139.7,
+      "y": 97.3,
+      "z": 704.0
+    },
+    {
+      "id": "powerhouse",
+      "x": 31.7,
+      "y": 41.3,
+      "z": 629.3
+    },
+    {
+      "id": "switchyard",
+      "x": 80.4,
+      "y": 104.7,
+      "z": 607.9
+    },
+    {
+      "id": "intake",
+      "x": -120.7,
+      "y": -156.9,
+      "z": 674.0
+    }
+  ],
+  "crest_line": [
+    [
+      -145.1,
+      73.7,
+      704.9
+    ],
+    [
+      -4.9,
+      -6.3,
+      679.2
+    ],
+    [
+      108.6,
+      -121.3,
+      674.0
+    ]
+  ],
+  "pool_side": {
+    "upstream": [
+      -0.61,
+      -0.793
+    ]
+  },
+  "anchor_note": "Object anchors are approximate screen positions derived from the dam coordinate and the imagery; not survey control.",
+  "sources": [
+    {
+      "name": "swissALTI3D (swisstopo)",
+      "url": "https://www.swisstopo.admin.ch/en/height-model-swissalti3d",
+      "license": "Open government data (swisstopo), attribution required",
+      "role": "terrain elevation, 0.5 m"
+    },
+    {
+      "name": "SWISSIMAGE (swisstopo)",
+      "url": "https://www.swisstopo.admin.ch/en/orthoimage-swissimage",
+      "license": "Open government data (swisstopo), attribution required",
+      "role": "orthoimagery, 10 cm"
+    }
+  ]
 }

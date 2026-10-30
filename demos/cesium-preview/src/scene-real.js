@@ -120,13 +120,13 @@ function buildTerrain(grid) {
 function lakeMesh(grid, level) {
   const seedX = Math.round((meta.lake_seed.x + half) / (2 * half) * (count - 1))
   const seedY = Math.round((half - meta.lake_seed.y) / (2 * half) * (count - 1))
-  // The public DEM is hydro-flattened, so the crest barely clears the pool and a
-  // plain flood fill leaks into the tailwater. Keep the pool upstream of the dam
-  // axis taken from the crest line recorded with the assets.
+  // A plain flood fill leaks past the crest into the tailwater. Keep the pool on
+  // the upstream side of the dam axis; a horizontal cut would be wrong wherever
+  // the valley does not run north-south, so the axis comes from the asset's
+  // recorded upstream direction.
   const dam = meta.objects.find(o => o.id === 'dam')
-  // A straight cut just downstream of the crest. Extending the crest line past the
-  // abutments would open a path around the dam into the tailwater.
-  const crestY = dam.y - 40
+  const upstream = meta.pool_side?.upstream || [0, 1]
+  const axisOffset = -25
   const reached = new Uint8Array(count * count)
   const stack = [seedY * count + seedX]
   reached[stack[0]] = 1
@@ -135,8 +135,10 @@ function lakeMesh(grid, level) {
     const row = (index / count) | 0, col = index - row * count
     const visit = (next) => {
       if (reached[next] || grid[next] > level) return
-      const y = half - ((next / count) | 0) / (count - 1) * 2 * half
-      if (y < crestY) return
+      const nextRow = (next / count) | 0, nextCol = next % count
+      const y = half - nextRow / (count - 1) * 2 * half
+      const x = -half + nextCol / (count - 1) * 2 * half
+      if ((x - dam.x) * upstream[0] + (y - dam.y) * upstream[1] < axisOffset) return
       reached[next] = 1
       stack.push(next)
     }
@@ -262,9 +264,9 @@ function rebuildWater(level) {
 }
 
 const views = {
-  overview: { target: [-20, 190, 480], heading: 350, pitch: -26, range: 1500 },
-  dam: { target: [-74, 10, 490], heading: 332, pitch: -30, range: 820 },
-  lake: { target: [180, 640, 494], heading: 206, pitch: -33, range: 1650 },
+  overview: { target: [-60, -80, 690], heading: 218, pitch: -24, range: 1450 },
+  dam: { target: [-5, -6, 686], heading: 218, pitch: -33, range: 820 },
+  lake: { target: [-380, -500, 676], heading: 218, pitch: -26, range: 1650 },
 }
 
 function setView(name, initial = false) {
@@ -309,7 +311,7 @@ function registerObjects() {
 }
 
 const OBJECT_TEXT = {
-  dam: { name: '主坝', kind: '混凝土坝', description: 'Fontana Dam 坝顶。坝高约 480 ft（146 m）的混凝土坝，几何来自 3DEP 高程与 NAIP 影像。' },
+  dam: { name: '主坝', kind: '混凝土坝', description: '罗桑大坝坝顶。几何来自 swissALTI3D 0.5 米高程与 SWISSIMAGE 10 厘米影像。' },
   spillway: { name: '溢洪道', kind: '泄水设施', description: '坝址东侧的溢洪道与闸室区域，位置由影像判读确定。' },
   powerhouse: { name: '厂房', kind: '发电设施', description: '坝下厂房与尾水区域。发电机组状态与出力未接入。' },
   switchyard: { name: '开关站', kind: '电气设施', description: '厂房下游的开关站场区，位置由影像判读确定。' },
@@ -500,7 +502,9 @@ async function start() {
     slider.step = '0.5'
     slider.value = String(surface)
     if (node('level-output')) node('level-output').innerHTML = `${meta.lake_surface_m.toFixed(1)} <small>m</small>`
-    if (node('water-note')) node('water-note').textContent = '记录水面 509.1 m 起向上推演淹没范围 · 非实测水位'
+    if (node('water-note')) {
+      node('water-note').textContent = `记录水面 ${meta.lake_surface_m.toFixed(1)} m 起向上推演淹没范围 · 非实测水位`
+    }
   }
   rebuildWater(meta.lake_surface_m)
   setView('overview', true)

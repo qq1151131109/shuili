@@ -18,21 +18,23 @@ License: MIT. Its installed license is copied into cesium/licenses/ at build.
 Node package dependency versions and integrity hashes are recorded in package-lock.json.
 
 PUBLIC-DATA SCREEN (real.html)
-Fontana Dam, North Carolina, USA. This is a real place, not a Chinese reservoir.
-  * Terrain: USGS 3D Elevation Program (3DEP) via
-    https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer
-    License: US Government public domain.
-  * Imagery: USGS NAIP orthoimagery via The National Map,
-    https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer
-    License: Public Domain with attribution.
-Attribution is shown on the page. The data are downloaded once at asset-build
-time and committed; the shipped build makes no request to these services.
-Object anchors are approximate screen positions read off the imagery, not
-engineering or survey control. No live telemetry is shown. The public DEM is a
-hydro-flattened surface model: it records the water surface, not bathymetry, and
-under-represents the dam crest, so the rendered crest sits close to the pool.
-Scene assets are derived locally (resampling, shoreline flood fill, distance
-field); the project claims no rights over the underlying US Government data.
+Lac de la Gruyère / Barrage de Rossens, Canton de Fribourg, Switzerland. This is a
+real place, not a Chinese reservoir.
+  * Terrain: swissALTI3D 0.5 m (swisstopo), via the geo.admin.ch STAC catalogue,
+    https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissalti3d
+    Licence: open government data (swisstopo); attribution required.
+  * Imagery: SWISSIMAGE 10 cm (swisstopo), WMS layer ch.swisstopo.swissimage,
+    https://wms.geo.admin.ch/
+    Licence: open government data (swisstopo); attribution required.
+Attribution is shown on the page. Data are downloaded once at asset-build time and
+committed; the shipped build does not call these services. Object anchors are
+approximate screen positions derived from the dam coordinate and the imagery, not
+engineering or survey control. No live telemetry is shown.
+Derived processing is local: mosaic, DEM-derived hillshade and unsharp mask baked
+into the albedo, shoreline flood fill, shore-distance field, and replacement of
+near-vertical faces (dam face, cliffs) with a neutral shaded surface where the
+plan-view ortho carries no usable detail. The project claims no rights over the
+underlying swisstopo data and does not redistribute it as a dataset.
 
 SCENE ASSETS
 Terrain elevation fields, geometry and vegetation placements are generated locally.
