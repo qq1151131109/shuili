@@ -1,0 +1,16 @@
+{
+  "viewport": "1440x900 and 1280x720",
+  "errors": [],
+  "failed_requests": [],
+  "external_requests": [],
+  "views": true,
+  "water_level": [
+    "509.1 m",
+    "521.1 m"
+  ],
+  "layers": true,
+  "help": true,
+  "object_focus": true,
+  "source_panel": true,
+  "overflow": false
+}

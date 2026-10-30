@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#102b38" />
+  <meta name="description" content="Fontana Dam 真实公开数据三维展示：USGS 3DEP 地形与 USGS NAIP 正射影像，无实时遥测。" />
+  <link rel="icon" type="image/svg+xml" href="/cesium-preview/favicon.svg" />
+  <title>水库管理平台 · 数字孪生（真实公开数据）</title>
+  <script type="module" crossorigin src="/cesium-preview/assets/real-C24KX3so.js"></script>
+  <link rel="modulepreload" crossorigin href="/cesium-preview/assets/modulepreload-polyfill-P2Xu9kJm.js">
+  <link rel="modulepreload" crossorigin href="/cesium-preview/assets/style-CbigU6jO.js">
+  <link rel="stylesheet" crossorigin href="/cesium-preview/assets/style-ownD-FCQ.css">
+  <link rel="stylesheet" crossorigin href="/cesium-preview/assets/real-BBPb1kxE.css">
+</head>
+<body>
+  <main id="scene" aria-label="美国 Fontana Dam 真实公开数据三维场景，可拖动旋转和缩放"></main>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 11 16 4l12 7v15H4V11Z" stroke="currentColor" stroke-width="1.5"/><path d="M9 17c3-3 5 3 8 0s5 3 7 0M9 22c3-3 5 3 8 0s5 3 7 0" stroke="currentColor" stroke-width="1.5"/></svg>
+      <h1>水库管理平台<span class="brand-divider" aria-hidden="true"></span><span>数字孪生<span class="brand-real">（真实公开数据）</span></span></h1>
+    </div>
+    <button id="source-button" class="source-button" type="button" aria-expanded="false" aria-controls="source-panel"><span class="source-mark is-real" aria-hidden="true"></span>真实公开数据 · 非中国水库<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg></button>
+    <a class="back" href="/#/twin"><span aria-hidden="true">←</span> 返回平台</a>
+  </header>
+
+  <aside id="objects-panel" class="object-panel glass" aria-labelledby="objects-title">
+    <div class="panel-heading"><h2 id="objects-title">场景对象</h2><button id="objects-collapse" class="icon-button" type="button" aria-label="收起对象列表" title="收起对象列表"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button></div>
+    <p class="panel-intro">选择对象，定位并查看公开数据说明</p>
+    <nav class="object-list" aria-label="场景对象列表">
+      <button type="button" class="object-item" data-object="dam" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19 8 5h8l5 14H3Zm4-7h10M9 5l-1 14m7-14 1 14"/></svg></span><span class="object-name">主坝<span>坝体与坝顶通道</span></span><span class="object-tag read">位置判读</span></button>
+      <button type="button" class="object-item" data-object="spillway" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V6h16v14M3 6h18M8 20v-7h8v7M8 13l-3-3m11 3 3-3"/></svg></span><span class="object-name">溢洪道<span>坝身泄洪建筑物</span></span><span class="object-tag read">位置判读</span></button>
+      <button type="button" class="object-item" data-object="powerhouse" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20V9l6 3V9l6 3V6l6 4v10H3Zm4-3h3m4 0h3"/></svg></span><span class="object-name">厂房<span>坝后发电厂房</span></span><span class="object-tag read">位置判读</span></button>
+      <button type="button" class="object-item" data-object="switchyard" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 6 13h5l-1 9 7-12h-5l1-8ZM4 22h16"/></svg></span><span class="object-name">开关站<span>坝后输配电场区</span></span><span class="object-tag read">位置判读</span></button>
+      <button type="button" class="object-item" data-object="intake" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3h6v18H9V3Zm0 4h4m-4 4h4m-4 4h4M3 18c2-2 3 2 5 0m8 0c2-2 3 2 5 0"/></svg></span><span class="object-name">取水口<span>库区取水建筑物</span></span><span class="object-tag read">位置判读</span></button>
+      <button type="button" class="object-item" data-object="overlook" aria-pressed="false"><span class="object-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Zm10 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg></span><span class="object-name">坝区观景台<span>路侧观景点位</span></span><span class="object-tag read">位置判读</span></button>
+    </nav>
+    <section id="object-details" class="object-details" aria-labelledby="detail-title" hidden>
+      <div class="detail-heading"><span id="detail-kind" class="section-label">工程对象</span><button class="icon-button detail-close" type="button" aria-label="关闭对象详情" title="关闭对象详情">×</button></div>
+      <h3 id="detail-title" tabindex="-1"></h3>
+      <p id="detail-description"></p>
+      <dl class="detail-facts"><dt>位置判读</dt><dd id="detail-detail"></dd><dt>数据状态</dt><dd>无实时数据</dd><dt>数据来源</dt><dd>USGS 3DEP · USGS NAIP</dd></dl>
+      <p id="detail-note" class="detail-note"></p>
+    </section>
+    <p id="object-hint" class="object-hint">也可直接点选三维场景中的对象</p>
+  </aside>
+  <button id="objects-button" class="objects-open glass" type="button" aria-controls="objects-panel" aria-expanded="true" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h12"/></svg>场景对象</button>
+
+  <section id="source-panel" class="source-panel glass" aria-labelledby="source-title" hidden>
+    <div class="panel-heading"><h2 id="source-title">数据来源与边界</h2><button id="source-close" class="icon-button" type="button" aria-label="关闭数据来源">×</button></div>
+    <span class="source-badge">美国政府公开数据 · 非中国水库</span>
+    <p>真实水库为美国田纳西河谷管理局（TVA）<strong>Fontana Dam</strong>（方塔纳大坝），位于北卡罗来纳州小田纳西河（Little Tennessee River）。</p>
+    <p>地形来自 <strong>USGS 3DEP</strong> 高程数据；影像来自 <strong>USGS NAIP</strong> 正射影像（The National Map）。两者均为美国政府公开数据，不是中国水库，也不代表平台已接入该工程。</p>
+    <dl class="source-facts"><dt>地形</dt><dd>USGS 3DEP Elevation</dd><dt>影像</dt><dd>USGS NAIP · The National Map</dd><dt>对象锚点</dt><dd>影像判读的近似屏幕位置，不是测绘控制点</dd><dt>实时遥测</dt><dd>未接入 · 页面不显示任何实时数据</dd></dl>
+    <p class="source-footnote">使用公开数据时应保留 USGS 署名。页面水位滑杆仅调整模型水面，不代表实测水位、库容或调度结果，不作为任何调度依据。</p>
+  </section>
+
+  <footer class="bottom-bar">
+    <div class="toolbar glass">
+      <nav class="views" aria-label="预设镜头"><span class="toolbar-label">视角</span><button type="button" class="view active" data-view="overview" aria-pressed="true">全景</button><button type="button" class="view" data-view="dam" aria-pressed="false">大坝</button><button type="button" class="view" data-view="lake" aria-pressed="false">库区</button></nav>
+      <div class="water-control"><div class="water-heading"><label for="water-level">模型水面</label><output id="level-output" for="water-level">509.1 <small>m</small></output></div><input id="water-level" type="range" min="480" max="525" step="0.5" value="509.1" aria-describedby="water-note" /><p id="water-note">仅调整模型水面 · 非实测水位</p></div>
+      <nav class="tools" aria-label="场景工具"><button id="layers-button" class="tool" type="button" aria-expanded="false" aria-controls="layers-panel" title="图层"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></svg><span>图层</span></button><button id="help-button" class="tool" type="button" aria-expanded="false" aria-controls="help-panel" title="操作帮助"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.1"/></svg><span>帮助</span></button><button id="reset-button" class="tool" type="button" title="复位全景"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg><span>复位</span></button><button id="fullscreen-button" class="tool" type="button" aria-pressed="false" title="进入全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span id="fullscreen-label">全屏</span></button></nav>
+    </div>
+    <div class="scene-note"><span>Fontana Dam（美国）· USGS 3DEP / NAIP 公开数据 · 无实时遥测</span><span>拖动平移 · 滚轮缩放 · 中键旋转</span></div>
+  </footer>
+
+  <section id="layers-panel" class="popover glass" aria-labelledby="layers-title" hidden><h3 id="layers-title">场景图层</h3><label><input type="checkbox" data-layer="terrain" checked />真实地形（USGS 3DEP）</label><label><input type="checkbox" data-layer="water" checked />库面（按 3DEP 高程推求）</label><label><input type="checkbox" data-layer="labels" />对象标注（影像判读）</label><p>图层仅控制本地三维表达。对象锚点为影像判读的近似位置，不是测绘控制点。</p></section>
+  <section id="help-panel" class="popover glass" aria-labelledby="help-title" hidden><h3 id="help-title">操作帮助</h3><dl><dt>左键拖动</dt><dd>平移视点</dd><dt>滚轮 / 双指捏合</dt><dd>缩放</dd><dt>右键拖动</dt><dd>缩放视距</dd><dt>中键 / Ctrl + 左键</dt><dd>旋转、俯仰</dd><dt>键盘 1 / 2 / 3</dt><dd>切换视角</dd><dt>Esc</dt><dd>关闭详情与浮层</dd></dl><p>点选三维对象或左侧列表查看公开数据说明；复位返回全景。本页不显示实时遥测。</p></section>
+
+  <div id="dashboard-notice" class="dashboard-notice glass" role="status" hidden></div>
+  <div id="loading" role="status"><div class="loader-mark" aria-hidden="true"><span></span><span></span><span></span></div><h2>正在载入真实公开数据三维场景</h2><p id="load-message">读取 USGS 3DEP 地形与 USGS NAIP 正射影像</p><div class="loading-line"></div><p class="loading-source">Fontana Dam · 美国政府公开数据 · 无实时数据</p></div>
+  <div id="error" role="alert" hidden><h2>场景暂时无法显示</h2><p id="error-message"></p><button id="retry-button" type="button">重新载入</button><a href="/#/twin">返回平台</a></div>
+</body>
+</html>

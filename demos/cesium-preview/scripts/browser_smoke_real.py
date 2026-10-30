@@ -1,0 +1,110 @@
+"""Browser acceptance for the real public-data screen (/cesium-preview/real.html)."""
+import argparse
+import json
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--url', default='http://127.0.0.1:8796/cesium-preview/real.html')
+parser.add_argument('--chromium')
+parser.add_argument('--output', default='/tmp/cesium-real-acceptance')
+args = parser.parse_args()
+out = Path(args.output)
+out.mkdir(parents=True, exist_ok=True)
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=args.chromium, headless=True,
+                                args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    page = browser.new_page(viewport={'width': 1440, 'height': 900}, device_scale_factor=1)
+    # Stop the water animation so canvas comparisons are stable.
+    page.emulate_media(reduced_motion='reduce')
+    errors, failures, requests = [], [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('requestfailed', lambda r: failures.append([r.url, r.failure]))
+    page.on('request', lambda r: requests.append(r.url))
+
+    page.goto(args.url, wait_until='networkidle')
+    page.locator('#loading').wait_for(state='hidden', timeout=60000)
+    assert page.evaluate("() => document.documentElement.dataset.sceneReady === 'true'")
+    page.wait_for_timeout(800)
+    page.screenshot(path=str(out / 'overview.png'))
+
+    shots = []
+    for label, filename in [('大坝', 'dam.png'), ('库区', 'lake.png')]:
+        page.get_by_role('button', name=label, exact=True).click()
+        page.wait_for_timeout(1100)
+        assert page.get_by_role('button', name=label, exact=True).get_attribute('aria-pressed') == 'true'
+        shots.append(page.locator('canvas').screenshot())
+        page.screenshot(path=str(out / filename))
+    assert shots[0] != shots[1], 'view buttons must change the rendered scene'
+
+    page.get_by_role('button', name='全景', exact=True).click()
+    page.wait_for_timeout(1100)
+    before = page.locator('canvas').screenshot()
+    slider = page.get_by_role('slider')
+    slider.focus()
+    slider.press('End')
+    page.wait_for_timeout(900)
+    high = page.locator('#level-output').inner_text()
+    assert before != page.locator('canvas').screenshot(), 'water level must change the rendered scene'
+    page.screenshot(path=str(out / 'high-water.png'))
+    slider.press('Home')
+    page.wait_for_timeout(900)
+    low = page.locator('#level-output').inner_text()
+    assert low != high
+    page.screenshot(path=str(out / 'low-water.png'))
+    slider.press('End')
+
+    page.get_by_role('button', name='图层', exact=True).click()
+    water = page.get_by_role('checkbox', name='库面（按 3DEP 高程推求）')
+    before = page.locator('canvas').screenshot()
+    water.uncheck()
+    page.wait_for_timeout(500)
+    assert before != page.locator('canvas').screenshot(), 'layer toggle must change the rendered scene'
+    water.check()
+    page.get_by_role('checkbox', name='对象标注（影像判读）').check()
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(out / 'labels.png'))
+    page.keyboard.press('Escape')
+
+    page.get_by_role('button', name='帮助', exact=True).click()
+    assert page.get_by_role('region', name='操作帮助').is_visible()
+    page.keyboard.press('Escape')
+
+    # List focus moves the camera and fills the detail panel.
+    before = page.locator('canvas').screenshot()
+    page.locator('[data-object="powerhouse"]').click()
+    page.wait_for_timeout(900)
+    assert '厂房' in page.locator('#detail-title').inner_text()
+    assert before != page.locator('canvas').screenshot(), 'object focus must move the camera'
+    page.screenshot(path=str(out / 'object-detail.png'))
+    assert '判读' in page.locator('#detail-description').inner_text() + page.locator('#detail-note').inner_text()
+    page.get_by_role('button', name='关闭对象详情').click()
+
+    # Provenance panel must state the public US sources and that it is not a Chinese site.
+    page.locator('#source-button').click()
+    source = page.locator('#source-panel').inner_text()
+    for needle in ['3DEP', 'NAIP', 'Fontana', '非中国水库']:
+        assert needle in source, needle
+    page.screenshot(path=str(out / 'source.png'))
+    page.keyboard.press('Escape')
+
+    assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
+    page.set_viewport_size({'width': 1280, 'height': 720})
+    page.get_by_role('button', name='全景', exact=True).click()
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(out / 'desktop-1280.png'))
+    assert page.evaluate('() => document.documentElement.scrollWidth <= innerWidth')
+
+    origin = args.url.split('/cesium-preview/')[0] + '/'
+    external = [u for u in requests if not u.startswith(origin)]
+    report = {
+        'viewport': '1440x900 and 1280x720', 'errors': errors, 'failed_requests': failures,
+        'external_requests': external, 'views': True, 'water_level': [low, high],
+        'layers': True, 'help': True, 'object_focus': True, 'source_panel': True,
+        'overflow': False,
+    }
+    (out / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    print(json.dumps(report, ensure_ascii=False))
+    browser.close()
+    assert not errors and not failures and not external

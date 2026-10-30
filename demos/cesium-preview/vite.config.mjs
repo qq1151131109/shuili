@@ -51,5 +51,14 @@ export default defineConfig({
       })
     },
   }],
-  build: { outDir, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 5000 },
+  build: {
+    outDir, emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 5000,
+    // Two independent screens: the synthetic valley and the real public-data reservoir.
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        real: fileURLToPath(new URL('./real.html', import.meta.url)),
+      },
+    },
+  },
 })

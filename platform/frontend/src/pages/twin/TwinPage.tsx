@@ -136,7 +136,8 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
           <Button icon={<AimOutlined />} onClick={() => postView('reset')}>复位</Button>
           {status !== 'ready' && <Button icon={<ReloadOutlined />} onClick={retry}>重新连接</Button>}
           <Button icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={() => void toggleFullscreen()}>{fullscreen ? '退出全屏' : '全屏'}</Button>
-          {cesiumPreview && <Button href="/cesium-preview/" target="_blank" rel="noreferrer">Cesium 视觉预览</Button>}
+          {cesiumPreview && <Button href="/cesium-preview/real.html" target="_blank" rel="noreferrer">真实数据大屏</Button>}
+          {cesiumPreview && <Button href="/cesium-preview/" target="_blank" rel="noreferrer">合成场景样例</Button>}
           <Button icon={<ExportOutlined />} href={`${TWIN_PATH}?site_id=${siteId}`} target="_blank" rel="noreferrer">新窗口</Button>
         </Space>
       </div>

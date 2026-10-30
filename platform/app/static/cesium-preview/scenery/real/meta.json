@@ -1,0 +1,117 @@
+{
+  "synthetic": false,
+  "site": "Fontana Dam",
+  "site_zh": "方塔纳大坝",
+  "region": "Little Tennessee River, North Carolina, USA",
+  "center": {
+    "lat": 35.4525,
+    "lon": -83.8044
+  },
+  "bbox": [
+    -83.81818460070544,
+    35.44119535333804,
+    -83.79061539929457,
+    35.46380464666196
+  ],
+  "half_m": 1250.0,
+  "dem": {
+    "file": "terrain.f32",
+    "size": 1024,
+    "dtype": "float32-le",
+    "unit": "metre"
+  },
+  "ortho": {
+    "file": "ortho.jpg",
+    "size": 4096,
+    "ground_m_per_px": 0.61
+  },
+  "elevation_range": [
+    388.2,
+    799.7
+  ],
+  "sources": [
+    {
+      "name": "USGS 3DEP Elevation",
+      "url": "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer",
+      "license": "US Government public domain",
+      "role": "terrain elevation"
+    },
+    {
+      "name": "USGS NAIP orthoimagery (The National Map)",
+      "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer",
+      "license": "Public Domain with attribution",
+      "role": "surface colour, ~0.3 m source"
+    }
+  ],
+  "grid": {
+    "size": 1024,
+    "dtype": "float32-le",
+    "spacing_m": 2.444
+  },
+  "lake_surface_m": 509.08,
+  "lake_seed": {
+    "x": 0.0,
+    "y": 420.0
+  },
+  "objects": [
+    {
+      "id": "dam",
+      "x": -74.0,
+      "y": 8.0,
+      "z": 511.5
+    },
+    {
+      "id": "spillway",
+      "x": 218.0,
+      "y": -10.0,
+      "z": 509.5
+    },
+    {
+      "id": "powerhouse",
+      "x": -52.0,
+      "y": -80.0,
+      "z": 399.8
+    },
+    {
+      "id": "switchyard",
+      "x": -54.0,
+      "y": -142.0,
+      "z": 399.7
+    },
+    {
+      "id": "intake",
+      "x": -232.0,
+      "y": 60.0,
+      "z": 508.8
+    },
+    {
+      "id": "overlook",
+      "x": -352.0,
+      "y": -34.0,
+      "z": 527.8
+    }
+  ],
+  "anchor_note": "Object anchors read from the 50 m grid over the ortho mosaic; approximate screen positions, not survey control.",
+  "crest_line": [
+    {
+      "x": -330.0,
+      "y": 10.0,
+      "z": 526.5
+    },
+    {
+      "x": -74.0,
+      "y": 8.0,
+      "z": 511.5
+    },
+    {
+      "x": 174.0,
+      "y": -18.0,
+      "z": 522.1
+    }
+  ],
+  "shore_distance": {
+    "file": "shore-distance.png",
+    "size": 1024,
+    "max_m": 120.0
+  }
+}

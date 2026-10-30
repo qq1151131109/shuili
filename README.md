@@ -42,7 +42,7 @@ make dev       # 启动平台，默认 http://127.0.0.1:8796
 | `make dev` | 启动平台（8796） |
 | `make build` | 构建 React 控制台到 `platform/app/static/console/` |
 | `make twin` | 构建数字孪生产物到 `platform/app/static/twin/`（`/twin-app/` 入口） |
-| `make cesium-preview` | 构建 Cesium 离线视觉预览（`/cesium-preview/`，合成场景，无实时业务数据） |
+| `make cesium-preview` | 构建 Cesium 三维大屏（`/cesium-preview/real.html` 真实公开数据、`/cesium-preview/` 合成场景；均无实时业务数据） |
 | `make typecheck` | 前端 TypeScript 检查 |
 | `make lint` | 前端 ESLint |
 | `make test` | 运行后端 pytest（248 项，覆盖率 85%） |

@@ -17,6 +17,23 @@ Copyright (c) 2019-present, Yuxi (Evan) You and Vite contributors.
 License: MIT. Its installed license is copied into cesium/licenses/ at build.
 Node package dependency versions and integrity hashes are recorded in package-lock.json.
 
+PUBLIC-DATA SCREEN (real.html)
+Fontana Dam, North Carolina, USA. This is a real place, not a Chinese reservoir.
+  * Terrain: USGS 3D Elevation Program (3DEP) via
+    https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer
+    License: US Government public domain.
+  * Imagery: USGS NAIP orthoimagery via The National Map,
+    https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer
+    License: Public Domain with attribution.
+Attribution is shown on the page. The data are downloaded once at asset-build
+time and committed; the shipped build makes no request to these services.
+Object anchors are approximate screen positions read off the imagery, not
+engineering or survey control. No live telemetry is shown. The public DEM is a
+hydro-flattened surface model: it records the water surface, not bathymetry, and
+under-represents the dam crest, so the rendered crest sits close to the pool.
+Scene assets are derived locally (resampling, shoreline flood fill, distance
+field); the project claims no rights over the underlying US Government data.
+
 SCENE ASSETS
 Terrain elevation fields, geometry and vegetation placements are generated locally.
 The ai-orthophoto.png albedo was generated with GPT Image 2 through dmxapi from

@@ -1,0 +1,91 @@
+@import './style.css';
+
+/* 真实公开数据版：沿用深蓝水利大屏的视觉语言，仅补充数据来源标记与更紧凑的桌面布局。 */
+:root {
+  --real: #a6ddc9;
+  --real-dim: #86b9aa;
+}
+
+h1 .brand-real {
+  font-size: .74em;
+  font-weight: 400;
+  color: var(--real);
+  letter-spacing: .2px;
+}
+.source-button { max-width: 100%; }
+.source-mark.is-real {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--real);
+  box-shadow: 0 0 0 3px #a6ddc922;
+  transform: none;
+}
+
+/* 六个真实工程对象比旧页更紧凑；展开详情时收起副标题，避免列表与详情互相挤压。 */
+.object-panel { width: 264px; }
+.object-item { min-height: 56px; }
+.object-tag.read { color: var(--real); }
+.object-panel:has(.object-details:not([hidden])) .object-name > span { display: none; }
+.object-panel:has(.object-details:not([hidden])) .object-item { min-height: 43px; padding-block: 4px; }
+.object-panel:has(.object-details:not([hidden])) .panel-intro { margin-bottom: 8px; }
+.object-panel:has(.object-details:not([hidden])) .object-list { padding-bottom: 5px; }
+.object-panel:has(.object-details:not([hidden])) .detail-facts { margin: 10px 0; gap: 7px 10px; }
+#detail-detail { color: #dfeae3; }
+.object-details > #detail-note { line-height: 1.8; }
+
+/* 来源面板必须能完整读完授权与边界说明，同时在 720px 高的窗口内可滚动。 */
+.source-panel {
+  right: 112px;
+  width: min(372px, calc(100vw - 44px));
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #5b7a8b transparent;
+}
+.source-badge { color: var(--real); border-color: #a6ddc935; }
+.source-panel > p { font-size: 11.5px; line-height: 1.9; }
+.source-panel .source-facts { font-size: 10.5px; }
+.source-panel > .source-footnote { line-height: 1.8; }
+
+/* 工具条保持单行、低矮；镜头构图仍由 scene-real.js 预留底部净空。 */
+.bottom-bar { padding: 0 20px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0b222f8f); }
+.toolbar { gap: 18px; padding: 10px 13px; }
+.views { padding-right: 16px; }
+.water-control { width: 196px; }
+.water-heading output { font-size: 17px; }
+.tools { padding-left: 14px; }
+.tool { height: 50px; }
+.scene-note { margin-top: 8px; }
+
+.popover { width: 284px; max-width: calc(100vw - 44px); }
+#loading .loading-source { letter-spacing: .3px; }
+
+@media (max-width: 1000px) {
+  .toolbar { gap: 13px; }
+  .views { padding-right: 12px; }
+  .water-control { width: 176px; }
+  .tools { padding-left: 10px; }
+  .object-panel { width: 250px; }
+  .source-panel { right: 20px; }
+}
+
+@media (max-height: 780px) and (min-width: 801px) {
+  .toolbar { padding-block: 8px; }
+  .tool { height: 46px; }
+  .water-control { width: 186px; }
+  .scene-note { margin-top: 7px; }
+  .object-panel { width: 256px; }
+}
+
+@media (max-width: 800px) {
+  .bottom-bar { padding: 0 12px max(10px, env(safe-area-inset-bottom)); }
+  .toolbar { gap: 9px 10px; }
+  .views { padding-right: 0; }
+  .water-control { width: auto; }
+  .tools { padding-left: 6px; }
+  .object-panel { width: 230px; }
+  .source-panel { right: 12px; width: min(372px, calc(100vw - 24px)); max-height: calc(100dvh - 120px); }
+  .popover { width: min(284px, calc(100vw - 24px)); }
+}
