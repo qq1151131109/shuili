@@ -26,6 +26,18 @@ with sync_playwright() as p:
     def shot():
         return hashlib.sha1(canvas.screenshot()).hexdigest()[:12]
 
+    slider = page.get_by_role('slider')
+    slider.focus(); slider.press('Home'); page.wait_for_timeout(800)
+    early = page.locator('#hourOut').inner_text()
+    early_shot = shot()
+    page.screenshot(path=str(OUT / 'dawn-light.png'))
+    slider.press('End'); page.wait_for_timeout(800)
+    late = page.locator('#hourOut').inner_text()
+    late_shot = shot()
+
+    page.evaluate("() => { const el = document.getElementById('hour'); el.value = '11'; el.dispatchEvent(new Event('input', { bubbles: true })) }")
+    page.wait_for_timeout(600)
+    page.get_by_role('button', name='复位视角').click(); page.wait_for_timeout(600)
     before = shot()
     box = canvas.bounding_box()
     cx, cy = box['width'] / 2, box['height'] / 2
@@ -38,13 +50,6 @@ with sync_playwright() as p:
     zoomed = shot()
     page.screenshot(path=str(OUT / 'rotated.png'))
 
-    slider = page.get_by_role('slider')
-    slider.focus(); slider.press('End'); page.wait_for_timeout(700)
-    high = page.locator('#levelOut').inner_text()
-    high_shot = shot()
-    slider.press('Home'); page.wait_for_timeout(700)
-    low = page.locator('#levelOut').inner_text()
-    page.screenshot(path=str(OUT / 'low-water.png'))
 
     page.get_by_role('button', name='帮助').click()
     assert page.locator('#helpPanel').is_visible()
@@ -60,7 +65,7 @@ with sync_playwright() as p:
     report = {
         'errors': errors, 'failed_requests': failed, 'external_requests': external,
         'canvas_moves': before != rotated, 'zoom_moves': rotated != zoomed,
-        'water_level': [low, high], 'water_moves': shot() != high_shot,
+        'light_hours': [early, late], 'light_moves': early_shot != late_shot,
         'help': True, 'overflow_1280': overflow,
     }
     (OUT / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
@@ -68,5 +73,6 @@ with sync_playwright() as p:
     browser.close()
     assert not errors and not failed and not external
     assert report['canvas_moves'] and report['zoom_moves']
-    assert low != high
+    assert early != late
+    assert report['light_moves']
     assert not overflow

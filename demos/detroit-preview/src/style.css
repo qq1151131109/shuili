@@ -23,12 +23,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0d232f; col
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 0 0 14px; font-size: 10.5px; line-height: 1.65; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; color: #d8e6ec; }
-.water { border-top: 1px solid var(--border); padding-top: 12px; }
-.water-head { display: flex; justify-content: space-between; align-items: baseline; }
-.water-head label { font-size: 11px; color: #d1e0e8; }
-.water-head output { font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.water input { width: 100%; margin: 6px 0 4px; accent-color: #9ed4e1; cursor: ew-resize; }
-.water p { margin: 0; font-size: 10px; line-height: 1.65; color: var(--muted); }
+.water, .light { border-top: 1px solid var(--border); padding-top: 12px; }
+.water-head, .light-head { display: flex; justify-content: space-between; align-items: baseline; }
+.water-head label, .light-head label { font-size: 11px; color: #d1e0e8; }
+.water-head output, .light-head output { font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.water input, .light input { width: 100%; margin: 6px 0 4px; accent-color: #9ed4e1; cursor: ew-resize; }
+.water p, .light p { margin: 0; font-size: 10px; line-height: 1.65; color: var(--muted); }
 .note { margin-top: 13px; padding-top: 11px; border-top: 1px solid var(--border); font-size: 10px; line-height: 1.7; color: var(--muted); }
 .bottom { position: fixed; inset: auto 0 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 20px max(10px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, #0b222f9c); z-index: 4; pointer-events: none; }
 .toolbar { pointer-events: auto; display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 7px; backdrop-filter: blur(16px); }

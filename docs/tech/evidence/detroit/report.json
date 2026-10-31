@@ -4,11 +4,11 @@
   "external_requests": [],
   "canvas_moves": true,
   "zoom_moves": true,
-  "water_level": [
-    "4.0 m",
-    "8.0 m"
+  "light_hours": [
+    "06:00",
+    "20:00"
   ],
-  "water_moves": true,
+  "light_moves": true,
   "help": true,
   "overflow_1280": false
 }
