@@ -54,6 +54,19 @@ async function send(path: string, options: RequestInit, token: string | null): P
   return fetch(path, { ...options, headers, credentials: 'same-origin' });
 }
 
+/** 读取错误响应体：body 流只能读一次，先取原文再尝试 JSON 解析。 */
+async function readErrorDetail(response: Response): Promise<unknown> {
+  const raw = await response.text();
+  if (!raw) return undefined;
+  try { return JSON.parse(raw); } catch { return raw; }
+}
+
+function detailMessage(detail: unknown, status: number): string {
+  return typeof detail === 'object' && detail && 'detail' in detail
+    ? String((detail as { detail?: unknown }).detail)
+    : `请求失败（${status}）`;
+}
+
 export async function api<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
   let response = await send(path, options, accessToken);
   if (response.status === 401 && allowRetry && !path.startsWith('/api/auth/')) {
@@ -66,11 +79,8 @@ export async function api<T>(path: string, options: RequestInit = {}, allowRetry
     }
   }
   if (!response.ok) {
-    let detail: unknown;
-    try { detail = await response.json(); } catch { detail = await response.text(); }
-    const message = typeof detail === 'object' && detail && 'detail' in detail
-      ? String((detail as { detail?: unknown }).detail)
-      : `请求失败（${response.status}）`;
+    const detail = await readErrorDetail(response);
+    const message = detailMessage(detail, response.status);
     if (response.status === 401) {
       accessToken = null;
       window.dispatchEvent(new Event('ros:unauthorized'));
@@ -124,12 +134,8 @@ export async function streamSse(
     if (fresh) response = await send(path, { method: 'POST', body: jsonBody(body), signal }, fresh);
   }
   if (!response.ok || !response.body) {
-    let message = `请求失败（${response.status}）`;
-    try {
-      const detail = await response.json();
-      if (detail && typeof detail === 'object' && 'detail' in detail) message = String((detail as { detail?: unknown }).detail);
-    } catch { /* 保持默认消息 */ }
-    throw new ApiError(response.status, message);
+    const detail = await readErrorDetail(response);
+    throw new ApiError(response.status, detailMessage(detail, response.status));
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -154,12 +160,8 @@ export async function apiText(path: string): Promise<string> {
     if (fresh) response = await send(path, {}, fresh);
   }
   if (!response.ok) {
-    let message = `请求失败（${response.status}）`;
-    try {
-      const detail = await response.json();
-      if (detail && typeof detail === 'object' && 'detail' in detail) message = String((detail as { detail?: unknown }).detail);
-    } catch { /* 保持默认消息 */ }
-    throw new ApiError(response.status, message);
+    const detail = await readErrorDetail(response);
+    throw new ApiError(response.status, detailMessage(detail, response.status));
   }
   return response.text();
 }
