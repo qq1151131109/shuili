@@ -1,0 +1,14 @@
+{
+  "errors": [],
+  "failed_requests": [],
+  "external_requests": [],
+  "canvas_moves": true,
+  "zoom_moves": true,
+  "water_level": [
+    "4.0 m",
+    "8.0 m"
+  ],
+  "water_moves": true,
+  "help": true,
+  "overflow_1280": false
+}

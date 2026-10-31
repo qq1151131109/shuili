@@ -1,0 +1,72 @@
+"""Browser acceptance for the Detroit Dam aerial-video reconstruction preview."""
+import json, hashlib
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+URL = 'http://127.0.0.1:8798/detroit-preview/'
+CHROME = '/Users/shenglin/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
+OUT = Path('/tmp/detroit-acceptance'); OUT.mkdir(exist_ok=True)
+report = {}
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=CHROME, headless=True,
+                                args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
+    context = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1)
+    page = context.new_page()
+    errors, failed, requests = [], [], []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('requestfailed', lambda r: failed.append([r.url, r.failure]))
+    page.on('request', lambda r: requests.append(r.url))
+    page.goto(URL, wait_until='load', timeout=120000)
+    page.locator('#loading').wait_for(state='hidden', timeout=90000)
+    page.wait_for_timeout(1500)
+    page.screenshot(path=str(OUT / 'overview-1440.png'))
+    canvas = page.locator('#scene')
+
+    def shot():
+        return hashlib.sha1(canvas.screenshot()).hexdigest()[:12]
+
+    before = shot()
+    box = canvas.bounding_box()
+    cx, cy = box['width'] / 2, box['height'] / 2
+    page.mouse.move(cx, cy); page.mouse.down()
+    page.mouse.move(cx + 200, cy + 60, steps=12); page.mouse.up()
+    page.wait_for_timeout(700)
+    rotated = shot()
+    page.mouse.move(cx, cy); page.mouse.wheel(0, -420)
+    page.wait_for_timeout(700)
+    zoomed = shot()
+    page.screenshot(path=str(OUT / 'rotated.png'))
+
+    slider = page.get_by_role('slider')
+    slider.focus(); slider.press('End'); page.wait_for_timeout(700)
+    high = page.locator('#levelOut').inner_text()
+    high_shot = shot()
+    slider.press('Home'); page.wait_for_timeout(700)
+    low = page.locator('#levelOut').inner_text()
+    page.screenshot(path=str(OUT / 'low-water.png'))
+
+    page.get_by_role('button', name='帮助').click()
+    assert page.locator('#helpPanel').is_visible()
+    page.keyboard.press('Escape')
+    page.get_by_role('button', name='复位视角').click(); page.wait_for_timeout(700)
+
+    page.set_viewport_size({'width': 1280, 'height': 720}); page.wait_for_timeout(600)
+    page.get_by_role('button', name='复位视角').click(); page.wait_for_timeout(700)
+    page.screenshot(path=str(OUT / 'overview-1280.png'))
+    overflow = page.evaluate('() => document.documentElement.scrollWidth > innerWidth')
+
+    external = [u for u in requests if not (u.startswith('http://127.0.0.1:8798/') or u.startswith('blob:') or u.startswith('data:'))]
+    report = {
+        'errors': errors, 'failed_requests': failed, 'external_requests': external,
+        'canvas_moves': before != rotated, 'zoom_moves': rotated != zoomed,
+        'water_level': [low, high], 'water_moves': shot() != high_shot,
+        'help': True, 'overflow_1280': overflow,
+    }
+    (OUT / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+    print(json.dumps(report, ensure_ascii=False))
+    browser.close()
+    assert not errors and not failed and not external
+    assert report['canvas_moves'] and report['zoom_moves']
+    assert low != high
+    assert not overflow

@@ -15,6 +15,7 @@ help:
 	@echo "  make twin       构建数字孪生静态产物（含合成 3DGS / 3D Tiles 底板）"
 	@echo "  make cesium-preview  构建离线 Cesium 水库视觉预览"
 	@echo "  make aukerman-preview 构建公开无人机实景小水库预览"
+	@echo "  make detroit-preview 构建 USACE 航拍视频重建的底特律大坝预览"
 	@echo "  make typecheck  前端 TypeScript 检查"
 	@echo "  make lint       前端 ESLint"
 	@echo "  make test       运行后端 pytest"
@@ -55,6 +56,9 @@ cesium-preview:
 
 aukerman-preview:
 	cd demos/aukerman-preview && $(NPM) ci && $(NPM) run build
+
+detroit-preview:
+	cd demos/detroit-preview && $(NPM) ci && $(NPM) run build
 
 typecheck:
 	cd platform/frontend && $(NPM) run typecheck

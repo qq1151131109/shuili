@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#102b38" />
+  <title>水库管理平台 · 底特律大坝实景三维（USACE 航拍视频重建）</title>
+  <link rel="icon" type="image/svg+xml" href="/aukerman-preview/favicon.svg" />
+  <script type="module" crossorigin src="/detroit-preview/assets/index-BShdg6uv.js"></script>
+  <link rel="stylesheet" crossorigin href="/detroit-preview/assets/index-6LB-epMN.css">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 11 16 4l12 7v15H4V11Z" stroke="currentColor" stroke-width="1.5"/><path d="M9 17c3-3 5 3 8 0s5 3 7 0M9 22c3-3 5 3 8 0s5 3 7 0" stroke="currentColor" stroke-width="1.5"/></svg>
+      <h1>水库管理平台<span></span><em>底特律大坝 · 实景三维</em></h1>
+    </div>
+    <span class="badge">USACE 公开航拍视频重建 · 非实时</span>
+    <a class="back" href="/#/twin"><span aria-hidden="true">←</span> 返回平台</a>
+  </header>
+
+  <aside class="panel">
+    <h2>底特律大坝场景</h2>
+    <p class="intro">USACE Portland District · 4K 航拍视频，Object Capture 重建（公有领域）</p>
+    <dl class="facts">
+      <dt>实景</dt><dd>4K 航拍视频经 Object Capture 重建的网格</dd>
+      <dt>坝体</dt><dd>实景扫描的大坝与溢洪道，无建模坝</dd>
+      <dt>数据状态</dt><dd>静态实景 · 无实时遥测</dd>
+    </dl>
+    <div class="water">
+      <div class="water-head"><label for="level">模型水位</label><output id="levelOut">6.0 m</output></div>
+      <input id="level" type="range" min="4.0" max="8.0" step="0.1" value="6.0" />
+      <p>仅抬高/降低模型水面，不改变扫描地形；非实测水位。</p>
+    </div>
+    <div class="note">本页是从 USACE 公开航拍视频重建的展示模型，不是中国水库现场成果。</div>
+  </aside>
+
+  <footer class="bottom">
+    <div class="toolbar">
+      <span class="hint">拖动旋转 · 滚轮缩放 · 右键平移</span>
+      <button id="reset" type="button">复位视角</button>
+      <button id="fullscreen" type="button">全屏</button>
+      <button id="help" type="button" aria-expanded="false" aria-controls="helpPanel">帮助</button>
+    </div>
+    <div class="scene-note"><span>USACE Portland District · 公有领域 · 从航拍视频重建 · 无实时数据</span><span>本地离线 · 无外部请求</span></div>
+  </footer>
+
+  <section id="helpPanel" class="popover" hidden>
+    <h3>操作帮助</h3>
+    <dl><dt>左键拖动</dt><dd>绕目标旋转</dd><dt>滚轮</dt><dd>缩放</dd><dt>右键拖动</dt><dd>平移</dd><dt>复位视角</dt><dd>回到池塘与溢洪道</dd></dl>
+    <p>本页只展示 USACE 公开航拍视频重建的底特律大坝，不接入任何实时水情或平台接口。</p>
+  </section>
+
+  <div id="loading" role="status"><div class="loader"></div><h2>正在载入航拍视频重建的大坝</h2><p id="loadMsg">读取 Object Capture 重建网格</p></div>
+  <div id="error" role="alert" hidden><h2>实景场景无法显示</h2><p id="errorMsg"></p><button id="retry" type="button">重新载入</button></div>
+</body>
+</html>

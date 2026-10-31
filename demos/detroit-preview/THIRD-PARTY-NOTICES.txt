@@ -1,0 +1,19 @@
+U.S. Army Corps of Engineers (USACE) Portland District
+  Video: "Aerial Drone footage of Detroit Dam in Detroit Oregon"
+  https://www.youtube.com/watch?v=OFzoPvAyOpQ
+  U.S. federal government work, public domain.
+  Used as the source footage for the reconstructed dam mesh.
+
+three.js
+  https://threejs.org
+  License: MIT
+
+Apple Object Capture / PhotogrammetrySession
+  macOS system framework; used locally to reconstruct the textured mesh from the video frames.
+
+Blender
+  https://www.blender.org
+  GPL; used offline to convert the USDZ to GLB.
+
+The scene, water shader and HUD are this project's; the dam geometry is a reconstruction
+from the public video, not a survey and not a Chinese reservoir.
