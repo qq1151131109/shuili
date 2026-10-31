@@ -45,7 +45,7 @@ with sync_playwright() as p:
     page.mouse.move(cx + 200, cy + 60, steps=12); page.mouse.up()
     page.wait_for_timeout(700)
     rotated = shot()
-    page.mouse.move(cx, cy); page.mouse.wheel(0, -420)
+    page.mouse.move(cx, cy); page.mouse.wheel(0, -260)
     page.wait_for_timeout(700)
     zoomed = shot()
     page.screenshot(path=str(OUT / 'rotated.png'))

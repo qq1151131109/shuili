@@ -27,8 +27,8 @@ const controls = new OrbitControls(camera, renderer.domElement)
 controls.target.set(0, 20, 0)
 controls.enableDamping = true
 controls.dampingFactor = 0.08
-controls.minDistance = 30
-controls.maxDistance = 700
+controls.minDistance = 95
+controls.maxDistance = 620
 controls.maxPolarAngle = 1.52
 controls.screenSpacePanning = true
 controls.update()
