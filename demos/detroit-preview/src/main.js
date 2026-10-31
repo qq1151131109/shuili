@@ -144,15 +144,22 @@ async function loadScan() {
     if (o.isMesh) {
       o.castShadow = true
       o.receiveShadow = true
-      const m = o.material
-      if (m) {
-        m.map && (m.map.colorSpace = THREE.SRGBColorSpace)
-        m.map && (m.map.anisotropy = renderer.capabilities.getMaxAnisotropy())
-        m.emissiveMap = m.map
-        m.emissive = new THREE.Color(0xffffff)
-        m.emissiveIntensity = 0.2
-        m.roughness = 0.92
-        m.metalness = 0
+      // Third-party glbs may be unlit or multi-material; only tune PBR inputs
+      // on standard materials, otherwise the renderer has no matching uniforms.
+      const materials = Array.isArray(o.material) ? o.material : [o.material]
+      for (const m of materials) {
+        if (!m) continue
+        if (m.map) {
+          m.map.colorSpace = THREE.SRGBColorSpace
+          m.map.anisotropy = renderer.capabilities.getMaxAnisotropy()
+        }
+        if (m.isMeshStandardMaterial) {
+          m.emissiveMap = m.map
+          m.emissive = new THREE.Color(0xffffff)
+          m.emissiveIntensity = 0.2
+          m.roughness = 0.92
+          m.metalness = 0
+        }
         m.side = THREE.DoubleSide
       }
     }
