@@ -166,74 +166,8 @@ async function loadScan() {
   })
   scene.add(root)
   root.updateMatrixWorld(true)
-  addSkirt(root)
   scene.add(buildGround())
   loadMsg.textContent = '构建大坝与库区场景'
-}
-
-// The scan is an open photogrammetry shell: its perimeter is a raw cut. A sloped
-// earth skirt carries the terrain texture down to the ground so the block reads
-// as a hillside continuing into the valley instead of a floating cut-out.
-function addSkirt(root) {
-  const positions = []
-  const uvs = []
-  const colors = []
-  const a = new THREE.Vector3()
-  const b = new THREE.Vector3()
-  const groundY = -2
-  const uvFor = v => [(v.x + GROUND_RADIUS) / (GROUND_RADIUS * 2), (v.z + GROUND_RADIUS) / (GROUND_RADIUS * 2)]
-  const push = (v, shade) => {
-    positions.push(v.x, v.y, v.z)
-    const [u, w] = uvFor(v)
-    uvs.push(u, w)
-    colors.push(shade, shade, shade)
-  }
-  const meshes = []
-  root.traverse(o => { if (o.isMesh && o.geometry?.attributes?.position) meshes.push(o) })
-  for (const mesh of meshes) {
-    const geo = mesh.geometry
-    const pos = geo.attributes.position
-    const index = geo.index
-    const triangleCount = index ? index.count : pos.count
-    const edges = new Map()
-    const key = (i, j) => (i < j ? `${i}:${j}` : `${j}:${i}`)
-    for (let t = 0; t + 2 < triangleCount; t += 3) {
-      const i0 = index ? index.getX(t) : t
-      const i1 = index ? index.getX(t + 1) : t + 1
-      const i2 = index ? index.getX(t + 2) : t + 2
-      for (const [i, j] of [[i0, i1], [i1, i2], [i2, i0]]) {
-        const k = key(i, j)
-        edges.set(k, (edges.get(k) || 0) + 1)
-      }
-    }
-    for (const [k, count] of edges) {
-      if (count !== 1) continue
-      const [i, j] = k.split(':').map(Number)
-      a.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)
-      b.fromBufferAttribute(pos, j).applyMatrix4(mesh.matrixWorld)
-      if (a.y < groundY + 0.05 && b.y < groundY + 0.05) continue
-      // Straight down: any horizontal offset makes interior cut-outs (the open
-      // dam face, water holes) fan across the model, so the bank stays vertical.
-      const foot = v => new THREE.Vector3(v.x, groundY, v.z)
-      const footA = foot(a)
-      const footB = foot(b)
-      // Gentle contact darkening at the rim fades into the ground texture below.
-      push(a, 0.5); push(b, 0.5); push(footB, 0.92)
-      push(a, 0.5); push(footB, 0.92); push(footA, 0.92)
-    }
-  }
-  if (!positions.length) return
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.computeVertexNormals()
-  const skirt = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-    map: groundMap, vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide,
-  }))
-  skirt.receiveShadow = true
-  skirt.castShadow = true
-  scene.add(skirt)
 }
 
 const GROUND_RADIUS = 2600
