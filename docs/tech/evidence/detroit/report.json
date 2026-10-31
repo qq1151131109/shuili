@@ -10,5 +10,7 @@
   ],
   "light_moves": true,
   "help": true,
-  "overflow_1280": false
+  "overflow_1280": false,
+  "preset_moves": true,
+  "markers_visible": true
 }

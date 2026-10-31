@@ -317,11 +317,105 @@ async function start() {
   }
 }
 
-document.getElementById('reset')?.addEventListener('click', () => {
-  controls.target.set(-8, 40, -16)
-  camera.position.set(118, 76, 248)
-  controls.update()
+// ---- Demo camera: preset views, guided tour, idle drift, structure labels ----
+const PRESETS = {
+  overview: { target: [-8, 40, -16], position: [118, 76, 248] },
+  dam: { target: [0, 56, -12], position: [56, 44, 188] },
+  spillway: { target: [-48, 24, 20], position: [-14, 32, 140] },
+  lake: { target: [0, 64, -118], position: [128, 148, 44] },
+}
+const PRESET_ORDER = ['overview', 'dam', 'spillway', 'lake']
+const tweenState = { active: false, t: 0, fromPos: new THREE.Vector3(), fromTarget: new THREE.Vector3(), toPos: new THREE.Vector3(), toTarget: new THREE.Vector3() }
+let currentView = 'overview'
+let tourTimer = null
+let lastInteraction = performance.now()
+
+function flyTo(name) {
+  const preset = PRESETS[name]
+  if (!preset) return
+  currentView = name
+  tweenState.active = true
+  tweenState.t = 0
+  tweenState.fromPos.copy(camera.position)
+  tweenState.fromTarget.copy(controls.target)
+  tweenState.toPos.fromArray(preset.position)
+  tweenState.toTarget.fromArray(preset.target)
+  document.querySelectorAll('[data-view]').forEach(button => {
+    button.classList.toggle('active', button.dataset.view === name)
+    button.setAttribute('aria-pressed', String(button.dataset.view === name))
+  })
+}
+
+function stepTween(delta) {
+  if (!tweenState.active) return
+  tweenState.t = Math.min(1, tweenState.t + delta / 1.6)
+  const eased = tweenState.t * tweenState.t * (3 - 2 * tweenState.t)
+  camera.position.lerpVectors(tweenState.fromPos, tweenState.toPos, eased)
+  controls.target.lerpVectors(tweenState.fromTarget, tweenState.toTarget, eased)
+  if (tweenState.t >= 1) tweenState.active = false
+}
+
+function setTour(on) {
+  const button = document.getElementById('tour')
+  if (tourTimer) { clearInterval(tourTimer); tourTimer = null }
+  if (on) {
+    let index = (PRESET_ORDER.indexOf(currentView) + 1) % PRESET_ORDER.length
+    flyTo(PRESET_ORDER[index])
+    tourTimer = setInterval(() => {
+      index = (index + 1) % PRESET_ORDER.length
+      flyTo(PRESET_ORDER[index])
+    }, 6500)
+  }
+  button?.classList.toggle('active', Boolean(on))
+  button?.setAttribute('aria-pressed', String(Boolean(on)))
+}
+
+document.querySelectorAll('[data-view]').forEach(button => {
+  button.addEventListener('click', () => { setTour(false); flyTo(button.dataset.view) })
 })
+document.getElementById('tour')?.addEventListener('click', () => setTour(!tourTimer))
+document.getElementById('reset')?.addEventListener('click', () => { setTour(false); flyTo('overview') })
+for (const event of ['pointerdown', 'wheel']) {
+  renderer.domElement.addEventListener(event, () => {
+    lastInteraction = performance.now()
+    if (tourTimer) setTour(false)
+    controls.autoRotate = false
+  })
+}
+
+// Structure markers are anchored in model space and projected each frame.
+const MARKERS = [
+  { id: 'dam', label: '主坝', at: new THREE.Vector3(0, 86, -16) },
+  { id: 'spillway', label: '溢洪道', at: new THREE.Vector3(-48, 20, 24) },
+  { id: 'abutment', label: '右坝肩', at: new THREE.Vector3(112, 84, -52) },
+  { id: 'lake', label: '库区水面', at: new THREE.Vector3(0, 56, -148) },
+]
+const markerLayer = document.getElementById('markers')
+const markerNodes = MARKERS.map(marker => {
+  const node = document.createElement('span')
+  node.className = 'marker'
+  node.innerHTML = `<i></i>${marker.label}`
+  markerLayer?.appendChild(node)
+  return { marker, node }
+})
+const projected = new THREE.Vector3()
+function updateMarkers() {
+  if (!markerLayer) return
+  const width = renderer.domElement.clientWidth
+  const height = renderer.domElement.clientHeight
+  for (const { marker, node } of markerNodes) {
+    projected.copy(marker.at).project(camera)
+    const visible = projected.z < 1 && projected.x > -1.05 && projected.x < 1.05 && projected.y > -1.05 && projected.y < 1.05
+    node.classList.toggle('hidden', !visible)
+    if (!visible) continue
+    node.style.transform = `translate(-50%, -50%) translate(${(projected.x * 0.5 + 0.5) * width}px, ${(-projected.y * 0.5 + 0.5) * height}px)`
+  }
+}
+
+function updateIdle(now) {
+  if (tweenState.active || tourTimer) return
+  controls.autoRotate = now - lastInteraction > 12000
+}
 document.getElementById('fullscreen')?.addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen()
   else document.documentElement.requestFullscreen?.()
@@ -354,9 +448,16 @@ new ResizeObserver(resize).observe(renderer.domElement)
 window.addEventListener('resize', resize)
 resize()
 
-function animate() {
+let lastFrame = performance.now()
+function animate(now = performance.now()) {
   requestAnimationFrame(animate)
+  const delta = Math.min((now - lastFrame) / 1000, 0.05)
+  lastFrame = now
+  stepTween(delta)
+  updateIdle(now)
+  if (controls.autoRotate) controls.autoRotateSpeed = 0.32
   controls.update()
+  updateMarkers()
   renderer.render(scene, camera)
 }
 

@@ -51,6 +51,19 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT / 'rotated.png'))
 
 
+    # Preset views must move the camera and tour must run without errors.
+    tour_button = page.get_by_role('button', name='巡游')
+    for view in ['坝面', '溢洪道', '库区', '全景']:
+        page.get_by_role('button', name=view).click()
+        page.wait_for_timeout(2100)
+    preset_shot = shot()
+    tour_button.click(); page.wait_for_timeout(7200)
+    page.screenshot(path=str(OUT / 'tour.png'))
+    assert shot() != preset_shot
+    tour_button.click(); page.wait_for_timeout(400)
+    markers = page.locator('#markers .marker:not(.hidden)').count()
+    overview_markers = markers
+
     page.get_by_role('button', name='帮助').click()
     assert page.locator('#helpPanel').is_visible()
     page.keyboard.press('Escape')
@@ -66,7 +79,8 @@ with sync_playwright() as p:
         'errors': errors, 'failed_requests': failed, 'external_requests': external,
         'canvas_moves': before != rotated, 'zoom_moves': rotated != zoomed,
         'light_hours': [early, late], 'light_moves': early_shot != late_shot,
-        'help': True, 'overflow_1280': overflow,
+        'help': True, 'overflow_1280': overflow, 'preset_moves': preset_shot != before,
+        'markers_visible': overview_markers > 0,
     }
     (OUT / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(report, ensure_ascii=False))
@@ -76,3 +90,5 @@ with sync_playwright() as p:
     assert early != late
     assert report['light_moves']
     assert not overflow
+    assert report['preset_moves']
+    assert report['markers_visible'] > 0 if isinstance(report['markers_visible'], bool) else report['markers_visible'] > 0

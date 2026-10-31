@@ -6,11 +6,13 @@
   <meta name="theme-color" content="#102b38" />
   <title>水库管理平台 · 底特律大坝实景三维（USACE 航拍视频重建）</title>
   <link rel="icon" type="image/svg+xml" href="/aukerman-preview/favicon.svg" />
-  <script type="module" crossorigin src="/detroit-preview/assets/index-ubIj0OWx.js"></script>
-  <link rel="stylesheet" crossorigin href="/detroit-preview/assets/index-DSLRTGp0.css">
+  <script type="module" crossorigin src="/detroit-preview/assets/index-CkmdQUZY.js"></script>
+  <link rel="stylesheet" crossorigin href="/detroit-preview/assets/index-DrNW6XRY.css">
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="markers" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
   <header class="topbar">
     <div class="brand">
       <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 11 16 4l12 7v15H4V11Z" stroke="currentColor" stroke-width="1.5"/><path d="M9 17c3-3 5 3 8 0s5 3 7 0M9 22c3-3 5 3 8 0s5 3 7 0" stroke="currentColor" stroke-width="1.5"/></svg>
@@ -26,6 +28,7 @@
     <dl class="facts">
       <dt>实景</dt><dd>4K 航拍视频经 Object Capture 重建的网格</dd>
       <dt>坝体</dt><dd>实景扫描的大坝与溢洪道，无建模坝</dd>
+      <dt>链路</dt><dd>航拍视频 → 抽帧 → Object Capture → 大屏</dd>
       <dt>数据状态</dt><dd>静态实景 · 无实时遥测</dd>
       <dt>水面</dt><dd>库区水面为视频拍摄时的实景扫描</dd>
     </dl>
@@ -39,6 +42,13 @@
 
   <footer class="bottom">
     <div class="toolbar">
+      <nav class="views" aria-label="预设镜头">
+        <button type="button" class="view active" data-view="overview" aria-pressed="true">全景</button>
+        <button type="button" class="view" data-view="dam" aria-pressed="false">坝面</button>
+        <button type="button" class="view" data-view="spillway" aria-pressed="false">溢洪道</button>
+        <button type="button" class="view" data-view="lake" aria-pressed="false">库区</button>
+        <button type="button" class="view tour" id="tour" aria-pressed="false">巡游</button>
+      </nav>
       <span class="hint">拖动旋转 · 滚轮缩放 · 右键平移</span>
       <button id="reset" type="button">复位视角</button>
       <button id="fullscreen" type="button">全屏</button>
@@ -50,7 +60,7 @@
   <section id="helpPanel" class="popover" hidden>
     <h3>操作帮助</h3>
     <dl><dt>左键拖动</dt><dd>绕目标旋转</dd><dt>滚轮</dt><dd>缩放</dd><dt>右键拖动</dt><dd>平移</dd><dt>复位视角</dt><dd>回到大坝与溢洪道</dd></dl>
-    <p>本页只展示 USACE 公开航拍视频重建的底特律大坝，不接入任何实时水情或平台接口。</p>
+    <p>本页只展示 USACE 公开航拍视频重建的底特律大坝，不接入任何实时水情或平台接口。预设镜头与巡游仅移动相机。</p>
   </section>
 
   <div id="loading" role="status"><div class="loader"></div><h2>正在载入航拍视频重建的大坝</h2><p id="loadMsg">读取 Object Capture 重建网格</p></div>
