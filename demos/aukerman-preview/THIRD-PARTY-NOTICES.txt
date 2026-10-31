@@ -1,0 +1,19 @@
+Aukerman 公开无人机数据集
+  OpenDroneMap sample dataset "aukerman"
+  https://github.com/OpenDroneMap/odm_data_aukerman
+  License: CC0 1.0 Universal (public domain dedication)
+  77 JPEG images, 4896x3672; used to reconstruct the park/pond mesh.
+
+three.js
+  https://threejs.org
+  License: MIT
+
+Blender (used offline to convert the Object Capture USDZ to GLB and to model the weir)
+  https://www.blender.org
+  License: GPL (model output is not covered by the GPL)
+
+Apple Object Capture / PhotogrammetrySession
+  macOS system framework; used locally to reconstruct the textured mesh from the CC0 photos.
+
+The weir, water shader and HUD in this demo are modelled by this project and are a
+simplified demonstration, not a structural survey or a Chinese reservoir survey.
