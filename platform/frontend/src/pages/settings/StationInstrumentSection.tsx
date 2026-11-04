@@ -162,7 +162,7 @@ export function StationInstrumentSection() {
             { title: '单位', dataIndex: 'unit', width: 80 },
             { title: '采样间隔', dataIndex: 'expected_interval_minutes', width: 100, render: (value: number) => `${value ?? '—'} 分钟` },
             { title: '量程', width: 140, render: (_value: unknown, row: Station) => `${row.range_min ?? '—'} ~ ${row.range_max ?? '—'}` },
-            { title: '坐标', width: 180, render: (_value: unknown, row: Station) => row.lon && row.lat ? `${row.lon}, ${row.lat}` : '未登记' },
+            { title: '坐标', width: 180, render: (_value: unknown, row: Station) => row.lon && row.lat ? `${row.lon.toFixed(6)}, ${row.lat.toFixed(6)}` : '未登记' },
             { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'online' ? 'success' : 'warning'}>{enumLabel(value)}</Tag> },
             { title: '操作', width: 180, render: (_value: unknown, row: Station) => <Space>{canEdit && <Button type="link" icon={<EditOutlined />} onClick={() => openStation(row)}>编辑</Button>}<Button type="link" onClick={() => openLedger(row)}>考证表</Button></Space> },
           ].filter((column) => Object.keys(column).length > 0) as never}
