@@ -40,7 +40,7 @@ const groups: NavGroup[] = [
     { path: '/monitoring/termite', name: '白蚁危害监测' }, { path: '/monitoring/intrusion', name: '入侵检测告警' },
   ]},
   { name: '管护运维', key: 'devices', icon: <ClusterOutlined />, subtitle: '设备与养护', children: [
-    { path: '/operations', name: '运维工单' }, { path: '/devices', name: '设备监控' }, { path: '/devices/stations', name: '测站与接入' }, { path: '/devices/video', name: '视频通道' },
+    { path: '/devices/config', name: '设备配置' }, { path: '/operations', name: '运维工单' }, { path: '/devices', name: '设备监控' }, { path: '/devices/stations', name: '测站与接入' }, { path: '/devices/video', name: '视频通道' },
     { path: '/monitoring/quality', name: '数据质量' },
   ]},
   { name: '档案报表', key: 'archive', icon: <BookOutlined />, subtitle: '台账沉淀', children: [

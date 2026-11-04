@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from sqlalchemy import select
+
 from app.api import twin as twin_api
 
 
@@ -34,6 +36,58 @@ def test_twin_context_returns_history_levels_and_derived(client, admin_headers, 
     assert derived["flood_limit_margin_m"] is not None
     assert derived["rain_capacity_method"] == "库容曲线"
     assert "不得作为调度依据" in derived["note"]
+
+    # 特征水位逐级库容：水位弹窗的数据源，按水位升序且含汛限
+    refs = derived["reference_levels"]
+    levels_asc = [row["level"] for row in refs]
+    assert levels_asc == sorted(levels_asc)
+    by_key = {row["key"]: row for row in refs}
+    assert "flood_limit_level" in by_key
+    assert by_key["flood_limit_level"]["label"] == "汛限水位"
+    for row in refs:
+        assert row["storage_wan_m3"] is not None
+        assert row["storage_diff_wan_m3"] is not None
+    # 汛限库容与派生量口径一致：当前蓄量 + 剩余调蓄 = 汛限对应蓄量
+    flood_row = by_key["flood_limit_level"]
+    assert flood_row["storage_wan_m3"] == derived["storage_wan_m3"] + derived["remaining_storage_wan_m3"]
+
+
+def test_twin_reference_levels_without_curve_are_honest(client, admin_headers, site_id):
+    """未配置库容曲线时：水位照常给出，库容必须是 null 加说明，不得编数。"""
+    from sqlalchemy import delete
+
+    from app.db import SessionLocal
+    from app.models import CapacityCurve
+
+    # 测试库是共享的：先把原曲线整行读出来，测完原样恢复，不靠重建猜点。
+    with SessionLocal() as db:
+        original = db.scalars(select(CapacityCurve).where(CapacityCurve.site_id == site_id)).first()
+        assert original is not None
+        snapshot = {
+            "points": original.points,
+            "source": original.source,
+            "calibrated": original.calibrated,
+        }
+        db.execute(delete(CapacityCurve).where(CapacityCurve.site_id == site_id))
+        db.commit()
+    try:
+        data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+        derived = data["derived"]
+        assert derived["rain_capacity_method"] == "未配置库容曲线"
+        assert derived["storage_wan_m3"] is None
+        refs = derived["reference_levels"]
+        assert refs, "特征水位来自水库档案，与曲线无关，仍应逐级给出"
+        for row in refs:
+            assert row["level"] is not None
+            assert row["storage_wan_m3"] is None
+            assert row["storage_diff_wan_m3"] is None
+        assert "未配置库容曲线" in derived["reference_levels_note"]
+    finally:
+        with SessionLocal() as db:
+            db.add(CapacityCurve(site_id=site_id, **snapshot))
+            db.commit()
+        data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+        assert data["derived"]["storage_wan_m3"] is not None
 
 
 def test_twin_context_objects_are_located(client, admin_headers, site_id):

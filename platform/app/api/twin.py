@@ -449,6 +449,32 @@ def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
     ratio = None
     if storage is not None and site.total_capacity:
         ratio = round(storage / float(site.total_capacity) * 100, 1)
+    # 特征水位逐级库容：三维水位弹窗的柱状图数据源。库容按曲线内插/外推，
+    # 与派生量同一口径；storage_diff 为正表示当前蓄量已超过该特征水位对应的库容。
+    reference_levels = []
+    for key, label in (
+        ("dead_level", "死水位"),
+        ("flood_limit_level", "汛限水位"),
+        ("normal_level", "正常蓄水位"),
+        ("design_flood_level", "设计洪水位"),
+        ("check_flood_level", "校核洪水位"),
+    ):
+        level_value = getattr(site, key, None)
+        if level_value is None:
+            continue
+        level_storage = capacity.storage_at(curve, level_value) if curve is not None else None
+        reference_levels.append({
+            "key": key,
+            "label": label,
+            "level": level_value,
+            "storage_wan_m3": round(level_storage, 2) if level_storage is not None else None,
+            "storage_diff_wan_m3": (
+                round(storage - level_storage, 2)
+                if (level_storage is not None and storage is not None)
+                else None
+            ),
+        })
+    reference_levels.sort(key=lambda row: row["level"])
     return {
         "level": level,
         "storage_wan_m3": round(storage, 2) if storage is not None else None,
@@ -460,6 +486,10 @@ def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
         "rain_capacity_mm": round(rain_mm, 1) if rain_mm is not None else None,
         "rain_capacity_pa_mm": round(pa_mm, 1) if pa_mm is not None else None,
         "rain_capacity_method": "库容曲线" if curve is not None else "未配置库容曲线",
+        "reference_levels": reference_levels,
+        "reference_levels_note": (
+            "库容按库容曲线内插/外推估算" if curve is not None else "未配置库容曲线，各级库容无法估算"
+        ),
         "curve_source": curve.source if curve is not None else None,
         "curve_calibrated": curve.calibrated if curve is not None else None,
         "runoff_model": params.get("model"),

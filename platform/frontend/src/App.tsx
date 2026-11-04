@@ -47,6 +47,7 @@ const SupervisionPage = lazy(() => import('./pages/supervision/SupervisionPage')
 const AssessmentPage = lazy(() => import('./pages/assessment/AssessmentPage').then((m) => ({ default: m.AssessmentPage })));
 const DevicesPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.DevicesPage })));
 const StationsIngestPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.StationsIngestPage })));
+const DeviceConfigPage = lazy(() => import('./pages/devices/DeviceConfigPage').then((m) => ({ default: m.DeviceConfigPage })));
 const ReportingPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.ReportingPage })));
 const RejectedPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.RejectedPage })));
 const VideoChannelsPage = lazy(() => import('./pages/devices/DevicesPages').then((m) => ({ default: m.VideoChannelsPage })));
@@ -114,6 +115,7 @@ function ProtectedRoutes() {
             <Route path="/supervision" element={<SupervisionPage />} />
             <Route path="/assessment" element={<AssessmentPage />} />
             <Route path="/devices" element={<DevicesPage />} />
+            <Route path="/devices/config" element={<DeviceConfigPage />} />
             <Route path="/devices/stations" element={<StationsIngestPage tab="stations" />} />
             <Route path="/devices/reporting" element={<ReportingPage />} />
             <Route path="/devices/rejected" element={<RejectedPage />} />

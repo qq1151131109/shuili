@@ -288,7 +288,9 @@ def test_backfill_is_idempotent_and_quality_reports_gaps(client, admin_headers, 
     assert created.status_code == 201, created.text
     station = created.json()
 
-    base = datetime(2026, 10, 2, 0, 0)
+    # 相对当前时间取两天前（整点对齐），别用固定日期：下面的质量窗口按
+    # now 往回数 720 小时，固定日期一过 30 天数据就落窗外，测试变成定时炸弹。
+    base = (datetime.now() - timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
     items = [
         {"ts": (base + timedelta(minutes=10 * index)).isoformat(), "value": 184.0 + index * 0.01, "metric": "water_level"}
         for index in range(6)

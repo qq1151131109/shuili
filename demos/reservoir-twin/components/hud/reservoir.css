@@ -162,7 +162,9 @@
 .rt-footnote, .rt-hint { position: absolute; bottom: max(9px, env(safe-area-inset-bottom)); z-index: 2; font-size: 9px; color: #cad7d8; text-shadow: 0 1px 3px #102330; pointer-events: none; }
 .rt-footnote { left: 24px; }
 .rt-hint { right: 24px; }
-.rt-right-panels { position: absolute; top: var(--rt-hud-top); right: max(20px, env(safe-area-inset-right)); bottom: var(--rt-right-bottom); width: 264px; display: grid; align-content: start; grid-auto-rows: max-content; gap: 12px; overflow-y: auto; z-index: 2; scrollbar-width: thin; }
+/* 列宽锁死 minmax(0,1fr)：grid 默认按子元素 max-content 撑列，
+   详情卡里 nowrap 长行会把 264px 容器撑破、卡片溢出场景右缘。 */
+.rt-right-panels { position: absolute; top: var(--rt-hud-top); right: max(20px, env(safe-area-inset-right)); bottom: var(--rt-right-bottom); width: 264px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; grid-auto-rows: max-content; gap: 12px; overflow-y: auto; z-index: 2; scrollbar-width: thin; }
 .rt-right-panels .rt-detail, .rt-right-panels .rt-camera { position: static; width: auto; max-height: none; overflow: visible; }
 .rt-camera { width: 264px; }
 .rt-camera .rt-panel-head { padding: 10px 14px; }

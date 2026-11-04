@@ -38,6 +38,7 @@ VIEWS = {
     "forecast/capacity": "纳雨能力",
     "forecast/inversion": "正反演分析",
     "devices/video": "绑定测站",
+    "devices/config": "设备配置",
     "devices/ingest": "接入批次",
     "registry": "水库名录",
     "duty": "叫应台账",
@@ -70,6 +71,7 @@ LAYOUT_VIEWS = {
     "dispatch": "调度计划",
     "operations": "运维健康分",
     "devices": "设备运行监控",
+    "devices/config": "设备配置",
     "users": "账号",
     "duty": "叫应台账",
     "supervision": "问题清单",
@@ -288,6 +290,21 @@ async def run_browser(base_url: str) -> dict:
         result["layout_scanned"] = {"1440×900": len(desktop_overflow), "390×844": len(mobile_overflow)}
         result["max_overflow"] = {"1440×900": max(desktop_overflow), "390×844": max(mobile_overflow)}
 
+        # 设备配置中心（客户 2026-11-04 诉求「使用人员能配置摄像头传感器」）：
+        # 聚合页五个 Tab 都必须能打开且有内容面板，入口才算真的聚合了。
+        await page.goto(f"{base_url}/#/devices/config", wait_until="domcontentloaded")
+        await page.wait_for_timeout(800)
+        config_tabs = ("测站与仪器", "批量导入", "视频通道", "预警规则", "库容曲线")
+        for tab_label in config_tabs:
+            tab = page.locator(".ant-tabs-tab", has_text=tab_label).first
+            if not await tab.count():
+                raise AssertionError(f"设备配置中心缺少「{tab_label}」Tab")
+            await tab.click()
+            await page.wait_for_timeout(500)
+            if not await page.locator(".ant-tabs-tabpane-active").count():
+                raise AssertionError(f"设备配置中心 Tab「{tab_label}」没有内容面板")
+        result["device_config_tabs"] = len(config_tabs)
+
         # 顶栏常驻入口直接进全屏大屏，整屏只有三维画面。
         # 先建第二座水库：只有一座时场景内的换库入口不渲染，换库通道就测不到。
         login = httpx.post(f"{base_url}/api/auth/login", json={"username": "admin", "password": "admin123"}, timeout=10).json()
@@ -375,6 +392,28 @@ async def run_browser(base_url: str) -> dict:
         result["twin_sandbox"] = sandbox_state
         await frame.locator('[data-testid="sandbox-stop"]').click()
         await page.wait_for_timeout(400)
+
+        # 水位下钻（客户 2026-11-04 反馈）：点库水位站，详情卡里必须有特征水位
+        # 对比——柱状图 + 每级库容与当前差值；数据缺失时要有说明，不允许空块。
+        await frame.locator('[data-testid="station-level"]').click()
+        try:
+            await frame.locator('[data-testid="level-reference"]').wait_for(timeout=8000)
+        except Exception:
+            raise AssertionError("库水位站详情缺少「特征水位对比」块")
+        if not await frame.locator('[data-testid="ref-current"]').count():
+            raise AssertionError("特征水位对比缺少当前水位行")
+        refs = await frame.locator('[data-testid="level-reference"] li[data-testid^="ref-"]').count()
+        if refs < 1:
+            raise AssertionError("特征水位对比没有任何特征水位行（死/汛限/正常/设计/校核）")
+        flood_row = frame.locator('[data-testid="ref-flood_limit_level"]')
+        if not await flood_row.count():
+            raise AssertionError("特征水位对比缺少汛限水位行")
+        flood_text = await flood_row.inner_text()
+        if "库容" not in flood_text and "未配置" not in flood_text:
+            raise AssertionError(f"汛限行既没有库容也没有缺失说明：{flood_text!r}")
+        result["twin_level_reference"] = refs
+        await frame.locator('[data-testid="close-detail"]').click()
+        await page.wait_for_timeout(300)
 
         # 问数：场景里点按钮 → 父窗口开抽屉 → 发问时把画面上下文带给后端。
         # 拦截聊天请求并直接回一个空事件流，既验证了上下文透传，又不真的调模型。

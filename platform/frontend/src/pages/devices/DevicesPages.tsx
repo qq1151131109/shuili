@@ -355,7 +355,7 @@ export function RejectedPage() {
   return <IngestPage initialTab="rejected" />;
 }
 
-export function VideoChannelsPage() {
+export function VideoChannelsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { siteId } = useSite();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -423,16 +423,24 @@ export function VideoChannelsPage() {
   const stationOptions = (stations.data || []).map((station) => ({ value: station.id, label: `${station.name}（${station.code}）` }));
 
   return (
-    <div className="page-wrap">
-      <PageHeader
-        title="视频通道"
-        description="摄像机通道清单、测站绑定与云台能力；实时调阅需 GB28181/WVP 或 ONVIF 接入。"
-        extra={<Space wrap>
+    <div className={embedded ? undefined : 'page-wrap'}>
+      {embedded ? (
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Typography.Text type="secondary">摄像机通道清单、测站绑定与云台能力；实时调阅需 GB28181/WVP 或 ONVIF 接入。</Typography.Text>
           <Tag color={platform.data?.configured ? 'success' : 'warning'}>{platform.data?.configured ? '视频平台已配置' : '视频平台未配置'}</Tag>
-          <Button onClick={() => navigate('/video-gauge')}>视频水尺</Button>
           {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增通道</Button>}
-        </Space>}
-      />
+        </Space>
+      ) : (
+        <PageHeader
+          title="视频通道"
+          description="摄像机通道清单、测站绑定与云台能力；实时调阅需 GB28181/WVP 或 ONVIF 接入。"
+          extra={<Space wrap>
+            <Tag color={platform.data?.configured ? 'success' : 'warning'}>{platform.data?.configured ? '视频平台已配置' : '视频平台未配置'}</Tag>
+            <Button onClick={() => navigate('/video-gauge')}>视频水尺</Button>
+            {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增通道</Button>}
+          </Space>}
+        />
+      )}
       {channels.isError ? <Alert type="error" showIcon message="视频通道加载失败" /> : (
         <Card size="small" title={`通道 ${channels.data?.length || 0} 个`}>
           <Table

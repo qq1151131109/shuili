@@ -96,6 +96,7 @@
             :limits="STATION_LIMITS[selectedStation.id]"
             :updated-at="updatedAt"
             :mode="platformMode ? 'platform' : 'demo'"
+            :reference="levelReference"
             @view-scene="showScene"
             @close="clearSelection"
         />
@@ -468,6 +469,13 @@ const dirty = computed(() =>
     scenario.inflow !== SCENARIO_DEFAULTS.inflow || rain.value !== BASE_RAIN || elapsed.value > 0,
 )
 const selectedStation = computed(() => allStations.value.find((item) => item.id === selectedId.value) || null)
+// 特征水位对比只挂在库水位站上：数据来自平台 /twin/context 的派生量，演示模式与
+// 其他测点（渗压/位移/闸门）没有这套特征水位，传 null 让 StationDetail 不渲染。
+const levelReference = computed(() => {
+    if (!platformMode.value || selectedStation.value?.id !== 'level') return null
+    if (!platformLevels.value && !platformDerived.value) return null
+    return { site: platformLevels.value, derived: platformDerived.value }
+})
 const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
 const videoChannels = computed(() => (platformContext.value?.objects || []).filter((item) => item.kind === 'video'))
 /** 视频水尺与传感器对照：只做展示，不写监测主链，也不把不可比的值硬算差。 */
