@@ -97,6 +97,8 @@
             :updated-at="updatedAt"
             :mode="platformMode ? 'platform' : 'demo'"
             :reference="levelReference"
+            :phreatic="phreaticPayload"
+            :gate="gatePayload"
             @view-scene="showScene"
             @close="clearSelection"
         />
@@ -475,6 +477,53 @@ const levelReference = computed(() => {
     if (!platformMode.value || selectedStation.value?.id !== 'level') return null
     if (!platformLevels.value && !platformDerived.value) return null
     return { site: platformLevels.value, derived: platformDerived.value }
+})
+// 浸润线挂在渗压站上：优先取该测点归属的断面，测点没进断面时退回第一个可用断面。
+// 主站 seep 的 demo 对象不带 metric，得按 id 识别；补充渗压计（extraStations）有 metric。
+const phreaticPayload = computed(() => {
+    const station = selectedStation.value
+    if (!platformMode.value || !station) return null
+    if (station.id !== 'seep' && station.metric !== 'pore_pressure') return null
+    const safety = platformContext.value?.safety
+    if (!safety) return null
+    const sections = Array.isArray(safety.sections) ? safety.sections : []
+    if (!sections.length) return { available: false, reason: safety.reason, note: safety.note }
+    const pid = station.platformId
+    return sections.find((item) => (item.points || []).some((point) => point.station_id === pid))
+        || sections.find((item) => (item.skipped || []).some((point) => point.station_id === pid))
+        || sections[0]
+})
+// 闸门站下钻：开度标尺量程取测站配置（米或百分比都支持），全孔列表按孔号排序，
+// 合计流量用出库流量站现值——没有流量站就如实标「未接入」，不做折算。
+const gatePayload = computed(() => {
+    const station = selectedStation.value
+    if (!platformMode.value || !station) return null
+    if (station.id !== 'gate' && station.metric !== 'gate') return null
+    const all = [...stations.value, ...extraStations.value]
+    const platform = station.platform || {}
+    const gates = all
+        .filter((item) => item.id === 'gate' || item.metric === 'gate')
+        .map((item) => ({
+            key: item.id,
+            label: `${item.platform?.gate_no ? `${item.platform.gate_no} 号孔 · ` : ''}${item.name}`,
+            text: item.text,
+            unit: item.unit || '%',
+            isCurrent: item.id === station.id,
+        }))
+        .sort((a, b) => String(a.label).localeCompare(String(b.label), 'zh-CN', { numeric: true }))
+    const flow = all.find((item) => item.id === 'out' || item.metric === 'flow')
+    return {
+        current: {
+            name: station.name,
+            text: station.text,
+            unit: station.unit || '%',
+            rangeMin: platform.range_min ?? 0,
+            rangeMax: platform.range_max ?? 100,
+            gateNo: platform.gate_no || '',
+        },
+        gates,
+        flow: flow && flow.text ? { text: flow.text, unit: flow.unit || 'm³/s' } : null,
+    }
 })
 const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
 const videoChannels = computed(() => (platformContext.value?.objects || []).filter((item) => item.kind === 'video'))

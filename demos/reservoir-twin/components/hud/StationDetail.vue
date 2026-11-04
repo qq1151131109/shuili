@@ -9,6 +9,10 @@
         <!-- 特征水位对比放在过程线之前：点开先看「现在水位在特征水位里算什么位置」，
              过程线和元数据其次；卡片可滚动，但首屏必须已经能看到柱状图。 -->
         <LevelReference v-if="reference" :reference="reference" />
+        <!-- 渗压站下钻：所在断面的浸润线（设计线对比+逐测点差值），客户 2026-11-04 反馈第 2 条 -->
+        <PhreaticPanel v-if="phreatic" :payload="phreatic" />
+        <!-- 闸门站下钻：开度标尺（0 点/最大开度）+ 全孔列表 + 出库合计流量，反馈第 4 条 -->
+        <GatePanel v-if="gate" :payload="gate" />
         <div class="rt-detail-chart" data-testid="detail-history" :data-samples="history.length">
             <div class="rt-chart-head"><span>{{ mode === 'platform' ? '平台近期过程线' : '本次演示过程线' }}</span><small>{{ history.length }} 个样本</small></div>
             <svg viewBox="0 0 260 72" preserveAspectRatio="none" class="rt-spark" role="img" :aria-label="`${station.name}过程线，${history.length}个演示状态点，最小${minText}，最大${maxText}${station.unit}`">
@@ -42,6 +46,8 @@
 <script setup>
 import { computed } from 'vue'
 import LevelReference from './LevelReference.vue'
+import PhreaticPanel from './PhreaticPanel.vue'
+import GatePanel from './GatePanel.vue'
 const props = defineProps({
     station: { type: Object, required: true },
     history: { type: Array, default: () => [] },
@@ -50,6 +56,10 @@ const props = defineProps({
     mode: { type: String, default: 'demo' },
     /** 特征水位对比数据（platformMode + 选中库水位站时由页面传入），null 不渲染 */
     reference: { type: Object, default: null },
+    /** 所在断面浸润线数据（platformMode + 选中渗压站时由页面传入），null 不渲染 */
+    phreatic: { type: Object, default: null },
+    /** 闸门开度面板数据（platformMode + 选中闸门站时由页面传入），null 不渲染 */
+    gate: { type: Object, default: null },
 })
 defineEmits(['close', 'view-scene'])
 const toneColor = computed(() => props.station.tone === 'danger' ? '#e9a49a' : props.station.tone === 'warn' ? '#ddbc86' : props.station.tone === 'stale' ? '#9fb0b8' : '#83bfae')

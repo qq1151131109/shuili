@@ -17,10 +17,25 @@ const DAM = SCENE.dam
 // 下游坝坡近似为从坝顶到坝脚的一条直线，用于把渗压测站放到坡面而不是坝体内部。
 const FACE_SLOPE = DAM.crestY / (DAM.zToe - DAM.zCrestEnd)
 
+// 雨量站环形布点：沿库区（水面中心 z≈-461）上游弧段均匀铺开，半径交替错开，
+// 20 个站以内不重叠、不落水。角度 0.12π..0.88π 覆盖左岸—库尾—右岸。
+// 必须在 FAMILIES 之前定义：FAMILIES 字面量求值时会立即引用它（TDZ 教训）。
+const RAINFALL_RING = { max: 20, centerZ: -420 }
+function rainfallRingSlot(index) {
+    const angle = Math.PI * (0.12 + 0.76 * ((index + 0.5) / RAINFALL_RING.max))
+    const radius = 300 + (index % 3) * 42
+    return [
+        Math.round(Math.cos(angle) * radius * 1.15),
+        Math.round(RAINFALL_RING.centerZ - Math.sin(angle) * radius * 0.6),
+    ]
+}
+
 const FAMILIES = {
     water_level: { mode: 'water', slots: [[-22, 54], [22, 54], [-44, 50], [44, 50]] },
     water_level_down: { mode: 'tailwater', slots: [[-48, 122], [32, 128]] },
-    rainfall: { mode: 'ground', slots: [[-345, -205], [-305, -265], [-360, -270]] },
+    // 雨量站一个水库可能有十几个（客户 2026-11-04 反馈）：固定槽位用完后按
+    // RING 沿库区上游弧段展开，不再走中心螺旋挤成一团。
+    rainfall: { mode: 'ground', slots: [[-345, -205], [-305, -265], [-360, -270]], ring: RAINFALL_RING, minY: 1.2 },
     gate: { mode: 'fixed', y: DAM.crestY + 3, slots: [[-20, 64], [20, 64], [0, 70], [-26, 70]] },
     gate_load: { mode: 'fixed', y: DAM.crestY + 4, slots: [[-26, 64], [26, 64]] },
     pore_pressure: { mode: 'slope', slots: [[62, 87], [62, 95], [70, 91]] },
@@ -51,14 +66,24 @@ export function layoutExtraStations(stations) {
         const family = familyOf(station.metric)
         const index = counters.get(station.metric) || 0
         counters.set(station.metric, index + 1)
-        const slot = family.slots[index]
-            || [Math.cos(index * 2.4) * 46, 72 + Math.sin(index * 2.4) * 22]
+        let slot = family.slots[index]
+        if (!slot && family.ring) {
+            // 环形指标：固定槽位之后的站按弧段铺开，index 从槽位数起。
+            slot = rainfallRingSlot(index - family.slots.length)
+        } else if (!slot) {
+            slot = [Math.cos(index * 2.4) * 46, 72 + Math.sin(index * 2.4) * 22]
+        }
         const [x, z] = slot
         let y = family.y ?? 0
         let dynamicY = null
         if (family.mode === 'water') dynamicY = 'water'
         else if (family.mode === 'tailwater') dynamicY = 'tailwater'
-        else if (family.mode === 'ground') y = terrainHeight(x, z) + 1.5
+        else if (family.mode === 'ground') {
+            // 雨量站环形布点会撒到水边，地形高程可能低于水面：minY 抬高保证标记露出。
+            // 其他 ground 类（出库流量）保持贴河床的既有语义，不加下限。
+            const ground = terrainHeight(x, z) + 1.5
+            y = family.minY ? Math.max(ground, family.minY) : ground
+        }
         else if (family.mode === 'slope') y = faceY(z)
         return {
             ...station,

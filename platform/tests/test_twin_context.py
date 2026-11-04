@@ -90,6 +90,23 @@ def test_twin_reference_levels_without_curve_are_honest(client, admin_headers, s
         assert data["derived"]["storage_wan_m3"] is not None
 
 
+def test_twin_context_carries_phreatic_sections(client, admin_headers, site_id):
+    """渗压站详情卡的浸润线下钻数据：断面、测点水位与设计对比、免责口径。"""
+    data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
+    safety = data["safety"]
+    assert safety["available"] is True
+    assert safety["sections"], "演示库应带主坝断面"
+    section = safety["sections"][0]
+    assert section["section"]["name"]
+    assert section["section"]["crest_elevation"] is not None
+    assert len(section["points"]) >= 2, "3 支渗压计都应连成浸润线"
+    for point in section["points"]:
+        assert point["water_elevation"] is not None
+        assert point["design_elevation"] is not None
+        assert point["delta_m"] is not None
+    assert "不得作为安全评价依据" in safety["note"]
+
+
 def test_twin_context_objects_are_located(client, admin_headers, site_id):
     data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
     objects = data["objects"]

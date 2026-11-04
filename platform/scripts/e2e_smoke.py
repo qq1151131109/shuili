@@ -415,6 +415,61 @@ async def run_browser(base_url: str) -> dict:
         await frame.locator('[data-testid="close-detail"]').click()
         await page.wait_for_timeout(300)
 
+        # 浸润线下钻（客户反馈第 2 条）：点渗压站，详情卡必须给出所在断面的
+        # 浸润线剖面（设计线+实测连线）与逐测点差值；测点不足时要有原因说明。
+        await frame.locator('[data-testid="station-seep"]').click()
+        try:
+            await frame.locator('[data-testid="phreatic-panel"]').wait_for(timeout=8000)
+        except Exception:
+            raise AssertionError("渗压站详情缺少「断面浸润线」块")
+        phreatic_rows = await frame.locator('[data-testid="phreatic-panel"] li[data-testid^="phreatic-point-"]').count()
+        if await frame.locator('[data-testid="phreatic-unavailable"]').count():
+            if phreatic_rows:
+                raise AssertionError("浸润线同时出现结果与不可用说明")
+            reason = await frame.locator('[data-testid="phreatic-unavailable"]').inner_text()
+            if not reason.strip():
+                raise AssertionError("浸润线不可用时没有给出原因")
+        elif phreatic_rows < 2:
+            raise AssertionError(f"浸润线测点行不足 2 个（无法连成线）：{phreatic_rows}")
+        result["twin_phreatic"] = phreatic_rows if phreatic_rows else "unavailable"
+        await frame.locator('[data-testid="close-detail"]').click()
+        await page.wait_for_timeout(300)
+
+        # 闸门下钻（客户反馈第 4 条）：开度标尺（0 点/最大开度）+ 全孔列表 + 出库合计流量
+        await frame.locator('[data-testid="station-gate"]').click()
+        try:
+            await frame.locator('[data-testid="gate-panel"]').wait_for(timeout=8000)
+        except Exception:
+            raise AssertionError("闸门站详情缺少「闸门开度」面板")
+        if not await frame.locator('[data-testid="gate-opening"]').count():
+            raise AssertionError("闸门面板缺少当前开度数值")
+        gate_rows = await frame.locator('[data-testid="gate-rows"] li').count()
+        if gate_rows < 2:
+            raise AssertionError(f"闸门面板孔位行不足（至少 2 行：孔位+流量）：{gate_rows}")
+        flow_text = await frame.locator('[data-testid="gate-flow"]').inner_text()
+        if "未接入" not in flow_text and "m³/s" not in flow_text:
+            raise AssertionError(f"出库流量行既无数值也无未接入说明：{flow_text!r}")
+        result["twin_gate_rows"] = gate_rows
+        await frame.locator('[data-testid="close-detail"]').click()
+        await page.wait_for_timeout(300)
+
+        # 雨量站多站标示（客户反馈第 6 条）：一个水库多个雨量站都要在列表里可点
+        more_button = frame.locator('[data-testid="station-list"] button', has_text="更多")
+        if await more_button.count():
+            await more_button.first.click()
+            await page.wait_for_timeout(300)
+        rain_buttons = frame.locator('[data-testid="station-list"] button', has_text="雨量站")
+        rain_count = await rain_buttons.count()
+        if rain_count < 2:
+            raise AssertionError(f"场景测站列表雨量站少于 2 个：{rain_count}（演示库有 3 个）")
+        await rain_buttons.last.click()
+        await page.wait_for_timeout(500)
+        if not await frame.locator('[data-testid="station-detail"]').count():
+            raise AssertionError("点击雨量站后详情卡未打开")
+        result["twin_rain_stations"] = rain_count
+        await frame.locator('[data-testid="close-detail"]').click()
+        await page.wait_for_timeout(300)
+
         # 问数：场景里点按钮 → 父窗口开抽屉 → 发问时把画面上下文带给后端。
         # 拦截聊天请求并直接回一个空事件流，既验证了上下文透传，又不真的调模型。
         captured: dict[str, str] = {}

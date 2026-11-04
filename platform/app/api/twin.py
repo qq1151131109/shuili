@@ -42,7 +42,7 @@ from ..models import (
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff
+from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff, safety
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -494,6 +494,38 @@ def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
         "curve_calibrated": curve.calibrated if curve is not None else None,
         "runoff_model": params.get("model"),
         "note": DERIVED_NOTE,
+    }
+
+
+def _safety(db: Session, site: Site) -> dict:
+    """断面浸润线摘要：渗压站详情卡的下钻数据源（客户 2026-11-04 反馈第 2 条）。
+
+    断面数量很少（演示库 1 个，真实水库一般也就几个），每断面逐测点取最近
+    有效观测，开销可控；安全监测页的完整分析仍走 /api/safety/*。
+    """
+    sections = safety.sections_for_site(db, site.id)
+    if not sections:
+        return {
+            "available": False,
+            "sections": [],
+            "reason": "还没有登记安全监测断面，无法绘制浸润线",
+            "note": safety.NOTE,
+        }
+    payloads = []
+    for section in sections[:4]:
+        payload = safety.phreatic(db, site, section, hours=24)
+        payloads.append({
+            "section": payload["section"],
+            "available": payload["available"],
+            "points": payload["points"],
+            "skipped": payload["skipped"],
+            "reservoir_level": payload["reservoir_level"],
+            "reason": payload["reason"],
+        })
+    return {
+        "available": any(item["available"] for item in payloads),
+        "sections": payloads,
+        "note": safety.NOTE,
     }
 
 
@@ -1254,6 +1286,7 @@ def context(
         "dispatch": _dispatch(db, site.id),
         "sites": _sites(db, user),
         "assimilation": _assimilation(station_payloads),
+        "safety": _safety(db, site),
     }
 
 
