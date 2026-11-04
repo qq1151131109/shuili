@@ -103,6 +103,31 @@ def test_station_instrument_and_certificate_upload(client, admin_headers):
     assert bad.status_code == 422
 
 
+def test_station_decommission_and_reenable(client, admin_headers):
+    """配错的测站停用而不是删除：状态可设 decommissioned，历史数据不动，可再启用。"""
+    site_id = _site_id(client, admin_headers)
+    stations = client.get(f"/api/stations?site_id={site_id}", headers=admin_headers).json()
+    station = next(row for row in stations if row["status"] != "decommissioned")
+    retired = client.patch(
+        f"/api/stations/{station['id']}",
+        json={"status": "decommissioned"},
+        headers=admin_headers,
+    )
+    assert retired.status_code == 200, retired.text
+    assert retired.json()["status"] == "decommissioned"
+    # 停用是标记不是删除：列表里仍有这条测站，历史观测数据全部保留
+    after = client.get(f"/api/stations?site_id={site_id}", headers=admin_headers).json()
+    match = [row for row in after if row["id"] == station["id"]]
+    assert len(match) == 1 and match[0]["status"] == "decommissioned"
+    reenabled = client.patch(
+        f"/api/stations/{station['id']}",
+        json={"status": "offline"},
+        headers=admin_headers,
+    )
+    assert reenabled.status_code == 200, reenabled.text
+    assert reenabled.json()["status"] == "offline"
+
+
 def test_quality_scan_apply_mark_and_timeseries_exclusion(client, admin_headers):
     site_id = _site_id(client, admin_headers)
     with SessionLocal() as db:

@@ -458,10 +458,39 @@ export function VideoChannelsPage({ embedded = false }: { embedded?: boolean } =
               { title: '云台 / 预置位', width: 140, render: (_v, row) => row.ptz_supported ? `支持 · ${row.presets.length} 个预置位` : '不支持' },
               { title: '最近画面', dataIndex: 'last_frame_at', width: 150, render: (value) => value ? formatBusinessTime(value) : '无' },
               {
-                title: '操作', key: 'actions', width: 140, render: (_v, row) => (
+                title: '操作', key: 'actions', width: 190, render: (_v, row) => (
                   <Space size={4}>
                     <Button type="link" size="small" onClick={() => setPreview(row)}>调阅</Button>
                     {canEdit && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>编辑</Button>}
+                    {canEdit && (
+                      <Button
+                        type="link"
+                        size="small"
+                        danger={row.status !== 'frozen'}
+                        onClick={() => {
+                          const freezing = row.status !== 'frozen';
+                          Modal.confirm({
+                            title: freezing ? `冻结通道「${row.name}」？` : `解冻通道「${row.name}」？`,
+                            content: freezing
+                              ? '冻结后该通道暂停参与视频水尺取帧与调阅，通道台账保留；需要时随时解冻。'
+                              : '解冻后通道恢复此前的接入状态。',
+                            okText: freezing ? '确认冻结' : '确认解冻',
+                            cancelText: '取消',
+                            onOk: async () => {
+                              try {
+                                await api<VideoChannel>(`/api/video-gauge/channels/${row.id}`, { method: 'PATCH', body: jsonBody({ status: freezing ? 'frozen' : 'offline' }) });
+                                message.success(freezing ? '通道已冻结' : '通道已解冻');
+                                await qc.invalidateQueries({ queryKey: ['video-channels', siteId] });
+                              } catch (error) {
+                                message.error(error instanceof Error ? error.message : '操作失败');
+                              }
+                            },
+                          });
+                        }}
+                      >
+                        {row.status === 'frozen' ? '解冻' : '冻结'}
+                      </Button>
+                    )}
                   </Space>
                 ),
               },

@@ -248,6 +248,23 @@ def test_channel_can_be_registered_and_bound(client, admin_headers, viewer_heade
     assert updated.status_code == 200, updated.text
     assert updated.json()["station_id"] == downstream["id"]
     assert updated.json()["status"] == "offline"
+
+    # 冻结/解冻：停用通道而不删台账，frozen 是合法状态枚举
+    frozen = client.patch(
+        f"/api/video-gauge/channels/{channel['id']}",
+        json={"status": "frozen"},
+        headers=admin_headers,
+    )
+    assert frozen.status_code == 200, frozen.text
+    assert frozen.json()["status"] == "frozen"
+    unfrozen = client.patch(
+        f"/api/video-gauge/channels/{channel['id']}",
+        json={"status": "offline"},
+        headers=admin_headers,
+    )
+    assert unfrozen.status_code == 200, unfrozen.text
+    assert unfrozen.json()["status"] == "offline"
+
     invalid = client.patch(
         f"/api/video-gauge/channels/{channel['id']}",
         json={"station_id": 999999},

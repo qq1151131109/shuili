@@ -1,5 +1,5 @@
-import { EditOutlined, PlusOutlined, PrinterOutlined, UploadOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Typography, Upload, message } from 'antd';
+import { EditOutlined, PlusOutlined, PrinterOutlined, StopOutlined, UploadOutlined } from '@ant-design/icons';
+import { Button, Card, Col, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Table, Tag, Typography, Upload, message } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, jsonBody } from '../../api/client';
@@ -48,6 +48,32 @@ export function StationInstrumentSection() {
   const [editingInstrument, setEditingInstrument] = useState<Instrument | null>(null);
   const [ledgerStation, setLedgerStation] = useState<Station | null>(null);
   const [ledgerForm] = Form.useForm();
+  // 已停用测站默认不显示：配错了可以停掉，历史观测数据全部保留。
+  const [showRetired, setShowRetired] = useState(false);
+
+  const visibleStations = showRetired ? stations : stations.filter((station) => station.status !== 'decommissioned');
+
+  function toggleRetired(row: Station) {
+    const retiring = row.status !== 'decommissioned';
+    Modal.confirm({
+      title: retiring ? `停用测站「${row.name}」？` : `重新启用测站「${row.name}」？`,
+      content: retiring
+        ? '停用后该站不再出现在配置列表（可勾选显示），历史观测数据全部保留；录入页与预警规则不受影响，需要时随时启用。'
+        : '启用后测站恢复为离线状态，等待设备重新上报数据。',
+      okText: retiring ? '确认停用' : '确认启用',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await api(`/api/stations/${row.id}`, { method: 'PATCH', body: jsonBody({ status: retiring ? 'decommissioned' : 'offline' }) });
+          message.success(retiring ? '测站已停用' : '测站已启用');
+          await client.invalidateQueries({ queryKey: ['instruments', siteId] });
+          refreshSites();
+        } catch (error) {
+          message.error(error instanceof Error ? error.message : '操作失败');
+        }
+      },
+    });
+  }
 
   const instruments = useQuery({
     queryKey: ['instruments', siteId],
@@ -149,10 +175,10 @@ export function StationInstrumentSection() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Card title="测站参数" extra={canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => openStation()}>新增测站</Button>}>
+      <Card title="测站参数" extra={<Space>{canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => openStation()}>新增测站</Button>}<Switch checkedChildren="显示已停用" unCheckedChildren="隐藏已停用" checked={showRetired} onChange={setShowRetired} /></Space>}>
         <Table<Station>
           rowKey="id"
-          dataSource={stations}
+          dataSource={visibleStations}
           scroll={{ x: 1000 }}
           pagination={false}
           columns={[
@@ -163,8 +189,8 @@ export function StationInstrumentSection() {
             { title: '采样间隔', dataIndex: 'expected_interval_minutes', width: 100, render: (value: number) => `${value ?? '—'} 分钟` },
             { title: '量程', width: 140, render: (_value: unknown, row: Station) => `${row.range_min ?? '—'} ~ ${row.range_max ?? '—'}` },
             { title: '坐标', width: 180, render: (_value: unknown, row: Station) => row.lon && row.lat ? `${row.lon.toFixed(6)}, ${row.lat.toFixed(6)}` : '未登记' },
-            { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'online' ? 'success' : 'warning'}>{enumLabel(value)}</Tag> },
-            { title: '操作', width: 180, render: (_value: unknown, row: Station) => <Space>{canEdit && <Button type="link" icon={<EditOutlined />} onClick={() => openStation(row)}>编辑</Button>}<Button type="link" onClick={() => openLedger(row)}>考证表</Button></Space> },
+            { title: '状态', dataIndex: 'status', width: 90, render: (value: string) => <Tag color={value === 'online' ? 'success' : value === 'decommissioned' ? 'default' : 'warning'}>{enumLabel(value)}</Tag> },
+            { title: '操作', width: 230, render: (_value: unknown, row: Station) => <Space>{canEdit && <Button type="link" icon={<EditOutlined />} onClick={() => openStation(row)}>编辑</Button>}<Button type="link" onClick={() => openLedger(row)}>考证表</Button>{canEdit && <Button type="link" icon={<StopOutlined />} onClick={() => toggleRetired(row)}>{row.status === 'decommissioned' ? '启用' : '停用'}</Button>}</Space> },
           ].filter((column) => Object.keys(column).length > 0) as never}
         />
       </Card>
@@ -202,7 +228,7 @@ export function StationInstrumentSection() {
           </Row>
           <Row gutter={12}>
             <Col span={12}><Form.Item name="expected_interval_minutes" label="采样间隔（分钟）"><InputNumber min={1} style={{ width: '100%' }} /></Form.Item></Col>
-            <Col span={12}><Form.Item name="status" label="状态"><Select options={[{ value: 'online', label: '在线' }, { value: 'offline', label: '离线' }, { value: 'maintenance', label: '维护' }]} /></Form.Item></Col>
+            <Col span={12}><Form.Item name="status" label="状态"><Select options={[{ value: 'online', label: '在线' }, { value: 'offline', label: '离线' }, { value: 'maintenance', label: '维护' }, { value: 'decommissioned', label: '已停用' }]} /></Form.Item></Col>
           </Row>
           <Row gutter={12}>
             <Col span={12}><Form.Item name="range_min" label="量程下限"><InputNumber style={{ width: '100%' }} /></Form.Item></Col>

@@ -33,7 +33,7 @@ const ENUM_LABELS: Record<string, string> = {
   shortage: '短缺', escalated: '已上报', maintenance: '维修中', large: '大型',
   small1: '小(1)型', small2: '小(2)型', large1: '大(1)型', large2: '大(2)型',
   pending_approval: '待审批', approved: '已批准', rejected: '已驳回', cancelled: '已撤销',
-  enabled: '已启用', disabled: '未启用', active: '启用', inactive: '停用', online: '在线', offline: '离线', material: '物资', equipment: '设备', system: '制度', training: '培训', funding: '资金', drill: '演练', review: '复核',
+  enabled: '已启用', disabled: '未启用', active: '启用', inactive: '停用', online: '在线', offline: '离线', decommissioned: '已停用', material: '物资', equipment: '设备', system: '制度', training: '培训', funding: '资金', drill: '演练', review: '复核',
   dam: '大坝', upstream_slope: '上游坝坡', downstream_slope: '下游坝坡', outlet: '放水涵管', toe: '坝脚', dike: '堤防', spillway: '溢洪道', power: '供电', other: '其他', rate: '变化率', trend: '趋势', threshold: '阈值', forecast: '外推预警', 'forecast-rainfall': '预报雨量预警', compound: '复合条件',
   controlled: '已管控', resolved: '已解决', ongoing: '进行中', wecom: '企业微信', webhook: '通知接口', sms: '短信', email: '邮件',
   seed: '演示种子', 'demo-refresh': '演示刷新', 'demo-heartbeat': '演示心跳', 'demo-full': '演示补数',
