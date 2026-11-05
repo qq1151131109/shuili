@@ -569,21 +569,19 @@ function bindEvents() {
   const canvas = viewer.scene.canvas
   const handler = new C.ScreenSpaceEventHandler(canvas)
   let drag = null
-  const begin = (mode, position) => {
-    drag = { mode, last: position, moved: 0 }
+  const begin = mode => {
+    drag = { mode, moved: 0 }
     canvas.style.cursor = 'grabbing'
   }
-  handler.setInputAction(event => begin('orbit', event.position), C.ScreenSpaceEventType.LEFT_DOWN)
-  handler.setInputAction(event => begin('pan', event.position), C.ScreenSpaceEventType.MIDDLE_DOWN)
-  handler.setInputAction(event => begin('pan', event.position), C.ScreenSpaceEventType.RIGHT_DOWN)
+  handler.setInputAction(() => begin('orbit'), C.ScreenSpaceEventType.LEFT_DOWN)
+  handler.setInputAction(() => begin('pan'), C.ScreenSpaceEventType.MIDDLE_DOWN)
+  handler.setInputAction(() => begin('pan'), C.ScreenSpaceEventType.RIGHT_DOWN)
   handler.setInputAction(event => {
-    if (!drag) {
-      canvas.style.cursor = pickObject(event.endPosition) ? 'pointer' : 'grab'
-      return
-    }
-    const dx = event.endPosition.x - drag.last.x
-    const dy = event.endPosition.y - drag.last.y
-    drag.last = event.endPosition
+    if (!drag) return
+    // Cesium reuses its movement objects; retaining endPosition makes the next
+    // delta zero because both references then contain the new coordinates.
+    const dx = event.endPosition.x - event.startPosition.x
+    const dy = event.endPosition.y - event.startPosition.y
     drag.moved += Math.abs(dx) + Math.abs(dy)
     if (drag.mode === 'orbit') {
       orbit.heading -= dx * 0.25
@@ -801,7 +799,9 @@ async function start() {
   ])
   const stored = new Float32Array(demBuffer)
   const target = meta.grid.size
-  const render = Math.max(128, Math.min(target, Number(params.get('res')) || meta.render_max || target))
+  // Keep the full DEM in the asset, but avoid synchronously constructing two
+  // million terrain triangles on every desktop load; ?res=1024 remains available.
+  const render = Math.max(128, Math.min(target, Number(params.get('res')) || meta.render_max || 384))
   count = render
   field = resampleGrid(stored, target, render)
   // The pool does not need the full terrain grid; 512 keeps slider rebuilds cheap
@@ -867,6 +867,9 @@ async function start() {
   setView('overview', true)
   bindEvents()
 
+  // The first requested render can finish before expensive geometry is ready.
+  // Never leave an invisible overlay consuming pointer events while it settles.
+  if (node('loading')) node('loading').style.pointerEvents = 'none'
   let frames = 0
   scene.postRender.addEventListener(() => {
     guardCamera()

@@ -52,6 +52,36 @@ with sync_playwright() as p:
     page.get_by_role('button', name='全景', exact=True).click()
     page.wait_for_timeout(1100)
     before = page.locator('canvas').screenshot()
+    canvas = page.locator('#scene canvas')
+    box = canvas.bounding_box()
+    assert box, 'scene canvas must be visible for pointer interaction'
+    x, y = box['x'] + box['width'] * 0.56, box['y'] + box['height'] * 0.48
+    page.mouse.move(x, y)
+    page.mouse.down()
+    for step in range(1, 7):
+        page.mouse.move(x + step * 24, y + step * 7, steps=2)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    rotated = canvas.screenshot()
+    assert before != rotated, 'left drag must rotate the rendered scene'
+    page.mouse.wheel(0, -320)
+    page.wait_for_timeout(500)
+    zoomed_in = canvas.screenshot()
+    assert rotated != zoomed_in, 'wheel up must zoom the rendered scene in'
+    page.mouse.wheel(0, 320)
+    page.wait_for_timeout(500)
+    assert zoomed_in != canvas.screenshot(), 'wheel down must zoom the rendered scene out'
+    panned_from = canvas.screenshot()
+    page.mouse.move(x, y)
+    page.mouse.down(button='right')
+    for step in range(1, 5):
+        page.mouse.move(x + step * 22, y + step * 10, steps=2)
+    page.mouse.up(button='right')
+    page.wait_for_timeout(500)
+    assert panned_from != canvas.screenshot(), 'right drag must pan the rendered scene'
+    page.get_by_role('button', name='全景', exact=True).click()
+    page.wait_for_timeout(700)
+    before = canvas.screenshot()
     slider = page.get_by_role('slider')
     slider.focus()
     slider.press('End')
@@ -134,6 +164,7 @@ with sync_playwright() as p:
         'viewport': '1440x900 and 1280x720', 'errors': errors, 'failed_requests': failures,
         'external_requests': external, 'views': True, 'water_level': [low, high],
         'layers': True, 'help': True, 'object_focus': True, 'source_panel': True,
+        'pointer_interactions': ['left-drag rotation', 'wheel zoom in/out', 'right-drag pan'],
         'overflow': False,
     }
     (out / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
