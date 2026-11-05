@@ -95,7 +95,7 @@ function buildSkirt(grid) {
   return { positions, uv, indices }
 }
 
-function buildTerrain(grid) {
+function buildTerrain(grid, holeHalf = 0) {
   const positions = new Float32Array(grid.length * 3)
   const uv = new Float32Array(grid.length * 2)
   const indices = new Uint32Array((count - 1) * (count - 1) * 6)
@@ -132,6 +132,8 @@ function buildTerrain(grid) {
       const y0 = half - (j + 1) / (count - 1) * 2 * half
       const z00 = grid[k], z10 = grid[k + 1], z01 = grid[k + count], z11 = grid[k + count + 1]
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+      // The 1.2 km dam inset replaces this part of the coarse 5 km grid.
+      if (holeHalf && Math.abs(cx) < holeHalf && Math.abs(cy) < holeHalf) continue
       const dx = cx - dam.x, dy = cy - dam.y
       const side = dx * upstream[0] + dy * upstream[1]
       const along = dx * (-upstream[1]) + dy * upstream[0]
@@ -794,7 +796,7 @@ async function start() {
   ])
   const stored = new Float32Array(demBuffer)
   const target = meta.grid.size
-  const render = Math.max(128, Math.min(target, Number(params.get('res')) || target))
+  const render = Math.max(128, Math.min(target, Number(params.get('res')) || meta.render_max || target))
   count = render
   field = resampleGrid(stored, target, render)
   // The pool does not need the full terrain grid; 512 keeps slider rebuilds cheap
