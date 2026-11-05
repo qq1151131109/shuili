@@ -718,9 +718,14 @@ function fitImage(image, limit) {
 
 function loadImage(name, onProgress) {
   if (!onProgress) {
-    const image = new Image()
-    image.src = asset(name)
-    return image.decode().then(() => image)
+    // image.decode() can stay pending in some embedded WebKit builds; onload
+    // resolves reliably and is enough for a plain texture upload.
+    return new Promise((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error(`image failed: ${name}`))
+      image.src = asset(name)
+    })
   }
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
@@ -865,7 +870,9 @@ async function start() {
   let frames = 0
   scene.postRender.addEventListener(() => {
     guardCamera()
-    if (frames++ !== 2) return
+    // requestRenderMode may only produce one or two frames; waiting for a third
+    // leaves the opaque loading layer over the canvas and blocks all input.
+    if (frames++ !== 0) return
     if (node('loading')) {
       node('loading').classList.add('loaded')
       setTimeout(() => { node('loading').hidden = true }, reducedMotion ? 0 : 350)

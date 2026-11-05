@@ -34,15 +34,14 @@ SITE = {
     'region': 'Sarine, Canton de Fribourg, Switzerland',
     'dam_lat': 46.7183517,
     'dam_lon': 7.1118116,
-    'half_m': 2500.0,
+    'half_m': 1100.0,
     # Lac de la Gruyère normal pool level; the histogram mode is not robust once
     # the bbox also contains large high plateaus.
     'lake_level_m': 674.29,
-    'render_max': 512,
 }
-ORTHO_PX = 8192          # committed texture (~0.61 m/px over 5000 m)
+ORTHO_PX = 3072          # committed texture (0.72 m/px over 2200 m)
 ORTHO_TILES = 4          # 4x4 WMS requests, each 2048 px
-DEM_SIZE = 1536          # committed grid (~3.26 m)
+DEM_SIZE = 1024          # committed grid (2.15 m)
 WMS = 'https://wms.geo.admin.ch/'
 STAC = 'https://data.geo.admin.ch/api/stac/v0.9'
 COLLECTION = 'ch.swisstopo.swissalti3d'
@@ -334,7 +333,6 @@ def main():
         'grid': {'size': DEM_SIZE, 'dtype': 'float32-le', 'spacing_m': round(2 * half_m / (DEM_SIZE - 1), 3)},
         'ortho': {'file': 'ortho.jpg', 'size': ORTHO_PX, 'ground_m_per_px': round(2 * half_m / ORTHO_PX, 3)},
         'shore_distance': {'file': 'shore-distance.png', 'size': DEM_SIZE, 'max_m': reach},
-        'render_max': SITE.get('render_max'),
         'lake_surface_m': round(level, 2),
         'lake_seed': {'x': round(-half_m + seed_col / (DEM_SIZE - 1) * 2 * half_m, 1),
                       'y': round(half_m - seed_row / (DEM_SIZE - 1) * 2 * half_m, 1)},
