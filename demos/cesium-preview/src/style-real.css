@@ -110,7 +110,9 @@ h1 .brand-real {
   transition: background .8s linear;
 }
 #sky-stars {
-  position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0;
+  /* Above the canvas: the atmosphere now paints an opaque sky, so the star layer
+     has to sit in front of it instead of behind. */
+  position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0;
   background-position: center; background-size: cover;
   transition: opacity 1.2s linear;
 }

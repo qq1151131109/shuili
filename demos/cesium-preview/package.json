@@ -9,7 +9,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "generate": "python3 scripts/generate_assets.py",
     "fetch-real": "python3 scripts/fetch_swiss_data.py",
-    "check": "node scripts/check-assets.mjs && node scripts/check-real-assets.mjs",
+    "check": "node scripts/check-assets.mjs && node scripts/check-real-assets.mjs && node scripts/check-environment.mjs",
     "fetch-real-us": "python3 scripts/fetch_real_data.py && python3 scripts/prepare_real_assets.py"
   },
   "devDependencies": {

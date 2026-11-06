@@ -35,12 +35,18 @@ function geometry(data) {
     componentDatatype: C.ComponentDatatype.FLOAT,
     componentsPerAttribute: 2, values: new Float32Array(data.uv),
   })
+  // Terrain passes low-frequency normals so daylight shading follows the sun
+  // without amplifying canopy noise into vertical streaks.
+  if (data.normals) attributes.normal = new C.GeometryAttribute({
+    componentDatatype: C.ComponentDatatype.FLOAT,
+    componentsPerAttribute: 3, values: new Float32Array(data.normals),
+  })
   const result = new C.Geometry({
     attributes, indices: new Uint32Array(data.indices),
     primitiveType: C.PrimitiveType.TRIANGLES,
     boundingSphere: C.BoundingSphere.fromVertices(data.positions),
   })
-  return C.GeometryPipeline.computeNormal(result)
+  return data.normals ? result : C.GeometryPipeline.computeNormal(result)
 }
 
 function addMesh(data, appearance, group, id) {
@@ -158,7 +164,49 @@ function buildTerrain(grid, holeHalf = 0) {
       indices[t++] = k + 1; indices[t++] = k + count + 1; indices[t++] = k + count
     }
   }
-  return { positions, uv, indices: indices.subarray(0, t), face }
+  return { positions, uv, normals: smoothNormals(grid, count), indices: indices.subarray(0, t), face }
+}
+
+/**
+ * Normals from a blurred height field. The raw grid carries canopy texture at a
+ * few metres; using it as a lighting normal paints vertical streaks on slopes.
+ */
+function smoothNormals(grid, n) {
+  const radius = Math.max(2, Math.round(n / 48))
+  const pass = (source, horizontal) => {
+    const out = new Float32Array(n * n)
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        let sum = 0
+        for (let k = -radius; k <= radius; k++) {
+          const u = horizontal ? Math.min(n - 1, Math.max(0, i + k)) : i
+          const v = horizontal ? j : Math.min(n - 1, Math.max(0, j + k))
+          sum += source[v * n + u]
+        }
+        out[j * n + i] = sum / (radius * 2 + 1)
+      }
+    }
+    return out
+  }
+  const blurred = pass(pass(grid, true), false)
+  const normals = new Float32Array(n * n * 3)
+  const spacing = 2 * half / (n - 1)
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const left = blurred[j * n + Math.max(0, i - 1)]
+      const right = blurred[j * n + Math.min(n - 1, i + 1)]
+      const north = blurred[Math.max(0, j - 1) * n + i]
+      const south = blurred[Math.min(n - 1, j + 1) * n + i]
+      const dx = (right - left) / (2 * spacing)
+      const dy = (north - south) / (2 * spacing)
+      const length = Math.hypot(dx, dy, 1)
+      const k = (j * n + i) * 3
+      normals[k] = -dx / length
+      normals[k + 1] = -dy / length
+      normals[k + 2] = 1 / length
+    }
+  }
+  return normals
 }
 
 /** Flood fill the pool from the lake seed, then clip its triangles at the water plane. */
@@ -255,7 +303,10 @@ function waterAppearance() {
 function makeWaterMaterial() {
   return new C.Material({ fabric: {
     type: 'PublicLake',
-    uniforms: { shoreDistance: images.get('shore'), shoreMax: meta.shore_distance?.max_m || 120, time: 0 },
+    uniforms: {
+      shoreDistance: images.get('shore'), shoreMax: meta.shore_distance?.max_m || 120,
+      time: 0, ambient: 1, sunIntensity: 0.6,
+    },
     source: `
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -285,16 +336,22 @@ function makeWaterMaterial() {
         vec3 body = mix(deep, shallow, shore * 0.7);
         body = mix(body, body * 1.15, speck * 0.4);
         vec3 viewDirection = normalize(surface.positionToEyeEC);
+        // Ripples perturb the shading normal so the sun highlight moves with the
+        // waves instead of being a fixed screen-space streak.
+        vec3 nrm = normalize(surface.normalEC + vec3(
+          sin(p.x * 0.05 + time * 0.9) * 0.05,
+          cos(p.y * 0.043 - time * 0.7) * 0.05, 0.0));
+        vec3 halfVector = normalize(czm_sunDirectionEC + viewDirection);
         float viewCosine = clamp(abs(dot(normalize(surface.normalEC), viewDirection)), 0.0, 1.0);
         // Grazing views used to wash the lake out to sky grey; keep more of the
         // water body colour and let only specular angles go bright.
         float fresnel = pow(1.0 - viewCosine, 4.0);
         body = mix(body, sky, 0.12 + fresnel * 0.34);
         body += ripple * 0.004;
-        float glint = pow(max(0.0, sin((p.x + p.y) * 0.012 + time * 0.5)), 22.0) * 0.012;
+        float glint = pow(max(dot(nrm, halfVector), 0.0), 96.0) * sunIntensity * 1.4;
         // Cesium writes this material straight to the framebuffer without tone
         // mapping, so values authored for linear light must be lifted to read as water.
-        vec3 shade = clamp(body * 1.95 + glint, vec3(0.06), vec3(0.62));
+        vec3 shade = clamp(body * ambient * 1.95 + glint, vec3(0.04), vec3(0.72));
         // The bounded data block stops mid-lake. Fade the outer band into the sky
         // colour so the pool does not end in a straight table edge.
         float rim = max(abs(surface.st.s * 2.0 - 1.0), abs(surface.st.t * 2.0 - 1.0));
@@ -742,12 +799,12 @@ const ENV = {
   style: null,
 }
 const envTint = new C.Cartesian3(1, 1, 1)
-const envNumbers = { desat: 0, night: 0 }
+const envNumbers = { desat: 0, night: 0, ambient: 1, shade: 0.6, sun: 0.6 }
 let envTimer
 let waterFrame
 let waterClock = 0
+let terrainMaterial
 let gradeStage
-let sunEntity
 let precipitation
 let gauge
 let gaugeLabel
@@ -763,20 +820,6 @@ function vec3FromHex(value) {
   envTint.y = parsed.green
   envTint.z = parsed.blue
   return envTint
-}
-
-function sunGlowImage() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 128
-  const context = canvas.getContext('2d')
-  const gradient = context.createRadialGradient(64, 64, 2, 64, 64, 64)
-  gradient.addColorStop(0, 'rgba(255,255,255,1)')
-  gradient.addColorStop(0.2, 'rgba(255,244,218,0.95)')
-  gradient.addColorStop(0.46, 'rgba(255,214,152,0.30)')
-  gradient.addColorStop(1, 'rgba(255,214,152,0)')
-  context.fillStyle = gradient
-  context.fillRect(0, 0, 128, 128)
-  return canvas
 }
 
 function buildStarfield() {
@@ -802,34 +845,51 @@ function buildStarfield() {
   stars.dataset.built = 'true'
 }
 
+/** Stars must stop at the horizon; below it they would sparkle on the water. */
+function positionStarLayer() {
+  const stars = node('sky-stars')
+  if (!stars || !viewer) return
+  const height = viewer.scene.canvas.clientHeight
+  const fov = viewer.camera.frustum.fov || C.Math.toRadians(50)
+  const horizon = height / 2 + (height / (2 * Math.tan(fov / 2))) * Math.tan(viewer.camera.pitch)
+  stars.style.height = `${Math.max(0, Math.min(height, horizon))}px`
+  stars.style.bottom = 'auto'
+}
+
 function applyEnvironment() {
   const style = ENV.style
   if (!style) return
+  // Cesium derives the atmosphere, the sun disc, czm_sunDirectionEC and the
+  // directional light from the scene clock, so one timestamp drives all of them.
+  if (viewer) viewer.clock.currentTime = C.JulianDate.fromDate(new Date(ENV.timestamp))
   const sky = node('sky')
   if (sky) {
     sky.style.background = `linear-gradient(180deg, ${style.skyTop} 0%, ${style.skyHorizon} 64%, ${mixHex(style.skyHorizon, '#ffffff', 0.08)} 100%)`
   }
   if (node('sky-stars')) node('sky-stars').style.opacity = String(style.starOpacity)
-  vec3FromHex(style.tint)
+  // The tint is now only a weather/night grade; daylight itself comes from the
+  // terrain and water shaders reading the sun direction.
+  vec3FromHex(style.condition === 'clear' ? '#ffffff' : mixHex('#ffffff', '#d9e3ea', style.cloud * 0.5))
   envNumbers.desat = style.desaturate
   envNumbers.night = style.night
-  const sun = ENV.daylight?.direction
-  if (sunEntity && sun) {
-    const distance = 16000
-    sunEntity.position = point(sun[0] * distance, sun[1] * distance, sun[2] * distance)
-    sunEntity.show = ENV.daylight.elevation > -4
-    sunEntity.billboard.color = color(style.sunColor)
-    sunEntity.billboard.alpha = 0.55 + Math.min(0.45, style.sunIntensity * 0.6)
+  envNumbers.ambient = style.terrainAmbient
+  envNumbers.shade = style.terrainShade
+  envNumbers.sun = style.sunIntensity
+  if (terrainMaterial) {
+    terrainMaterial.uniforms.ambient = envNumbers.ambient
+    terrainMaterial.uniforms.shade = envNumbers.shade
+  }
+  if (waterMaterial) {
+    waterMaterial.uniforms.ambient = 0.45 + style.day * 0.55
+    waterMaterial.uniforms.sunIntensity = style.sunIntensity
   }
   if (viewer) {
-    const scene = viewer.scene
-    scene.light.direction = C.Cartesian3.normalize(
-      new C.Cartesian3(-(sun?.[0] ?? 0.3), -(sun?.[1] ?? 0.4), -(sun?.[2] ?? 0.86)), new C.Cartesian3())
-    scene.light.color = color(style.sunColor)
-    scene.light.intensity = 0.25 + style.sunIntensity * 0.9
-    scene.requestRender()
+    const sunlight = viewer.scene.light
+    sunlight.color = color(style.sunColor)
+    sunlight.intensity = 0.4 + style.sunIntensity * 1.1
   }
   precipitation?.set(style.precipitation, style.condition === 'cloudy' ? 0.35 : 0.7)
+  if (viewer) viewer.scene.requestRender()
 }
 
 function renderEnvironmentHud() {
@@ -1108,14 +1168,6 @@ function initEnvironment() {
       uNight: () => envNumbers.night,
     },
   }))
-  sunEntity = viewer.entities.add({
-    position: point(0, 0, 16000),
-    billboard: {
-      image: sunGlowImage(), width: 120, height: 120,
-      color: color('#fff3d6'), show: false,
-    },
-    show: false,
-  })
   precipitation = createPrecipitation(node('precipitation'))
   registerGauge()
   publishEnvironment()
@@ -1205,7 +1257,7 @@ async function start() {
   // Create the widget first so the texture budget can follow the actual GPU limit
   // instead of failing outright on a 4096-max machine.
   viewer = new C.CesiumWidget('scene', {
-    globe: false, baseLayer: false, skyBox: false, skyAtmosphere: false, sun: false, moon: false,
+    globe: false, baseLayer: false, skyBox: false, skyAtmosphere: new C.SkyAtmosphere(), sun: true, moon: false,
     animation: false, timeline: false, baseLayerPicker: false, geocoder: false, homeButton: false,
     sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, infoBox: false,
     selectionIndicator: false,
@@ -1215,6 +1267,10 @@ async function start() {
     creditContainer: document.createElement('div'),
   })
   const scene = viewer.scene
+  // The atmosphere and the sun disc both read Cesium's own ephemeris, so the
+  // clock must be the single source of truth for "what time is it on site".
+  viewer.clock.shouldAnimate = false
+  scene.skyAtmosphere.show = true
   scene.backgroundColor = C.Color.TRANSPARENT
   scene.fog.enabled = false
   scene.postProcessStages.fxaa.enabled = false
@@ -1261,9 +1317,26 @@ async function start() {
   if (shore) images.set('shore', shore)
   if (loadMessage) loadMessage.textContent = '构建三维地形与库面'
 
-  const terrainMaterial = new C.Material.fromType('Image', {
-    image: ortho, repeat: new C.Cartesian2(1, 1), color: C.Color.WHITE,
-  })
+  terrainMaterial = new C.Material({ fabric: {
+    type: 'PublicTerrain',
+    uniforms: { image: ortho, ambient: 1, shade: 0.6 },
+    source: `
+      uniform sampler2D image;
+      uniform float ambient;
+      uniform float shade;
+      czm_material czm_getMaterial(czm_materialInput surface) {
+        czm_material m = czm_getDefaultMaterial(surface);
+        vec4 texel = texture(image, surface.st);
+        // Smooth normals + Cesium's own sun direction: the relief now follows the
+        // same sun as the atmosphere instead of a baked north-west hillshade.
+        vec3 normal = normalize(surface.normalEC);
+        float ndl = max(dot(normal, czm_sunDirectionEC), 0.0);
+        m.diffuse = texel.rgb * (ambient + ndl * shade);
+        m.specular = 0.0;
+        m.alpha = 1.0;
+        return m;
+      }`,
+  }, translucent: false })
   const built = buildTerrain(field)
   addMesh({ positions: built.positions, uv: built.uv, indices: built.indices }, new C.MaterialAppearance({
     material: terrainMaterial, translucent: false, flat: true, closed: false,
@@ -1321,6 +1394,7 @@ async function start() {
   let frames = 0
   scene.postRender.addEventListener(() => {
     guardCamera()
+    positionStarLayer()
     // requestRenderMode may only produce one or two frames; waiting for a third
     // leaves the opaque loading layer over the canvas and blocks all input.
     if (frames++ !== 0) return

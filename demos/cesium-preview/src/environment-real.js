@@ -147,6 +147,10 @@ export function environmentStyle(daylight, condition = 'clear') {
   let tint = mix('#68789a', '#ffffff', day)
   tint = mix(tint, '#ffd9b0', twilight * 0.45)
   const sunIntensity = smooth(0, 18, elevation) * (1 - cloud * 0.8) * (precipitation === 'none' ? 1 : 0.66)
+  // Terrain is lit by the same sun the atmosphere uses; ambient keeps night
+  // readable without pretending there is a second light source.
+  const terrainAmbient = 0.2 + day * (0.8 - cloud * 0.16)
+  const terrainShade = clamp01(0.66 * day * (1 - cloud * 0.65) * (precipitation === 'none' ? 1 : 0.8))
   return {
     day, night, twilight, cloud, cloudCover, precipitation, condition,
     skyTop: top,
@@ -154,7 +158,7 @@ export function environmentStyle(daylight, condition = 'clear') {
     fog: mix(horizon, top, 0.12),
     sunColor: sun,
     sunIntensity,
-    tint,
+    tint, terrainAmbient, terrainShade,
     // Cloud and night both flatten the photo albedo a little.
     desaturate: clamp01(cloud * 0.28 + night * 0.18),
     ambient: 0.86 + day * (1.04 - cloud * 0.12),
