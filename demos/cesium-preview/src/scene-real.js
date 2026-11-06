@@ -4,7 +4,7 @@ import './style.css'
 import './style-real.css'
 import {
   DAY_MS, SOLAR_UPDATE_MS, daylightAt, environmentStyle,
-  timestampAtMinute, createPrecipitation, mixHex,
+  timestampAtMinute, mixHex,
 } from './environment-real.js'
 
 const base = '/cesium-preview/'
@@ -812,7 +812,7 @@ let waterFrame
 let waterClock = 0
 let terrainMaterial
 let gradeStage
-let precipitation
+let rainStage
 let gauge
 let gaugeLabel
 let gaugeLevel
@@ -871,7 +871,7 @@ function applyQuality(name) {
   viewer.resolutionScale = ratio
   ENV.waterFps = tier.waterFps
   if (gradeStage) gradeStage.enabled = tier.grade
-  precipitation?.setQuality(tier.particles)
+  if (rainStage) rainStage.enabled = tier.grade
   document.querySelectorAll('[data-quality]').forEach(el => {
     const active = el.dataset.quality === name
     el.setAttribute('aria-pressed', String(active))
@@ -921,6 +921,13 @@ function applyEnvironment() {
   envNumbers.ambient = style.terrainAmbient
   envNumbers.shade = style.terrainShade
   envNumbers.sun = style.sunIntensity
+  if (rainStage) {
+    rainStage.uniforms.uRain = style.precipitation === 'rain' ? (style.condition === 'rain' ? 0.85 : 0.3) : 0
+    rainStage.uniforms.uSnow = style.precipitation === 'snow' ? 0.8 : 0
+    rainStage.uniforms.uTime = performance.now() / 1000
+    if (rainStage.uniforms.uRain + rainStage.uniforms.uSnow > 0) startRainAnimation()
+    else stopRainAnimation()
+  }
   if (terrainMaterial) {
     terrainMaterial.uniforms.ambient = envNumbers.ambient
     terrainMaterial.uniforms.shade = envNumbers.shade
@@ -934,7 +941,6 @@ function applyEnvironment() {
     sunlight.color = color(style.sunColor)
     sunlight.intensity = 0.4 + style.sunIntensity * 1.1
   }
-  precipitation?.set(style.precipitation, style.condition === 'cloudy' ? 0.35 : 0.7)
   if (viewer) viewer.scene.requestRender()
 }
 
@@ -1044,11 +1050,34 @@ function toggleEnvironmentPlay() {
 function setWeatherPreset(condition) {
   if (!WEATHER_TEXT[condition]) return
   ENV.condition = condition
-  precipitation?.setWind(condition === 'snow' ? 3 : 9)
+  if (rainStage) rainStage.uniforms.uWind = condition === 'snow' ? 3 : 9
   scheduleLightning()
   ENV.style = environmentStyle(ENV.daylight || daylightAt(ENV.timestamp, siteLocation()), ENV.condition)
   applyEnvironment()
   renderEnvironmentHud()
+}
+
+let rainFrame
+/** Precipitation animates inside the render loop, so it needs its own cadence. */
+function startRainAnimation() {
+  if (rainFrame || !rainStage) return
+  let last = 0
+  const step = now => {
+    rainFrame = undefined
+    if (!rainStage || (rainStage.uniforms.uRain + rainStage.uniforms.uSnow) <= 0) return
+    if (now - last >= 33) {
+      last = now
+      rainStage.uniforms.uTime = now / 1000
+      viewer.scene.requestRender()
+    }
+    rainFrame = requestAnimationFrame(step)
+  }
+  rainFrame = requestAnimationFrame(step)
+}
+
+function stopRainAnimation() {
+  if (rainFrame) cancelAnimationFrame(rainFrame)
+  rainFrame = undefined
 }
 
 function startWaterAnimation() {
@@ -1227,8 +1256,60 @@ function initEnvironment() {
       uNight: () => envNumbers.night,
     },
   }))
-  precipitation = createPrecipitation(node('precipitation'))
-  precipitation.setWind(ENV.condition === 'snow' ? 3 : 9)
+  rainStage = viewer.scene.postProcessStages.add(new C.PostProcessStage({
+    fragmentShader: `
+      uniform sampler2D colorTexture;
+      uniform sampler2D depthTexture;
+      uniform float uTime;
+      uniform float uRain;
+      uniform float uSnow;
+      uniform float uWind;
+      in vec2 v_textureCoordinates;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      void main() {
+        vec4 color = texture(colorTexture, v_textureCoordinates);
+        vec3 rgb = color.rgb;
+        if (uRain + uSnow > 0.001) {
+          // Scene distance at this pixel, so streaks behind a ridge are dropped.
+          float depth = czm_readDepth(depthTexture, v_textureCoordinates);
+          vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, depth);
+          float sceneDistance = -eye.z;
+          float aspect = czm_viewport.z / czm_viewport.w;
+          vec2 p = vec2(v_textureCoordinates.x * aspect, v_textureCoordinates.y);
+          for (int i = 0; i < 3; i++) {
+            float fi = float(i);
+            float layerDistance = 40.0 + fi * 70.0;
+            if (sceneDistance < layerDistance - 25.0) continue;
+            vec2 grid = vec2(150.0, 64.0) * (1.0 - fi * 0.12);
+            vec2 q = p * grid;
+            q.x += uTime * (0.5 + fi * 0.35) + uWind * 0.03;
+            q.y += uTime * (2.4 + fi * 0.8);
+            vec2 cell = floor(q);
+            vec2 local = fract(q);
+            float rnd = hash21(cell + fi * 17.0);
+            float drop = step(rnd, uRain * 0.5);
+            float streak = smoothstep(0.0, 0.05, local.x) * (1.0 - smoothstep(0.30, 0.92, local.y));
+            rgb += vec3(0.62, 0.76, 0.86) * streak * drop * (0.62 - fi * 0.14);
+            float flake = step(rnd, uSnow * 0.35);
+            float dotMask = smoothstep(0.55, 0.95, 1.0 - length(local - 0.5));
+            rgb += vec3(0.96, 0.98, 1.0) * dotMask * flake * (0.85 - fi * 0.15);
+          }
+        }
+        out_FragColor = vec4(rgb, color.a);
+      }`,
+    uniforms: {
+      uTime: 0,
+      uRain: 0,
+      uSnow: 0,
+      uWind: 9,
+    },
+  }))
   applyQuality(ENV.quality)
   measureQuality()
   scheduleLightning()
@@ -1280,7 +1361,7 @@ function bindEnvironmentEvents() {
     viewer.scene.requestRender()
   })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopWaterAnimation()
+    if (document.hidden) { stopWaterAnimation(); stopRainAnimation() }
     else if (ENV.animateWater) startWaterAnimation()
   })
 }

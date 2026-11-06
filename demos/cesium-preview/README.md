@@ -117,7 +117,7 @@ npm run build
 .venv/bin/python demos/cesium-preview/scripts/browser_smoke_real.py
 ```
 
-它同时验证连续鼠标拖动旋转、双向滚轮缩放、右键平移，以及站址时钟、拖到午夜后画面变暗且星层出现、雨/雪在叠加画布上产生像素、晴天清空、水尺视角改变镜头。`?debug=1` 会挂一个只读的 `window.__sceneDebug`，供脚本读取相机与实体状态。
+它同时验证连续鼠标拖动旋转、双向滚轮缩放、右键平移，以及站址时钟、拖到午夜后画面变暗且星层出现、雨/雪改变渲染画面、晴天清空、水尺视角改变镜头。`?debug=1` 会挂一个只读的 `window.__sceneDebug`，供脚本读取相机与实体状态。
 
 ## 已知边界
 

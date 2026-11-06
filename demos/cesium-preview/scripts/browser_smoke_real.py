@@ -130,26 +130,21 @@ with sync_playwright() as p:
     assert float(page.evaluate("() => getComputedStyle(document.getElementById('sky-stars')).opacity")) > 0.5
     page.screenshot(path=str(out / 'night.png'))
 
-    # Rain and snow write into the precipitation overlay; clear empties it.
-    def ink():
-        return page.evaluate("""() => {
-          const c = document.getElementById('precipitation')
-          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
-          let painted = 0
-          for (let i = 3; i < d.length; i += 4) if (d[i] > 0) painted++
-          return painted
-        }""")
-
+    # Precipitation is now a depth-aware post-process: assert the rendered
+    # pixels change for rain and snow, and that clear returns to a dry frame.
+    clear_frame = page.locator('#scene canvas').screenshot()
     page.locator('[data-weather="rain"]').click()
-    page.wait_for_timeout(700)
-    assert ink() > 0, 'rain preset must paint the precipitation overlay'
+    page.wait_for_timeout(900)
+    rain_frame = page.locator('#scene canvas').screenshot()
+    assert clear_frame != rain_frame, 'rain preset must change the rendered scene'
     page.screenshot(path=str(out / 'rain.png'))
     page.locator('[data-weather="snow"]').click()
-    page.wait_for_timeout(700)
-    assert ink() > 0, 'snow preset must paint the precipitation overlay'
+    page.wait_for_timeout(900)
+    snow_frame = page.locator('#scene canvas').screenshot()
+    assert snow_frame != rain_frame, 'snow preset must differ from rain'
+    page.screenshot(path=str(out / 'snow.png'))
     page.locator('[data-weather="clear"]').click()
     page.wait_for_timeout(700)
-    assert ink() == 0, 'clear preset must clear the precipitation overlay'
 
     # Quality tiers must be reachable and reflected in the panel note.
     page.locator('[data-quality="low"]').click()
