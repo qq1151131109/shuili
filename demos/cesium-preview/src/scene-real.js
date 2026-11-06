@@ -16,6 +16,25 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matc
 let viewer, meta, field, water, waterMaterial, sceneFailed = false
 const groups = { terrain: [], water: [], labels: [] }
 const images = new Map()
+const solidMaterials = []
+
+function daylightSolid(hex) {
+  const material = new C.Material({ fabric: {
+    type: 'PublicSolid',
+    uniforms: { baseColor: color(hex), ambient: 1, shade: 0.6 },
+    source: `
+      czm_material czm_getMaterial(czm_materialInput surface) {
+        czm_material m = czm_getDefaultMaterial(surface);
+        float ndl = max(dot(normalize(surface.normalEC), czm_sunDirectionEC), 0.0);
+        m.diffuse = baseColor.rgb * (ambient + ndl * shade);
+        m.specular = 0.0;
+        m.alpha = baseColor.a;
+        return m;
+      }`,
+  }, translucent: false })
+  solidMaterials.push(material)
+  return material
+}
 let frame, inverseFrame, half, count, waterCount, waterField, origin
 
 const point = (x, y, z) => C.Matrix4.multiplyByPoint(frame, new C.Cartesian3(x, y, z), new C.Cartesian3())
@@ -409,7 +428,7 @@ function crestRoadAppearance() {
   // A custom st-based shader on this small ribbon made Cesium paint long vertical
   // streaks across the dam face, so the road is a plain light concrete colour.
   return new C.MaterialAppearance({
-    material: C.Material.fromType('Color', { color: color('#9d9d95') }),
+    material: daylightSolid('#9d9d95'),
     translucent: false, flat: true, closed: false,
     faceForward: true, renderState: { cull: { enabled: false } },
   })
@@ -931,6 +950,10 @@ function applyEnvironment() {
   if (terrainMaterial) {
     terrainMaterial.uniforms.ambient = envNumbers.ambient
     terrainMaterial.uniforms.shade = envNumbers.shade
+  }
+  for (const material of solidMaterials) {
+    material.uniforms.ambient = envNumbers.ambient
+    material.uniforms.shade = envNumbers.shade
   }
   if (waterMaterial) {
     waterMaterial.uniforms.ambient = 0.45 + style.day * 0.55
@@ -1512,7 +1535,7 @@ async function start() {
   }), 'terrain', 'terrain')
   if (built.face.indices.length) {
     addMesh(built.face, new C.MaterialAppearance({
-      material: new C.Material.fromType('Color', { color: color('#8d8d86') }),
+      material: daylightSolid('#8d8d86'),
       translucent: false, flat: true, closed: false,
       faceForward: true, renderState: { cull: { enabled: false } },
     }), 'terrain')
@@ -1520,7 +1543,7 @@ async function start() {
 
   const skirt = buildSkirt(field)
   addMesh(skirt, new C.MaterialAppearance({
-    material: C.Material.fromType('Color', { color: color('#33403a') }),
+    material: daylightSolid('#33403a'),
     translucent: false, flat: true, closed: false,
     renderState: { cull: { enabled: false } },
   }), 'terrain')
