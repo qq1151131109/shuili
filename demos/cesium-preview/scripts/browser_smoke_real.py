@@ -151,6 +151,13 @@ with sync_playwright() as p:
     page.wait_for_timeout(700)
     assert ink() == 0, 'clear preset must clear the precipitation overlay'
 
+    # Quality tiers must be reachable and reflected in the panel note.
+    page.locator('[data-quality="low"]').click()
+    page.wait_for_timeout(300)
+    assert '流畅' in page.locator('#quality-note').inner_text()
+    page.locator('[data-quality="auto"]').click()
+    page.wait_for_timeout(300)
+
     # Back to live time, then the gauge view must move the camera to the board.
     page.get_by_role('button', name='跟随当前', exact=True).click()
     page.keyboard.press('Escape')
@@ -216,7 +223,7 @@ with sync_playwright() as p:
         'external_requests': external, 'views': True, 'water_level': [low, high],
         'layers': True, 'help': True, 'object_focus': True, 'source_panel': True,
         'pointer_interactions': ['left-drag rotation', 'wheel zoom in/out', 'right-drag pan'],
-        'environment': ['station clock', 'day/night scrub', 'rain', 'snow', 'clear', 'gauge view'],
+        'environment': ['station clock', 'day/night scrub', 'rain', 'snow', 'clear', 'gauge view', 'quality tiers'],
         'overflow': False,
     }
     (out / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

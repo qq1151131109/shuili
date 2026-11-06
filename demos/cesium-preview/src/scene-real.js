@@ -788,7 +788,14 @@ function fail(error) {
  * visual preset only; this page has no on-site weather feed.
  * ------------------------------------------------------------------------- */
 
+const QUALITY = {
+  low: { label: '流畅', dpr: 1.25, waterFps: 15, particles: 0.4, grade: false },
+  balanced: { label: '均衡', dpr: 1.5, waterFps: 24, particles: 0.7, grade: true },
+  high: { label: '高清', dpr: 2, waterFps: 30, particles: 1, grade: true },
+}
+
 const ENV = {
+  quality: 'auto',
   timeMode: 'live',
   timestamp: Date.now(),
   playing: false,
@@ -856,6 +863,45 @@ function positionStarLayer() {
   stars.style.bottom = 'auto'
 }
 
+/** Applies a quality tier; 'auto' keeps the current one until measured. */
+function applyQuality(name) {
+  const tier = QUALITY[name] || QUALITY.balanced
+  ENV.tier = name === 'auto' ? null : name
+  const ratio = name === 'auto' ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, tier.dpr)
+  viewer.resolutionScale = ratio
+  ENV.waterFps = tier.waterFps
+  if (gradeStage) gradeStage.enabled = tier.grade
+  precipitation?.setQuality(tier.particles)
+  document.querySelectorAll('[data-quality]').forEach(el => {
+    const active = el.dataset.quality === name
+    el.setAttribute('aria-pressed', String(active))
+    el.classList.toggle('active', active)
+  })
+  viewer.scene.requestRender()
+}
+
+/**
+ * Auto tier: sample real frame cadence while the water is animating, then step
+ * down once. This beats guessing from devicePixelRatio alone.
+ */
+function measureQuality() {
+  if (ENV.quality !== 'auto' || ENV.autoMeasured) return
+  const samples = []
+  let last = performance.now()
+  const probe = now => {
+    samples.push(now - last)
+    last = now
+    if (samples.length < 45) { requestAnimationFrame(probe); return }
+    ENV.autoMeasured = true
+    const average = samples.slice(10).reduce((sum, value) => sum + value, 0) / Math.max(1, samples.length - 10)
+    const picked = average > 42 ? 'low' : average < 17 ? 'high' : 'balanced'
+    ENV.autoPicked = picked
+    applyQuality(picked)
+    renderEnvironmentHud()
+  }
+  requestAnimationFrame(probe)
+}
+
 function applyEnvironment() {
   const style = ENV.style
   if (!style) return
@@ -913,6 +959,17 @@ function renderEnvironmentHud() {
     el.setAttribute('aria-pressed', String(active))
     el.classList.toggle('active', active)
   })
+  document.querySelectorAll('[data-quality]').forEach(el => {
+    const active = el.dataset.quality === ENV.quality
+    el.setAttribute('aria-pressed', String(active))
+    el.classList.toggle('active', active)
+  })
+  if (node('quality-note')) {
+    const chosen = ENV.quality === 'auto'
+      ? (ENV.autoPicked ? `自动 → ${QUALITY[ENV.autoPicked].label}` : '自动（测速中）')
+      : QUALITY[ENV.quality].label
+    node('quality-note').textContent = `画质 ${chosen} · ${Math.round(viewer.resolutionScale * 100)}% 分辨率`
+  }
   if (node('clock-note')) {
     const mode = live ? '跟随当前' : ENV.playing ? '加速演示' : '手动时刻'
     node('clock-note').textContent = `站址时间 ${daylight.timeLabel} ${daylight.phase} · ${WEATHER_TEXT[ENV.condition]}（示意）· ${mode}`
@@ -987,6 +1044,8 @@ function toggleEnvironmentPlay() {
 function setWeatherPreset(condition) {
   if (!WEATHER_TEXT[condition]) return
   ENV.condition = condition
+  precipitation?.setWind(condition === 'snow' ? 3 : 9)
+  scheduleLightning()
   ENV.style = environmentStyle(ENV.daylight || daylightAt(ENV.timestamp, siteLocation()), ENV.condition)
   applyEnvironment()
   renderEnvironmentHud()
@@ -1002,8 +1061,8 @@ function startWaterAnimation() {
     const delta = Math.min(80, Math.max(0, now - last))
     last = now
     waterClock += delta / 1000
-    // 24 fps is enough for a slow lake drift and halves the redraw cost.
-    if (now - lastRender >= 40) {
+    // Cadence follows the quality tier; the lake drift is slow enough for it.
+    if (now - lastRender >= 1000 / (ENV.waterFps || 24)) {
       lastRender = now
       waterMaterial.uniforms.time = waterClock
       viewer.scene.requestRender()
@@ -1169,11 +1228,31 @@ function initEnvironment() {
     },
   }))
   precipitation = createPrecipitation(node('precipitation'))
+  precipitation.setWind(ENV.condition === 'snow' ? 3 : 9)
+  applyQuality(ENV.quality)
+  measureQuality()
+  scheduleLightning()
   registerGauge()
   publishEnvironment()
   startWaterAnimation()
   // Opt-in handle used by the browser acceptance script; it exposes no data.
   if (new URLSearchParams(location.search).has('debug')) window.__sceneDebug = { viewer, meta, ENV }
+}
+
+let lightningTimer
+/** Occasional flash during rain; skipped for reduced-motion users. */
+function scheduleLightning() {
+  clearTimeout(lightningTimer)
+  lightningTimer = undefined
+  const flash = node('lightning')
+  if (!flash) return
+  flash.classList.remove('flash')
+  if (ENV.condition !== 'rain' || reducedMotion) return
+  lightningTimer = setTimeout(() => {
+    flash.classList.add('flash')
+    setTimeout(() => flash.classList.remove('flash'), 220)
+    scheduleLightning()
+  }, 7000 + Math.random() * 9000)
 }
 
 function bindEnvironmentEvents() {
@@ -1185,6 +1264,14 @@ function bindEnvironmentEvents() {
   node('env-play')?.addEventListener('click', toggleEnvironmentPlay)
   document.querySelectorAll('[data-weather]').forEach(el => {
     el.addEventListener('click', () => setWeatherPreset(el.dataset.weather))
+  })
+  document.querySelectorAll('[data-quality]').forEach(el => {
+    el.addEventListener('click', () => {
+      ENV.quality = el.dataset.quality
+      ENV.autoMeasured = true
+      applyQuality(ENV.quality)
+      renderEnvironmentHud()
+    })
   })
   node('env-water')?.addEventListener('change', event => {
     ENV.animateWater = Boolean(event.target.checked)

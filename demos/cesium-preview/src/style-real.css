@@ -149,6 +149,15 @@ h1 .brand-real {
 .env-weather button { flex: 1 1 0; min-width: 42px; }
 .env-check { display: flex; align-items: center; gap: 7px; margin: 12px 0 8px; font-size: 11.5px; }
 .env-note { margin: 0; font-size: 10.5px; line-height: 1.7; color: #91adbc; }
+.env-quality { margin: 8px 0 0; font-size: 10.5px; color: var(--real-dim); letter-spacing: .2px; }
+.env-weather + .env-weather { margin-top: 10px; }
+#lightning {
+  position: fixed; inset: 0; z-index: 3; pointer-events: none; background: #eef4ff; opacity: 0;
+}
+#lightning.flash { animation: lightning-flash .22s ease-out; }
+@keyframes lightning-flash {
+  0% { opacity: 0; } 18% { opacity: .34; } 42% { opacity: .06; } 66% { opacity: .22; } 100% { opacity: 0; }
+}
 
 @media (max-width: 1000px) {
   .env-panel { width: 276px; }

@@ -14,6 +14,7 @@
   <div id="sky-stars" aria-hidden="true"></div>
   <main id="scene" aria-label="瑞士罗桑大坝真实公开数据三维场景，可拖动旋转和缩放"></main>
   <canvas id="precipitation" aria-hidden="true"></canvas>
+  <div id="lightning" aria-hidden="true"></div>
 
   <header class="topbar">
     <div class="brand">
@@ -71,6 +72,8 @@
     <div class="env-row"><button id="env-live" type="button" aria-pressed="true" class="active">跟随当前</button><button id="env-play" type="button" aria-pressed="false">播放一天</button></div>
     <div class="env-weather" role="group" aria-label="天气效果（示意）"><span class="env-label">天气（示意）</span><button type="button" data-weather="clear" aria-pressed="true" class="active">晴</button><button type="button" data-weather="cloudy" aria-pressed="false">阴</button><button type="button" data-weather="rain" aria-pressed="false">雨</button><button type="button" data-weather="snow" aria-pressed="false">雪</button></div>
     <label class="env-check"><input id="env-water" type="checkbox" checked /> 动态水面</label>
+    <div class="env-weather" role="group" aria-label="渲染画质"><span class="env-label">画质</span><button type="button" data-quality="auto" aria-pressed="true" class="active">自动</button><button type="button" data-quality="low" aria-pressed="false">流畅</button><button type="button" data-quality="balanced" aria-pressed="false">均衡</button><button type="button" data-quality="high" aria-pressed="false">高清</button></div>
+    <p id="quality-note" class="env-quality">画质 自动（测速中）</p>
     <p class="env-note">太阳位置按站址经纬度与当地时间（Europe/Zurich）计算，阴影不重投影；天气为环境效果示意，现场天气未接入。动态水面与“水尺”视角中的读数为模型水面示意，不是实测。</p>
   </section>
   <section id="layers-panel" class="popover glass" aria-labelledby="layers-title" hidden><h3 id="layers-title">场景图层</h3><label><input type="checkbox" data-layer="terrain" checked />真实地形（swissALTI3D）</label><label><input type="checkbox" data-layer="water" checked />库面（按 swissALTI3D 推求）</label><label><input type="checkbox" data-layer="labels" checked />对象标注（影像判读）</label><p>图层仅控制本地三维表达。对象锚点为影像判读的近似位置，不是测绘控制点。</p></section>

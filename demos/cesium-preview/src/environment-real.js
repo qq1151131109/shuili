@@ -183,10 +183,12 @@ export function createPrecipitation(canvas) {
   const particles = []
   let condition = 'none'
   let intensity = 0.55
+  let wind = 6
+  let qualityScale = 1
   let frame = 0
   let last = 0
   let raf = 0
-  const count = () => (condition === 'snow' ? 420 : 620)
+  const count = () => Math.round((condition === 'snow' ? 420 : 620) * qualityScale)
 
   function resize() {
     const ratio = Math.min(window.devicePixelRatio || 1, 2)
@@ -219,7 +221,7 @@ export function createPrecipitation(canvas) {
       for (let i = 0; i < active; i++) {
         const p = particles[i]
         p.y += p.speed * delta * 0.9
-        p.x += p.drift * delta * 0.12
+        p.x += (p.drift * 0.12 + wind * 0.006) * delta
         if (p.y > 1.02) { p.y = -0.02; p.x = Math.random() }
         if (p.x > 1.02) p.x -= 1.04
         const x = p.x * width, y = p.y * height
@@ -232,7 +234,7 @@ export function createPrecipitation(canvas) {
       for (let i = 0; i < active; i++) {
         const p = particles[i]
         p.y += p.speed * delta * 0.12
-        p.x += Math.sin((p.y + p.drift) * 8) * delta * 0.02 + p.drift * delta * 0.02
+        p.x += Math.sin((p.y + p.drift) * 8) * delta * 0.02 + (p.drift * 0.02 + wind * 0.002) * delta
         if (p.y > 1.02) { p.y = -0.02; p.x = Math.random() }
         if (p.x > 1.02) p.x -= 1.04
         context.beginPath()
@@ -266,6 +268,16 @@ export function createPrecipitation(canvas) {
   window.addEventListener('resize', () => { resize(); seed() })
 
   return {
+    setQuality(scale) {
+      const next = Math.max(0.2, Math.min(1, scale))
+      if (Math.abs(next - qualityScale) < 0.01) return
+      qualityScale = next
+      seed()
+      sync()
+    },
+    setWind(speed) {
+      wind = Math.max(0, Math.min(40, Number(speed) || 0))
+    },
     set(nextCondition, nextIntensity = 0.55) {
       const changed = nextCondition !== condition
       condition = nextCondition === 'rain' || nextCondition === 'snow' ? nextCondition : 'none'
