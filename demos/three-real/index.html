@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>水库管理平台 · A/B 对比（Three.js 管线 · 真实公开数据）</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="scene" aria-label="罗桑大坝真实公开数据，Three.js 渲染对比页"></div>
+
+  <header class="bar">
+    <strong>罗桑大坝 · Three.js 管线 A/B</strong>
+    <span class="tag">同一份 swissALTI3D + SWISSIMAGE · 非中国水库</span>
+    <a class="link" href="/cesium-preview/real.html">切到 Cesium 版 →</a>
+  </header>
+
+  <aside class="panel">
+    <h2>环境</h2>
+    <p class="clock"><strong id="time">--:--</strong><span id="date"></span><em id="phase"></em></p>
+    <label class="row">时刻<input id="minute" type="range" min="0" max="1439" step="5" value="780" /></label>
+    <div class="buttons"><button id="live" class="active" type="button">跟随当前</button><button id="weather" type="button" data-w="clear">晴</button><button type="button" data-w="rain">雨</button><button type="button" data-w="snow">雪</button></div>
+    <label class="row">模型水面 <output id="level-out">674.3 m</output><input id="level" type="range" min="674.3" max="677.9" step="0.5" value="674.3" /></label>
+    <div class="buttons views"><button type="button" data-view="overview" class="active">全景</button><button type="button" data-view="dam">大坝</button><button type="button" data-view="lake">库区</button></div>
+    <p class="note">地形 swissALTI3D 0.5 m、影像 SWISSIMAGE 10 cm，© swisstopo。天气为示意；水面与水位为模型值，不是实测。本页是渲染器对比原型：尚无对象详情、水尺、画质档位。</p>
+  </aside>
+
+  <div id="labels"></div>
+  <div id="loading">正在读取真实地形与影像…</div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
