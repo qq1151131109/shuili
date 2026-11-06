@@ -45,13 +45,13 @@ with sync_playwright() as p:
         page.get_by_role('button', name=label, exact=True).click()
         page.wait_for_timeout(1100)
         assert page.get_by_role('button', name=label, exact=True).get_attribute('aria-pressed') == 'true'
-        shots.append(page.locator('canvas').screenshot())
+        shots.append(page.locator('#scene canvas').screenshot())
         page.screenshot(path=str(out / filename))
     assert shots[0] != shots[1], 'view buttons must change the rendered scene'
 
     page.get_by_role('button', name='全景', exact=True).click()
     page.wait_for_timeout(1100)
-    before = page.locator('canvas').screenshot()
+    before = page.locator('#scene canvas').screenshot()
     canvas = page.locator('#scene canvas')
     box = canvas.bounding_box()
     assert box, 'scene canvas must be visible for pointer interaction'
@@ -87,7 +87,7 @@ with sync_playwright() as p:
     slider.press('End')
     page.wait_for_timeout(900)
     high = page.locator('#level-output').inner_text()
-    assert before != page.locator('canvas').screenshot(), 'water level must change the rendered scene'
+    assert before != page.locator('#scene canvas').screenshot(), 'water level must change the rendered scene'
     page.screenshot(path=str(out / 'high-water.png'))
     slider.press('Home')
     page.wait_for_timeout(900)
@@ -98,10 +98,10 @@ with sync_playwright() as p:
 
     page.get_by_role('button', name='图层', exact=True).click()
     water = page.get_by_role('checkbox', name='库面（按 swissALTI3D 推求）')
-    before = page.locator('canvas').screenshot()
+    before = page.locator('#scene canvas').screenshot()
     water.uncheck()
     page.wait_for_timeout(500)
-    assert before != page.locator('canvas').screenshot(), 'layer toggle must change the rendered scene'
+    assert before != page.locator('#scene canvas').screenshot(), 'layer toggle must change the rendered scene'
     water.check()
     page.get_by_role('checkbox', name='对象标注（影像判读）').check()
     page.wait_for_timeout(500)
@@ -112,8 +112,59 @@ with sync_playwright() as p:
     assert page.get_by_role('region', name='操作帮助').is_visible()
     page.keyboard.press('Escape')
 
+    # Environment: station clock, 24 h scrub, weather presets and the gauge view.
+    page.get_by_role('button', name='环境', exact=True).click()
+    assert page.locator('#env-panel').is_visible()
+    clock = page.locator('#env-time').inner_text()
+    assert len(clock) == 5 and clock[2] == ':', clock
+    assert 'Europe/Zurich' in page.locator('#env-panel').inner_text()
+    daytime = page.locator('#scene canvas').screenshot()
+
+    # Scrub to local midnight: the tint must darken and the star layer must show.
+    slider = page.locator('#env-minute')
+    slider.focus()
+    slider.press('Home')
+    page.wait_for_timeout(900)
+    night = page.locator('#scene canvas').screenshot()
+    assert daytime != night, 'time-of-day scrub must change the rendered scene'
+    assert float(page.evaluate("() => getComputedStyle(document.getElementById('sky-stars')).opacity")) > 0.5
+    page.screenshot(path=str(out / 'night.png'))
+
+    # Rain and snow write into the precipitation overlay; clear empties it.
+    def ink():
+        return page.evaluate("""() => {
+          const c = document.getElementById('precipitation')
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+          let painted = 0
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 0) painted++
+          return painted
+        }""")
+
+    page.locator('[data-weather="rain"]').click()
+    page.wait_for_timeout(700)
+    assert ink() > 0, 'rain preset must paint the precipitation overlay'
+    page.screenshot(path=str(out / 'rain.png'))
+    page.locator('[data-weather="snow"]').click()
+    page.wait_for_timeout(700)
+    assert ink() > 0, 'snow preset must paint the precipitation overlay'
+    page.locator('[data-weather="clear"]').click()
+    page.wait_for_timeout(700)
+    assert ink() == 0, 'clear preset must clear the precipitation overlay'
+
+    # Back to live time, then the gauge view must move the camera to the board.
+    page.get_by_role('button', name='跟随当前', exact=True).click()
+    page.keyboard.press('Escape')
+    before = page.locator('#scene canvas').screenshot()
+    page.get_by_role('button', name='水尺', exact=True).click()
+    page.wait_for_timeout(900)
+    assert page.get_by_role('button', name='水尺', exact=True).get_attribute('aria-pressed') == 'true'
+    assert before != page.locator('#scene canvas').screenshot(), 'gauge view must move the camera'
+    page.screenshot(path=str(out / 'gauge.png'))
+    page.get_by_role('button', name='全景', exact=True).click()
+    page.wait_for_timeout(700)
+
     # List focus moves the camera and fills the detail panel.
-    before = page.locator('canvas').screenshot()
+    before = page.locator('#scene canvas').screenshot()
     page.locator('[data-object="powerhouse"]').click()
     page.wait_for_timeout(900)
     assert '厂房' in page.locator('#detail-title').inner_text()
@@ -123,7 +174,7 @@ with sync_playwright() as p:
       return { visible: title.top >= panel.top, scrollTop: document.getElementById('objects-panel').scrollTop }
     }""")
     assert header['visible'], 'object panel header must stay visible after opening a detail'
-    assert before != page.locator('canvas').screenshot(), 'object focus must move the camera'
+    assert before != page.locator('#scene canvas').screenshot(), 'object focus must move the camera'
     page.screenshot(path=str(out / 'object-detail.png'))
     assert '判读' in page.locator('#detail-description').inner_text() + page.locator('#detail-note').inner_text()
     page.get_by_role('button', name='关闭对象详情').click()
@@ -165,6 +216,7 @@ with sync_playwright() as p:
         'external_requests': external, 'views': True, 'water_level': [low, high],
         'layers': True, 'help': True, 'object_focus': True, 'source_panel': True,
         'pointer_interactions': ['left-drag rotation', 'wheel zoom in/out', 'right-drag pan'],
+        'environment': ['station clock', 'day/night scrub', 'rain', 'snow', 'clear', 'gauge view'],
         'overflow': False,
     }
     (out / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

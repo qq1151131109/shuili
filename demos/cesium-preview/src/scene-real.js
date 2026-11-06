@@ -2,6 +2,10 @@ import * as C from '@cesium/engine'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import './style.css'
 import './style-real.css'
+import {
+  DAY_MS, SOLAR_UPDATE_MS, daylightAt, environmentStyle,
+  timestampAtMinute, createPrecipitation, mixHex,
+} from './environment-real.js'
 
 const base = '/cesium-preview/'
 const site = document.body.dataset.site === 'ultra' ? 'ultra' : 'real'
@@ -251,7 +255,7 @@ function waterAppearance() {
 function makeWaterMaterial() {
   return new C.Material({ fabric: {
     type: 'PublicLake',
-    uniforms: { shoreDistance: images.get('shore'), shoreMax: meta.shore_distance?.max_m || 120 },
+    uniforms: { shoreDistance: images.get('shore'), shoreMax: meta.shore_distance?.max_m || 120, time: 0 },
     source: `
       float hash21(vec2 p) {
         p = fract(p * vec2(123.34, 456.21));
@@ -271,8 +275,10 @@ function makeWaterMaterial() {
         float offshore = texture(shoreDistance, surface.st).r * shoreMax;
         float shore = 1.0 - smoothstep(0.0, 24.0, offshore);
         vec2 p = surface.st * 3600.0;
-        float ripple = sin(p.x * 0.05) * sin(p.y * 0.043);
-        float speck = noise(p * 0.02);
+        // Slow drift so the lake reads as water instead of a printed texture. The
+        // amplitude stays low: the DEM has a flat water surface, not a wave model.
+        float ripple = sin(p.x * 0.05 + time * 0.9) * sin(p.y * 0.043 - time * 0.7);
+        float speck = noise(p * 0.02 + vec2(time * 0.02, -time * 0.015));
         vec3 deep = vec3(0.058, 0.108, 0.135);
         vec3 shallow = vec3(0.115, 0.175, 0.165);
         vec3 sky = vec3(0.420, 0.480, 0.500);
@@ -280,10 +286,12 @@ function makeWaterMaterial() {
         body = mix(body, body * 1.15, speck * 0.4);
         vec3 viewDirection = normalize(surface.positionToEyeEC);
         float viewCosine = clamp(abs(dot(normalize(surface.normalEC), viewDirection)), 0.0, 1.0);
-        float fresnel = pow(1.0 - viewCosine, 3.0);
-        body = mix(body, sky, 0.14 + fresnel * 0.55);
+        // Grazing views used to wash the lake out to sky grey; keep more of the
+        // water body colour and let only specular angles go bright.
+        float fresnel = pow(1.0 - viewCosine, 4.0);
+        body = mix(body, sky, 0.12 + fresnel * 0.34);
         body += ripple * 0.004;
-        float glint = pow(max(0.0, sin((p.x + p.y) * 0.012)), 22.0) * 0.012;
+        float glint = pow(max(0.0, sin((p.x + p.y) * 0.012 + time * 0.5)), 22.0) * 0.012;
         // Cesium writes this material straight to the framebuffer without tone
         // mapping, so values authored for linear light must be lifted to read as water.
         vec3 shade = clamp(body * 1.95 + glint, vec3(0.06), vec3(0.62));
@@ -633,7 +641,7 @@ function bindEvents() {
   window.addEventListener('reservoir:clear', clearHighlight)
 
   document.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', () => setView(el.dataset.view)))
-  for (const name of ['layers', 'help']) {
+  for (const name of ['env', 'layers', 'help']) {
     node(`${name}-button`)?.addEventListener('click', () => {
       const panel = node(`${name}-panel`)
       if (!panel) return
@@ -653,6 +661,7 @@ function bindEvents() {
   node('water-level')?.addEventListener('input', event => {
     const level = Number(event.target.value)
     if (!Number.isFinite(level)) return
+    updateGauge(level)
     const output = node('level-output')
     if (output) output.innerHTML = `${level.toFixed(1)} <small>m</small>`
     clearTimeout(debounce)
@@ -668,7 +677,7 @@ function bindEvents() {
     const active = document.activeElement
     const tag = active?.tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable) return
-    const key = { '1': 'overview', '2': 'dam', '3': 'lake' }[event.key]
+    const key = { '1': 'overview', '2': 'dam', '3': 'lake', '4': 'gauge' }[event.key]
     if (key) setView(key)
   })
 }
@@ -681,10 +690,24 @@ function groundAt(x, y) {
 
 function guardCamera() {
   const local = C.Matrix4.multiplyByPoint(inverseFrame, viewer.camera.positionWC, new C.Cartesian3())
-  const minimum = groundAt(local.x, local.y) + 40
+  // Close-up presets (the gauge board) need a low eye; the 40 m clearance that
+  // keeps wide shots above the ridge would push them out of frame.
+  const clearance = orbit.range < 160 ? 3 : 40
+  const minimum = groundAt(local.x, local.y) + clearance
   if (local.z >= minimum) return
   const lift = C.Matrix4.multiplyByPointAsVector(frame, new C.Cartesian3(0, 0, minimum - local.z), new C.Cartesian3())
   C.Cartesian3.add(viewer.camera.position, lift, viewer.camera.position)
+  // A bare vertical lift tilts close-up shots away from the orbit target; re-aim
+  // instead of leaving the subject off screen.
+  if (orbit.target) {
+    const eye = C.Cartesian3.clone(viewer.camera.positionWC, new C.Cartesian3())
+    const direction = C.Cartesian3.normalize(
+      C.Cartesian3.subtract(orbit.target, eye, new C.Cartesian3()), new C.Cartesian3())
+    const upENU = C.Matrix4.multiplyByPointAsVector(frame, new C.Cartesian3(0, 0, 1), new C.Cartesian3())
+    const right = C.Cartesian3.normalize(C.Cartesian3.cross(direction, upENU, new C.Cartesian3()), new C.Cartesian3())
+    const up = C.Cartesian3.cross(right, direction, new C.Cartesian3())
+    viewer.camera.setView({ destination: eye, orientation: { direction, up } })
+  }
   viewer.scene.requestRender()
 }
 
@@ -700,6 +723,429 @@ function fail(error) {
   }
   document.documentElement.dataset.sceneReady = 'false'
 }
+
+/* ------------------------------------------------------------------------- *
+ * Time of day, weather presets, animated water and an illustrative gauge.
+ * Sun height comes from the site's own coordinates and IANA timezone, so the
+ * clock matches the reservoir rather than the viewer's laptop. Weather is a
+ * visual preset only; this page has no on-site weather feed.
+ * ------------------------------------------------------------------------- */
+
+const ENV = {
+  timeMode: 'live',
+  timestamp: Date.now(),
+  playing: false,
+  remaining: DAY_MS,
+  condition: 'clear',
+  animateWater: !reducedMotion,
+  daylight: null,
+  style: null,
+}
+const envTint = new C.Cartesian3(1, 1, 1)
+const envNumbers = { desat: 0, night: 0 }
+let envTimer
+let waterFrame
+let waterClock = 0
+let gradeStage
+let sunEntity
+let precipitation
+let gauge
+let gaugeLabel
+let gaugeLevel
+
+function siteLocation() {
+  return { lat: meta.center.lat, lon: meta.center.lon, timezone: meta.timezone || 'Europe/Zurich' }
+}
+
+function vec3FromHex(value) {
+  const parsed = C.Color.fromCssColorString(value)
+  envTint.x = parsed.red
+  envTint.y = parsed.green
+  envTint.z = parsed.blue
+  return envTint
+}
+
+function sunGlowImage() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const context = canvas.getContext('2d')
+  const gradient = context.createRadialGradient(64, 64, 2, 64, 64, 64)
+  gradient.addColorStop(0, 'rgba(255,255,255,1)')
+  gradient.addColorStop(0.2, 'rgba(255,244,218,0.95)')
+  gradient.addColorStop(0.46, 'rgba(255,214,152,0.30)')
+  gradient.addColorStop(1, 'rgba(255,214,152,0)')
+  context.fillStyle = gradient
+  context.fillRect(0, 0, 128, 128)
+  return canvas
+}
+
+function buildStarfield() {
+  const stars = node('sky-stars')
+  if (!stars || stars.dataset.built) return
+  const canvas = document.createElement('canvas')
+  canvas.width = 1400
+  canvas.height = 900
+  const context = canvas.getContext('2d')
+  // Fixed seed: the constellation must not reshuffle on every reload.
+  let seed = 20261106
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed / 2147483648
+  }
+  for (let i = 0; i < 260; i++) {
+    context.fillStyle = `rgba(233, 243, 255, ${0.35 + random() * 0.6})`
+    context.beginPath()
+    context.arc(random() * canvas.width, random() * canvas.height * 0.62, 0.35 + random() * 1.05, 0, Math.PI * 2)
+    context.fill()
+  }
+  stars.style.backgroundImage = `url(${canvas.toDataURL('image/png')})`
+  stars.dataset.built = 'true'
+}
+
+function applyEnvironment() {
+  const style = ENV.style
+  if (!style) return
+  const sky = node('sky')
+  if (sky) {
+    sky.style.background = `linear-gradient(180deg, ${style.skyTop} 0%, ${style.skyHorizon} 64%, ${mixHex(style.skyHorizon, '#ffffff', 0.08)} 100%)`
+  }
+  if (node('sky-stars')) node('sky-stars').style.opacity = String(style.starOpacity)
+  vec3FromHex(style.tint)
+  envNumbers.desat = style.desaturate
+  envNumbers.night = style.night
+  const sun = ENV.daylight?.direction
+  if (sunEntity && sun) {
+    const distance = 16000
+    sunEntity.position = point(sun[0] * distance, sun[1] * distance, sun[2] * distance)
+    sunEntity.show = ENV.daylight.elevation > -4
+    sunEntity.billboard.color = color(style.sunColor)
+    sunEntity.billboard.alpha = 0.55 + Math.min(0.45, style.sunIntensity * 0.6)
+  }
+  if (viewer) {
+    const scene = viewer.scene
+    scene.light.direction = C.Cartesian3.normalize(
+      new C.Cartesian3(-(sun?.[0] ?? 0.3), -(sun?.[1] ?? 0.4), -(sun?.[2] ?? 0.86)), new C.Cartesian3())
+    scene.light.color = color(style.sunColor)
+    scene.light.intensity = 0.25 + style.sunIntensity * 0.9
+    scene.requestRender()
+  }
+  precipitation?.set(style.precipitation, style.condition === 'cloudy' ? 0.35 : 0.7)
+}
+
+function renderEnvironmentHud() {
+  const daylight = ENV.daylight
+  if (!daylight) return
+  if (node('env-time')) node('env-time').textContent = daylight.timeLabel
+  if (node('env-date')) node('env-date').textContent = daylight.dateLabel
+  if (node('env-phase')) node('env-phase').textContent = daylight.phase
+  if (node('env-minute')) node('env-minute').value = String(daylight.minute)
+  const live = ENV.timeMode === 'live'
+  if (node('env-live')) {
+    node('env-live').setAttribute('aria-pressed', String(live))
+    node('env-live').classList.toggle('active', live)
+  }
+  if (node('env-play')) {
+    node('env-play').setAttribute('aria-pressed', String(ENV.playing))
+    node('env-play').classList.toggle('active', ENV.playing)
+  }
+  document.querySelectorAll('[data-weather]').forEach(el => {
+    const active = el.dataset.weather === ENV.condition
+    el.setAttribute('aria-pressed', String(active))
+    el.classList.toggle('active', active)
+  })
+  if (node('clock-note')) {
+    const mode = live ? '跟随当前' : ENV.playing ? '加速演示' : '手动时刻'
+    node('clock-note').textContent = `站址时间 ${daylight.timeLabel} ${daylight.phase} · ${WEATHER_TEXT[ENV.condition]}（示意）· ${mode}`
+  }
+}
+
+const WEATHER_TEXT = { clear: '晴', cloudy: '阴', rain: '雨', snow: '雪' }
+
+function publishEnvironment() {
+  ENV.daylight = daylightAt(ENV.timestamp, siteLocation())
+  ENV.style = environmentStyle(ENV.daylight, ENV.condition)
+  applyEnvironment()
+  renderEnvironmentHud()
+}
+
+function restartEnvironmentTimer() {
+  if (envTimer) clearTimeout(envTimer)
+  envTimer = undefined
+  if (ENV.timeMode === 'live' || ENV.playing) {
+    envTimer = setTimeout(environmentTick, ENV.playing ? SOLAR_UPDATE_MS : 20000)
+  }
+  renderEnvironmentHud()
+}
+
+let lastEnvironmentElapsed = 0
+function environmentTick() {
+  envTimer = undefined
+  const elapsed = performance.now() / 1000
+  if (ENV.timeMode === 'live') {
+    ENV.timestamp = Date.now()
+  } else if (ENV.playing) {
+    // 600x real time: a full day takes about 144 s, same pace as the twin.
+    const delta = Math.max(0, Math.min(1, elapsed - lastEnvironmentElapsed)) * 600 * 1000
+    ENV.timestamp += Math.min(ENV.remaining, delta)
+    ENV.remaining -= Math.min(ENV.remaining, delta)
+    if (ENV.remaining <= 0) ENV.playing = false
+  }
+  lastEnvironmentElapsed = elapsed
+  publishEnvironment()
+  restartEnvironmentTimer()
+}
+
+function setEnvironmentMinute(minute) {
+  ENV.timestamp = timestampAtMinute(ENV.timestamp, minute, siteLocation().timezone)
+  ENV.timeMode = 'manual'
+  ENV.playing = false
+  ENV.remaining = DAY_MS
+  publishEnvironment()
+  restartEnvironmentTimer()
+}
+
+function setEnvironmentLive() {
+  ENV.timeMode = 'live'
+  ENV.playing = false
+  ENV.remaining = DAY_MS
+  ENV.timestamp = Date.now()
+  lastEnvironmentElapsed = performance.now() / 1000
+  publishEnvironment()
+  restartEnvironmentTimer()
+}
+
+function toggleEnvironmentPlay() {
+  const next = !ENV.playing
+  ENV.timeMode = 'manual'
+  ENV.playing = next
+  if (next && ENV.remaining <= 0) ENV.remaining = DAY_MS
+  lastEnvironmentElapsed = performance.now() / 1000
+  publishEnvironment()
+  restartEnvironmentTimer()
+}
+
+function setWeatherPreset(condition) {
+  if (!WEATHER_TEXT[condition]) return
+  ENV.condition = condition
+  ENV.style = environmentStyle(ENV.daylight || daylightAt(ENV.timestamp, siteLocation()), ENV.condition)
+  applyEnvironment()
+  renderEnvironmentHud()
+}
+
+function startWaterAnimation() {
+  if (waterFrame || !ENV.animateWater) return
+  let last = performance.now()
+  let lastRender = 0
+  const step = now => {
+    waterFrame = undefined
+    if (!ENV.animateWater || !waterMaterial) return
+    const delta = Math.min(80, Math.max(0, now - last))
+    last = now
+    waterClock += delta / 1000
+    // 24 fps is enough for a slow lake drift and halves the redraw cost.
+    if (now - lastRender >= 40) {
+      lastRender = now
+      waterMaterial.uniforms.time = waterClock
+      viewer.scene.requestRender()
+    }
+    waterFrame = requestAnimationFrame(step)
+  }
+  last = performance.now()
+  waterFrame = requestAnimationFrame(step)
+}
+
+function stopWaterAnimation() {
+  if (waterFrame) cancelAnimationFrame(waterFrame)
+  waterFrame = undefined
+  if (waterMaterial) waterMaterial.uniforms.time = 0
+}
+
+/** Board face: 0.1 m ticks, 0.5 m labels, a water band and a reading line. */
+function gaugeTexture(level) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 1024
+  const context = canvas.getContext('2d')
+  const top = 680.8, bottom = 673.6
+  const y = value => 24 + (top - value) / (top - bottom) * (canvas.height - 48)
+  context.fillStyle = '#e8ebe3'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.fillStyle = 'rgba(70, 142, 152, 0.55)'
+  context.fillRect(0, y(level), canvas.width, canvas.height - y(level))
+  context.strokeStyle = '#2f3b3d'
+  context.lineWidth = 2
+  context.strokeRect(1, 1, canvas.width - 2, canvas.height - 2)
+  context.font = '600 26px sans-serif'
+  context.textAlign = 'left'
+  context.textBaseline = 'middle'
+  for (let value = 674; value <= 680.5001; value += 0.1) {
+    const tick = y(value)
+    const major = Math.abs(value * 2 - Math.round(value * 2)) < 1e-6
+    context.strokeStyle = '#26302f'
+    context.lineWidth = major ? 3 : 1.5
+    context.beginPath()
+    context.moveTo(0, tick)
+    context.lineTo(major ? 74 : 44, tick)
+    context.stroke()
+    if (major) {
+      context.fillStyle = '#1f2b2a'
+      context.fillText(value.toFixed(1), 84, tick)
+    }
+  }
+  context.fillStyle = '#d9482f'
+  context.fillRect(0, y(level) - 3, canvas.width, 6)
+  // The reading lives in a fixed badge; anchoring it to the waterline collided
+  // with the tick labels at low water.
+  context.fillStyle = '#152422'
+  context.fillRect(10, 14, canvas.width - 20, 66)
+  context.fillStyle = '#f4f7f2'
+  context.font = '700 32px sans-serif'
+  context.textAlign = 'center'
+  context.fillText(`${level.toFixed(2)} m`, canvas.width / 2, 50)
+  context.textAlign = 'left'
+  return canvas
+}
+
+function updateGauge(level) {
+  if (!gauge || !Number.isFinite(level)) return
+  if (gaugeLevel !== null && Math.abs(gaugeLevel - level) < 0.005) return
+  gaugeLevel = level
+  gauge.plane.material = new C.ImageMaterialProperty({ image: gaugeTexture(level), color: C.Color.WHITE })
+  if (gaugeLabel) gaugeLabel.label.text = `示意水尺 ${level.toFixed(2)} m`
+}
+
+/**
+ * The board stands in the lake just upstream of the dam, so the reading is the
+ * model water surface. It is an illustration of a gauge, not an installed one.
+ * Two planes instead of a box: box UVs left the back face untraceable, whereas a
+ * plane keeps one clean printed face and a plain concrete back.
+ */
+function registerGauge() {
+  const dam = meta.objects.find(entry => entry.id === 'dam')
+  if (!dam) return
+  const upstream = meta.pool_side?.upstream || [0, 1]
+  const gx = dam.x + upstream[0] * 26
+  const gy = dam.y + upstream[1] * 26
+  const faceHeight = (680.8 + 673.6) / 2
+  const position = point(gx, gy, faceHeight)
+  // Build the board basis explicitly (X width, Y up, Z normal facing downstream).
+  // Heading/pitch/roll left the plane edge-on; a basis matrix is unambiguous.
+  const normal = C.Cartesian3.normalize(new C.Cartesian3(-upstream[0], -upstream[1], 0), new C.Cartesian3())
+  const up = new C.Cartesian3(0, 0, 1)
+  const right = C.Cartesian3.normalize(C.Cartesian3.cross(up, normal, new C.Cartesian3()), new C.Cartesian3())
+  const boardUp = C.Cartesian3.cross(normal, right, new C.Cartesian3())
+  const orientationFor = direction => {
+    const basis = C.Cartesian3.clone(direction, new C.Cartesian3())
+    const side = C.Cartesian3.normalize(C.Cartesian3.cross(up, basis, new C.Cartesian3()), new C.Cartesian3())
+    const vertical = C.Cartesian3.cross(basis, side, new C.Cartesian3())
+    const local = C.Matrix4.fromColumnMajorArray([
+      side.x, side.y, side.z, 0,
+      vertical.x, vertical.y, vertical.z, 0,
+      basis.x, basis.y, basis.z, 0,
+      0, 0, 0, 1,
+    ])
+    const world = C.Matrix4.multiply(C.Transforms.eastNorthUpToFixedFrame(position), local, new C.Matrix4())
+    return C.Quaternion.fromRotationMatrix(C.Matrix4.getMatrix3(world, new C.Matrix3()))
+  }
+  const orientation = orientationFor(normal)
+  const back = orientationFor(C.Cartesian3.negate(normal, new C.Cartesian3()))
+  const dimensions = new C.Cartesian2(1.6, 7.2)
+  gaugeLevel = meta.lake_surface_m
+  gauge = viewer.entities.add({
+    position,
+    orientation,
+    plane: {
+      plane: new C.Plane(C.Cartesian3.UNIT_Z, 0),
+      dimensions,
+      material: new C.ImageMaterialProperty({ image: gaugeTexture(gaugeLevel), color: C.Color.WHITE }),
+    },
+  })
+  viewer.entities.add({
+    position,
+    orientation: back,
+    plane: {
+      plane: new C.Plane(C.Cartesian3.UNIT_Z, -0.03),
+      dimensions,
+      material: C.Color.fromCssColorString('#8b8f85'),
+    },
+  })
+  // Separate label above the board: a label on the box itself is hidden behind
+  // the board face once the gauge view moves close.
+  gaugeLabel = viewer.entities.add({
+    position: point(gx, gy, 681.6),
+    label: {
+      text: `示意水尺 ${gaugeLevel.toFixed(2)} m`,
+      font: '13px sans-serif', fillColor: color('#f2f7f4'), outlineColor: color('#0b2734'), outlineWidth: 3,
+      style: C.LabelStyle.FILL_AND_OUTLINE, pixelOffset: new C.Cartesian2(0, -14),
+      showBackground: true, backgroundColor: color('#0b2734c9'),
+      distanceDisplayCondition: new C.DistanceDisplayCondition(0, 320),
+    },
+  })
+  views.gauge = { target: [gx, gy, 677.2], heading: 218, pitch: -6, range: 24 }
+}
+
+function initEnvironment() {
+  buildStarfield()
+  gradeStage = viewer.scene.postProcessStages.add(new C.PostProcessStage({
+    fragmentShader: `
+      uniform sampler2D colorTexture;
+      uniform vec3 uTint;
+      uniform float uDesat;
+      uniform float uNight;
+      in vec2 v_textureCoordinates;
+      void main() {
+        vec4 color = texture(colorTexture, v_textureCoordinates);
+        vec3 rgb = color.rgb;
+        float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
+        rgb = mix(rgb, vec3(lum), uDesat);
+        rgb *= uTint;
+        rgb += vec3(0.004, 0.010, 0.022) * uNight;
+        out_FragColor = vec4(rgb, color.a);
+      }`,
+    uniforms: {
+      uTint: () => envTint,
+      uDesat: () => envNumbers.desat,
+      uNight: () => envNumbers.night,
+    },
+  }))
+  sunEntity = viewer.entities.add({
+    position: point(0, 0, 16000),
+    billboard: {
+      image: sunGlowImage(), width: 120, height: 120,
+      color: color('#fff3d6'), show: false,
+    },
+    show: false,
+  })
+  precipitation = createPrecipitation(node('precipitation'))
+  registerGauge()
+  publishEnvironment()
+  startWaterAnimation()
+  // Opt-in handle used by the browser acceptance script; it exposes no data.
+  if (new URLSearchParams(location.search).has('debug')) window.__sceneDebug = { viewer, meta, ENV }
+}
+
+function bindEnvironmentEvents() {
+  node('env-minute')?.addEventListener('input', event => {
+    const minute = Number(event.target.value)
+    if (Number.isFinite(minute)) setEnvironmentMinute(minute)
+  })
+  node('env-live')?.addEventListener('click', setEnvironmentLive)
+  node('env-play')?.addEventListener('click', toggleEnvironmentPlay)
+  document.querySelectorAll('[data-weather]').forEach(el => {
+    el.addEventListener('click', () => setWeatherPreset(el.dataset.weather))
+  })
+  node('env-water')?.addEventListener('change', event => {
+    ENV.animateWater = Boolean(event.target.checked)
+    if (ENV.animateWater) startWaterAnimation()
+    else stopWaterAnimation()
+    viewer.scene.requestRender()
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopWaterAnimation()
+    else if (ENV.animateWater) startWaterAnimation()
+  })
+}
+
 
 /** Downscale the ortho before upload when the GPU cannot take 8192². */
 function fitImage(image, limit) {
@@ -866,6 +1312,8 @@ async function start() {
   rebuildWater(meta.lake_surface_m)
   setView('overview', true)
   bindEvents()
+  initEnvironment()
+  bindEnvironmentEvents()
 
   // The first requested render can finish before expensive geometry is ready.
   // Never leave an invisible overlay consuming pointer events while it settles.

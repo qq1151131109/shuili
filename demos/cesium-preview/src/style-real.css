@@ -102,8 +102,55 @@ h1 .brand-real {
 #scene canvas:active { cursor: grabbing; }
 
 /* The bounded data block floats over a soft sky gradient; a flat colour made the
-   terrain rim read as a table edge. */
-#scene { background: linear-gradient(180deg, #6d8898 0%, #8fa8b4 42%, #b9cad1 78%, #cfdbdf 100%); }
+   terrain rim read as a table edge. The gradient now lives in its own layer so the
+   time-of-day script can repaint it without touching terrain pixels. */
+#sky {
+  position: fixed; inset: 0; z-index: 0;
+  background: linear-gradient(180deg, #6d8898 0%, #8fa8b4 42%, #b9cad1 78%, #cfdbdf 100%);
+  transition: background .8s linear;
+}
+#sky-stars {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0;
+  background-position: center; background-size: cover;
+  transition: opacity 1.2s linear;
+}
+#scene { position: relative; z-index: 1; background: transparent; }
+#precipitation {
+  position: fixed; inset: 0; z-index: 2; width: 100%; height: 100%;
+  pointer-events: none;
+}
+
+/* Environment panel: clock, 24 h scrub, weather presets. */
+.env-panel { width: 300px; }
+.env-panel h3 { margin: 0 0 10px; font-size: 13px; font-weight: 500; }
+.env-clock { display: flex; align-items: baseline; gap: 8px; margin-bottom: 9px; }
+.env-clock strong { font-size: 23px; font-weight: 500; letter-spacing: .5px; }
+.env-clock span { color: var(--muted); font-size: 11px; }
+.env-clock em {
+  margin-left: auto; font-style: normal; font-size: 11px; color: var(--real);
+  border: 1px solid #a6ddc935; border-radius: 3px; padding: 2px 7px;
+}
+.env-range { display: grid; gap: 6px; font-size: 11px; color: var(--muted); }
+.env-range input { width: 100%; accent-color: #8fd3e8; }
+.env-row { display: flex; gap: 8px; margin: 9px 0 12px; }
+.env-row button, .env-weather button {
+  border: 1px solid #c1dbe52a; border-radius: 4px; background: #c4e1ef0a;
+  color: #d5e5ec; padding: 6px 8px; font-size: 11.5px;
+}
+.env-row button { flex: 1; }
+.env-row button:hover, .env-weather button:hover { background: #c4e1ef18; }
+.env-row button.active, .env-weather button.active {
+  background: #7bc4da2e; border-color: #9cd8e780; color: #fff;
+}
+.env-weather { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.env-weather .env-label { width: 100%; font-size: 11px; color: var(--muted); }
+.env-weather button { flex: 1 1 0; min-width: 42px; }
+.env-check { display: flex; align-items: center; gap: 7px; margin: 12px 0 8px; font-size: 11.5px; }
+.env-note { margin: 0; font-size: 10.5px; line-height: 1.7; color: #91adbc; }
+
+@media (max-width: 1000px) {
+  .env-panel { width: 276px; }
+}
 
 /* Opening a detail scrolls the aside; without a pinned header the title disappeared
    under the topbar and the panel looked clipped. */

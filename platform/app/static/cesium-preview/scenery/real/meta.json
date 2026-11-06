@@ -3,6 +3,7 @@
   "site": "Barrage de Rossens / Lac de la Gruy\u00e8re",
   "site_zh": "\u7f57\u6851\u5927\u575d \u00b7 \u683c\u5415\u8036\u5c14\u6e56",
   "region": "Sarine, Canton de Fribourg, Switzerland",
+  "timezone": "Europe/Zurich",
   "center": {
     "lat": 46.718352,
     "lon": 7.111812

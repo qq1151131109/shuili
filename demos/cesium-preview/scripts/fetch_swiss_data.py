@@ -32,6 +32,9 @@ SITE = {
     'name': 'Barrage de Rossens / Lac de la Gruyère',
     'name_zh': '罗桑大坝 · 格吕耶尔湖',
     'region': 'Sarine, Canton de Fribourg, Switzerland',
+    # Used by the page clock/solar model; the viewer must not fall back to the
+    # laptop timezone when the site is in another one.
+    'timezone': 'Europe/Zurich',
     'dam_lat': 46.7183517,
     'dam_lon': 7.1118116,
     'half_m': 1100.0,
@@ -325,6 +328,7 @@ def main():
         'site': SITE['name'],
         'site_zh': SITE['name_zh'],
         'region': SITE['region'],
+        'timezone': SITE['timezone'],
         'center': {'lat': round(centre_lat, 6), 'lon': round(centre_lon, 6)},
         'bbox': [round(v, 2) for v in bbox],
         'crs': 'EPSG:2056 (LV95); local ENU anchored at the mosaic centre, grid convergence < 0.3°',

@@ -10,7 +10,10 @@
   <title>水库管理平台 · 数字孪生（真实公开数据）</title>
 </head>
 <body data-site="real">
+  <div id="sky" aria-hidden="true"></div>
+  <div id="sky-stars" aria-hidden="true"></div>
   <main id="scene" aria-label="瑞士罗桑大坝真实公开数据三维场景，可拖动旋转和缩放"></main>
+  <canvas id="precipitation" aria-hidden="true"></canvas>
 
   <header class="topbar">
     <div class="brand">
@@ -54,15 +57,24 @@
 
   <footer class="bottom-bar">
     <div class="toolbar glass">
-      <nav class="views" aria-label="预设镜头"><span class="toolbar-label">视角</span><button type="button" class="view active" data-view="overview" aria-pressed="true">全景</button><button type="button" class="view" data-view="dam" aria-pressed="false">大坝</button><button type="button" class="view" data-view="lake" aria-pressed="false">库区</button></nav>
+      <nav class="views" aria-label="预设镜头"><span class="toolbar-label">视角</span><button type="button" class="view active" data-view="overview" aria-pressed="true">全景</button><button type="button" class="view" data-view="dam" aria-pressed="false">大坝</button><button type="button" class="view" data-view="lake" aria-pressed="false">库区</button><button type="button" class="view" data-view="gauge" aria-pressed="false">水尺</button></nav>
       <div class="water-control"><div class="water-heading"><label for="water-level">模型水面</label><output id="level-output" for="water-level">674.3 <small>m</small></output></div><input id="water-level" type="range" min="674.3" max="677.9" step="0.5" value="674.3" aria-describedby="water-note" /><p id="water-note">记录水面 674.3 m · 推演上限 677.9 m（按坝顶控制）· 非实测水位</p></div>
-      <nav class="tools" aria-label="场景工具"><button id="layers-button" class="tool" type="button" aria-expanded="false" aria-controls="layers-panel" title="图层"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></svg><span>图层</span></button><button id="help-button" class="tool" type="button" aria-expanded="false" aria-controls="help-panel" title="操作帮助"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.1"/></svg><span>帮助</span></button><button id="reset-button" class="tool" type="button" title="复位全景"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg><span>复位</span></button><button id="fullscreen-button" class="tool" type="button" aria-pressed="false" title="进入全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span id="fullscreen-label">全屏</span></button></nav>
+      <nav class="tools" aria-label="场景工具"><button id="env-button" class="tool" type="button" aria-expanded="false" aria-controls="env-panel" title="时间与环境"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></svg><span>环境</span></button><button id="layers-button" class="tool" type="button" aria-expanded="false" aria-controls="layers-panel" title="图层"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></svg><span>图层</span></button><button id="help-button" class="tool" type="button" aria-expanded="false" aria-controls="help-panel" title="操作帮助"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3v.1"/></svg><span>帮助</span></button><button id="reset-button" class="tool" type="button" title="复位全景"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg><span>复位</span></button><button id="fullscreen-button" class="tool" type="button" aria-pressed="false" title="进入全屏"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span id="fullscreen-label">全屏</span></button></nav>
     </div>
-    <div class="scene-note"><span>罗桑大坝（瑞士）· swisstopo 开放数据 · 无实时遥测</span><span>拖动旋转 · 滚轮缩放 · 右键平移 · 双击聚焦</span></div>
+    <div class="scene-note"><span id="clock-note">站址时间 --:-- · 晴（示意）· 跟随当前</span><span>罗桑大坝（瑞士）· swisstopo 开放数据 · 无实时遥测</span><span>拖动旋转 · 滚轮缩放 · 右键平移 · 双击聚焦</span></div>
   </footer>
 
+  <section id="env-panel" class="popover glass env-panel" aria-labelledby="env-title" hidden>
+    <h3 id="env-title">时间与环境</h3>
+    <div class="env-clock"><strong id="env-time">--:--</strong><span id="env-date">----</span><em id="env-phase">白昼</em></div>
+    <label class="env-range"><span>当地时刻（站址时区）</span><input id="env-minute" type="range" min="0" max="1439" step="5" value="720" aria-label="站址当地时间" /></label>
+    <div class="env-row"><button id="env-live" type="button" aria-pressed="true" class="active">跟随当前</button><button id="env-play" type="button" aria-pressed="false">播放一天</button></div>
+    <div class="env-weather" role="group" aria-label="天气效果（示意）"><span class="env-label">天气（示意）</span><button type="button" data-weather="clear" aria-pressed="true" class="active">晴</button><button type="button" data-weather="cloudy" aria-pressed="false">阴</button><button type="button" data-weather="rain" aria-pressed="false">雨</button><button type="button" data-weather="snow" aria-pressed="false">雪</button></div>
+    <label class="env-check"><input id="env-water" type="checkbox" checked /> 动态水面</label>
+    <p class="env-note">太阳位置按站址经纬度与当地时间（Europe/Zurich）计算，阴影不重投影；天气为环境效果示意，现场天气未接入。动态水面与“水尺”视角中的读数为模型水面示意，不是实测。</p>
+  </section>
   <section id="layers-panel" class="popover glass" aria-labelledby="layers-title" hidden><h3 id="layers-title">场景图层</h3><label><input type="checkbox" data-layer="terrain" checked />真实地形（swissALTI3D）</label><label><input type="checkbox" data-layer="water" checked />库面（按 swissALTI3D 推求）</label><label><input type="checkbox" data-layer="labels" checked />对象标注（影像判读）</label><p>图层仅控制本地三维表达。对象锚点为影像判读的近似位置，不是测绘控制点。</p></section>
-  <section id="help-panel" class="popover glass" aria-labelledby="help-title" hidden><h3 id="help-title">操作帮助</h3><dl><dt>左键拖动</dt><dd>绕目标旋转</dd><dt>滚轮</dt><dd>缩放</dd><dt>右键 / 中键拖动</dt><dd>平移视点</dd><dt>双击</dt><dd>聚焦地面或对象</dd><dt>键盘 1 / 2 / 3</dt><dd>切换视角</dd><dt>Esc</dt><dd>关闭详情与浮层</dd></dl><p>点选三维对象或左侧列表查看公开数据说明；复位返回全景。本页不显示实时遥测。</p></section>
+  <section id="help-panel" class="popover glass" aria-labelledby="help-title" hidden><h3 id="help-title">操作帮助</h3><dl><dt>左键拖动</dt><dd>绕目标旋转</dd><dt>滚轮</dt><dd>缩放</dd><dt>右键 / 中键拖动</dt><dd>平移视点</dd><dt>双击</dt><dd>聚焦地面或对象</dd><dt>键盘 1 / 2 / 3 / 4</dt><dd>全景 / 大坝 / 库区 / 水尺</dd><dt>Esc</dt><dd>关闭详情与浮层</dd></dl><p>点选三维对象或左侧列表查看公开数据说明；复位返回全景。本页不显示实时遥测。</p></section>
 
   <div id="dashboard-notice" class="dashboard-notice glass" role="status" hidden></div>
   <div id="loading" role="status"><div class="loader-mark" aria-hidden="true"><span></span><span></span><span></span></div><h2>正在载入真实公开数据三维场景</h2><p id="load-message">读取 swissALTI3D 地形与 SWISSIMAGE 正射影像</p><div class="loading-line"></div><p class="loading-source">罗桑大坝（瑞士）· swisstopo 开放数据 · 无实时数据</p></div>
