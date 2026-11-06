@@ -89,6 +89,25 @@ with sync_playwright() as p:
               'day_luminance': round(day_luma, 2), 'night_luminance': round(night_luma, 2),
               'night_day_ratio': round(night_luma / day_luma, 3), 'page_errors': errors}
     (out / 'report.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
+    page.get_by_role('button', name='环境', exact=True).click()
+    page.locator('#env-minute').evaluate("el => { el.value = '780'; el.dispatchEvent(new Event('input', {bubbles:true})) }")
+    page.keyboard.press('Escape')
+    page.get_by_role('button', name='全景', exact=True).click()
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(out / 'overview.png'))
+    page.get_by_role('button', name='水尺', exact=True).click()
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(out / 'gauge.png'))
+    page.get_by_role('button', name='大坝', exact=True).click()
+    page.wait_for_timeout(500)
+    box = canvas.bounding_box()
+    x, y = box['width'] * 0.55, box['height'] * 0.5
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 100, y + 25, steps=12)
+    page.mouse.up()
+    page.wait_for_timeout(500)
+    page.screenshot(path=str(out / 'oblique.png'))
     print(json.dumps(result, ensure_ascii=False))
     assert not errors
     if args.expect_daylight:

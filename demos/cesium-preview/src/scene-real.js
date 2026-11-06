@@ -2,6 +2,8 @@ import * as C from '@cesium/engine'
 import 'cesium/Build/Cesium/Widgets/widgets.css'
 import './style.css'
 import './style-real.css'
+import { partitionDamTerrain } from './dam-geometry.mjs'
+import damFace from '../public/scenery/real/dam-face.json'
 import {
   DAY_MS, SOLAR_UPDATE_MS, daylightAt, environmentStyle,
   timestampAtMinute, mixHex,
@@ -124,7 +126,7 @@ function buildSkirt(grid) {
   return { positions, uv, indices }
 }
 
-function buildTerrain(grid, holeHalf = 0) {
+function buildTerrain(grid) {
   const positions = new Float32Array(grid.length * 3)
   const uv = new Float32Array(grid.length * 2)
   const indices = new Uint32Array((count - 1) * (count - 1) * 6)
@@ -138,52 +140,14 @@ function buildTerrain(grid, holeHalf = 0) {
       uv[n++] = 1 - j / (count - 1)
     }
   }
-  // The dam face is a near-vertical heightfield: a plan-view photo draped over it
-  // stretches the crest strip into vertical streaks. Split those steep cells into
-  // a separate concrete-coloured mesh instead of sampling the ortho there.
-  const face = { positions: [], uv: [], indices: [] }
-  const level = meta.lake_surface_m
-  const dam = meta.objects.find(o => o.id === 'dam')
-  const upstream = meta.pool_side?.upstream || [0, 1]
-  const spacing = 2 * half / (count - 1)
-  const pushFace = (a, b, c) => {
-    const start = face.positions.length / 3
-    for (const vertex of [a, b, c]) face.positions.push(vertex[0], vertex[1], vertex[2])
-    face.uv.push(0, 0, 1, 0, 0, 1)
-    face.indices.push(start, start + 1, start + 2)
-  }
   for (let j = 0; j < count - 1; j++) {
     for (let i = 0; i < count - 1; i++) {
       const k = j * count + i
-      const x0 = -half + i / (count - 1) * 2 * half
-      const x1 = -half + (i + 1) / (count - 1) * 2 * half
-      const y1 = half - j / (count - 1) * 2 * half
-      const y0 = half - (j + 1) / (count - 1) * 2 * half
-      const z00 = grid[k], z10 = grid[k + 1], z01 = grid[k + count], z11 = grid[k + count + 1]
-      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
-      // The 1.2 km dam inset replaces this part of the coarse 5 km grid.
-      if (holeHalf && Math.abs(cx) < holeHalf && Math.abs(cy) < holeHalf) continue
-      const dx = cx - dam.x, dy = cy - dam.y
-      const side = dx * upstream[0] + dy * upstream[1]
-      const along = dx * (-upstream[1]) + dy * upstream[0]
-      const steep = Math.hypot(z10 - z00, z01 - z00) / spacing
-      const midZ = (z00 + z10 + z01 + z11) / 4
-      const inCorridor = Math.abs(side) < 50 && Math.abs(along) < 105
-      const isFace = inCorridor && (
-        (steep > 0.45 && midZ > level - 40 && midZ < level + 5)
-        || (steep > 0.25 && midZ > level - 75 && midZ <= level - 36
-            && Math.abs(side) < 55 && along > -110 && along < 60)
-      )
-      if (isFace) {
-        pushFace([x0, y1, z00], [x1, y1, z10], [x0, y0, z01])
-        pushFace([x1, y1, z10], [x1, y0, z11], [x0, y0, z01])
-        continue
-      }
       indices[t++] = k; indices[t++] = k + 1; indices[t++] = k + count
       indices[t++] = k + 1; indices[t++] = k + count + 1; indices[t++] = k + count
     }
   }
-  return { positions, uv, normals: smoothNormals(grid, count), indices: indices.subarray(0, t), face }
+  return partitionDamTerrain({ positions, uv, normals: smoothNormals(grid, count), indices }, damFace.polygon)
 }
 
 /**
@@ -1529,7 +1493,7 @@ async function start() {
       }`,
   }, translucent: false })
   const built = buildTerrain(field)
-  addMesh({ positions: built.positions, uv: built.uv, indices: built.indices }, new C.MaterialAppearance({
+  addMesh({ positions: built.positions, uv: built.uv, normals: built.normals, indices: built.indices }, new C.MaterialAppearance({
     material: terrainMaterial, translucent: false, flat: true, closed: false,
     faceForward: true, renderState: { cull: { enabled: false } },
   }), 'terrain', 'terrain')
