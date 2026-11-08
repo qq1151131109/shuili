@@ -126,7 +126,145 @@ function buildSkirt(grid) {
   return { positions, uv, indices }
 }
 
-function buildTerrain(grid) {
+/**
+ * 双线性取原始 DEM（1024²，约 2.15 m）。坝面单独用这块精度，不再蹭默认 384²
+ * 地形网格（一格 11.5 m，3 m 宽的坝顶陡坎完全表达不了）。
+ */
+function sampleSource(source, sourceCount, x, y) {
+  const fx = Math.max(0, Math.min(sourceCount - 1, (x + half) / (2 * half) * (sourceCount - 1)))
+  const fy = Math.max(0, Math.min(sourceCount - 1, (half - y) / (2 * half) * (sourceCount - 1)))
+  const x0 = Math.floor(fx), y0 = Math.floor(fy)
+  const x1 = Math.min(sourceCount - 1, x0 + 1), y1 = Math.min(sourceCount - 1, y0 + 1)
+  const tx = fx - x0, ty = fy - y0
+  const a = source[y0 * sourceCount + x0], b = source[y0 * sourceCount + x1]
+  const c = source[y1 * sourceCount + x0], d = source[y1 * sourceCount + x1]
+  return (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty
+}
+
+/** 局部网格法线：与 smoothNormals 同一套模糊思路，但网格尺寸独立。 */
+function localNormals(grid, nx, ny, dx, dy) {
+  const radius = 2
+  const blur = (source, horizontal) => {
+    const out = new Float32Array(nx * ny)
+    for (let j = 0; j < ny; j++) {
+      for (let i = 0; i < nx; i++) {
+        let sum = 0
+        for (let k = -radius; k <= radius; k++) {
+          const u = horizontal ? Math.min(nx - 1, Math.max(0, i + k)) : i
+          const v = horizontal ? j : Math.min(ny - 1, Math.max(0, j + k))
+          sum += source[v * nx + u]
+        }
+        out[j * nx + i] = sum / (radius * 2 + 1)
+      }
+    }
+    return out
+  }
+  const blurred = blur(blur(grid, true), false)
+  const normals = new Float32Array(nx * ny * 3)
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const left = blurred[j * nx + Math.max(0, i - 1)]
+      const right = blurred[j * nx + Math.min(nx - 1, i + 1)]
+      const north = blurred[Math.max(0, j - 1) * nx + i]
+      const south = blurred[Math.min(ny - 1, j + 1) * nx + i]
+      const gx = (right - left) / (2 * dx)
+      const gy = (north - south) / (2 * dy)
+      const length = Math.hypot(gx, gy, 1)
+      const k = (j * nx + i) * 3
+      normals[k] = -gx / length
+      normals[k + 1] = -gy / length
+      normals[k + 2] = 1 / length
+    }
+  }
+  return normals
+}
+
+/**
+ * 坝面高密度块：只覆盖坝面多边形的包围盒，按原始 DEM 每 2 m 一个采样点，
+ * 再沿多边形精确裁分。默认地形网格里那块坝面会被丢掉，由这块接替。
+ */
+function buildDamSurface(source, sourceCount) {
+  const poly = damFace.polygon
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  for (const [x, y] of poly) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+  }
+  const margin = 8
+  minX -= margin; maxX += margin; minY -= margin; maxY += margin
+  const step = 2
+  const nx = Math.ceil((maxX - minX) / step) + 1
+  const ny = Math.ceil((maxY - minY) / step) + 1
+  const dx = (maxX - minX) / (nx - 1)
+  const dy = (maxY - minY) / (ny - 1)
+  const grid = new Float32Array(nx * ny)
+  const positions = new Float32Array(nx * ny * 3)
+  const uv = new Float32Array(nx * ny * 2)
+  for (let j = 0; j < ny; j++) {
+    const y = maxY - j * dy
+    for (let i = 0; i < nx; i++) {
+      const x = minX + i * dx
+      const k = j * nx + i
+      const z = sampleSource(source, sourceCount, x, y)
+      grid[k] = z
+      positions[k * 3] = x; positions[k * 3 + 1] = y; positions[k * 3 + 2] = z
+      uv[k * 2] = i / (nx - 1); uv[k * 2 + 1] = 1 - j / (ny - 1)
+    }
+  }
+  const indices = new Uint32Array((nx - 1) * (ny - 1) * 6)
+  let t = 0
+  for (let j = 0; j < ny - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const k = j * nx + i
+      indices[t++] = k; indices[t++] = k + 1; indices[t++] = k + nx
+      indices[t++] = k + 1; indices[t++] = k + nx + 1; indices[t++] = k + nx
+    }
+  }
+  const face = partitionDamTerrain(
+    { positions, uv, normals: localNormals(grid, nx, ny, dx, dy), indices },
+    poly,
+  ).face
+  return withBoundarySkirt(face, 6)
+}
+
+/**
+ * 给坝面边界加一圈下垂裙边。粗网格挖出的洞和这块细网格在边界上高度不同
+ * （粗网格把陡坎插值成斜坡），侧面看会露出一条缝，缝后面就是库面水色。
+ * 裙边把缝堵成同一材质。
+ */
+function withBoundarySkirt(face, depth) {
+  const positions = face.positions
+  const normals = face.normals
+  const uv = face.uv
+  const edges = new Map()
+  const key = index => `${positions[index * 3].toFixed(3)},${positions[index * 3 + 1].toFixed(3)},${positions[index * 3 + 2].toFixed(3)}`
+  for (let i = 0; i < face.indices.length; i += 3) {
+    for (let e = 0; e < 3; e++) {
+      const a = face.indices[i + e], b = face.indices[i + (e + 1) % 3]
+      const ka = key(a), kb = key(b)
+      const id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`
+      const hit = edges.get(id)
+      if (hit) hit.count++
+      else edges.set(id, { count: 1, a, b })
+    }
+  }
+  for (const { count, a, b } of edges.values()) {
+    if (count !== 1) continue
+    const bottom = [a, b].map(index => {
+      const x = positions[index * 3], y = positions[index * 3 + 1], z = positions[index * 3 + 2]
+      const nx = normals[index * 3], ny = normals[index * 3 + 1], nz = normals[index * 3 + 2]
+      const start = positions.length / 3
+      positions.push(x, y, z - depth)
+      normals.push(nx, ny, nz)
+      uv.push(0, 0)
+      return start
+    })
+    face.indices.push(a, b, bottom[1], a, bottom[1], bottom[0])
+  }
+  return face
+}
+
+function buildTerrain(grid, source, sourceCount) {
   const positions = new Float32Array(grid.length * 3)
   const uv = new Float32Array(grid.length * 2)
   const indices = new Uint32Array((count - 1) * (count - 1) * 6)
@@ -147,7 +285,12 @@ function buildTerrain(grid) {
       indices[t++] = k + 1; indices[t++] = k + count + 1; indices[t++] = k + count
     }
   }
-  return partitionDamTerrain({ positions, uv, normals: smoothNormals(grid, count), indices }, damFace.polygon)
+  const split = partitionDamTerrain({ positions, uv, normals: smoothNormals(grid, count), indices }, damFace.polygon)
+  // 粗网格切出来的坝面只有 11.5 m 精度：坝顶那条 3 m 宽的坎会被切成一排锯齿。
+  // 用原始 DEM 重采样的高密度块替换它（粗网格的洞保持不变，两块边界同在水下/坝脚）。
+  const surface = buildDamSurface(source, sourceCount)
+  if (surface && surface.positions.length) split.face = surface
+  return split
 }
 
 /**
@@ -249,6 +392,9 @@ function lakeMesh(grid, n, level) {
       const x1 = -half + (i + 1) / (n - 1) * 2 * half
       const y0 = half - (j + 1) / (n - 1) * 2 * half
       const y1 = half - j / (n - 1) * 2 * half
+      // 只要有一个角被填充到就整格输出，水面会越过上游切割线约一格（4 m），
+      // 在坝顶细网格上露出成几个蓝色小点。格心再过一次同一条切割线。
+      if (((x0 + x1) / 2 - dam.x) * upstream[0] + ((y0 + y1) / 2 - dam.y) * upstream[1] < axisOffset) continue
       const corners = {
         a: [x0, y1, grid[k]], b: [x1, y1, grid[k + 1]],
         c: [x0, y0, grid[k + n]], d: [x1, y0, grid[k + n + 1]],
@@ -633,6 +779,10 @@ function bindEvents() {
   // browsers deliver as ctrl+wheel) found no handler and zoom did nothing at
   // all, while the twin's OrbitControls binds the raw wheel event and worked.
   const ZOOM_RATE = 0.0009
+  // Trackpads send dozens of 1–5 px events per flick, so the notch rate barely
+  // moves the camera. Measured against the twin with the same 10 × 10 px wheel:
+  // about 40% closer there, which needs ~5× the per-pixel rate.
+  const ZOOM_RATE_TRACKPAD = 0.005
   // A mouse notch is one big delta (~100 px) while a trackpad sends dozens of
   // 1–5 px events; capping a single event keeps the notch ~5% (OrbitControls'
   // dolly) and lets small trackpad deltas accumulate instead of jumping.
@@ -640,10 +790,12 @@ function bindEvents() {
     const amount = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
     if (!Number.isFinite(amount) || amount === 0) return
     event.preventDefault()
-    const step = Math.max(-60, Math.min(60, amount))
+    const notched = Math.abs(amount) >= 40
+    const step = notched ? Math.max(-60, Math.min(60, amount)) : amount
+    const rate = notched ? ZOOM_RATE : ZOOM_RATE_TRACKPAD
     // Far cap ~2× the widest preset (lake 1650 m): beyond that the 2 km site
     // shrinks to a postage stamp, which the twin's 1200 m cap never allows.
-    orbit.range = Math.max(20, Math.min(3200, orbit.range * Math.exp(step * ZOOM_RATE)))
+    orbit.range = Math.max(20, Math.min(3200, orbit.range * Math.exp(step * rate)))
     applyOrbit()
     viewer.scene.requestRender()
   }, { passive: false })
@@ -1480,7 +1632,7 @@ async function start() {
         return m;
       }`,
   }, translucent: false })
-  const built = buildTerrain(field)
+  const built = buildTerrain(field, stored, target)
   addMesh({ positions: built.positions, uv: built.uv, normals: built.normals, indices: built.indices }, new C.MaterialAppearance({
     material: terrainMaterial, translucent: false, flat: true, closed: false,
     faceForward: true, renderState: { cull: { enabled: false } },
