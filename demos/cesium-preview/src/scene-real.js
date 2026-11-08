@@ -367,9 +367,13 @@ function rebuildWater(level) {
  * the dam face), then re-stated here as a clean 6 m ribbon along the detected
  * centreline. Simplified representation, not a road survey.
  */
-function buildCrestRoad(points, width) {
+function buildCrestRoad(points, width, heightAt) {
   const positions = [], uv = [], indices = []
   const halfWidth = width / 2
+  // 坝顶是一条很窄的陡坎：把 6 m 宽的平板硬抬到中心线高度，靠上游的边会悬空
+  // 3–4 m，屏幕空间里看就是一排白色尖刺。两侧顶点各自贴一次地面，并限制最大
+  // 下沉 0.8 m，避免路带顺着上游立面垂下去。
+  const edgeHeight = (x, y, z) => Math.max(z - 0.8, Math.min(z + 0.32, heightAt(x, y) + 0.32))
   for (let i = 0; i < points.length; i++) {
     const prev = points[Math.max(0, i - 1)], next = points[Math.min(points.length - 1, i + 1)]
     let tx = next[0] - prev[0], ty = next[1] - prev[1]
@@ -377,8 +381,10 @@ function buildCrestRoad(points, width) {
     tx /= length; ty /= length
     const nx = -ty, ny = tx
     const [x, y, z] = points[i]
-    positions.push(x + nx * halfWidth, y + ny * halfWidth, z + 0.32)
-    positions.push(x - nx * halfWidth, y - ny * halfWidth, z + 0.32)
+    const leftX = x + nx * halfWidth, leftY = y + ny * halfWidth
+    const rightX = x - nx * halfWidth, rightY = y - ny * halfWidth
+    positions.push(leftX, leftY, edgeHeight(leftX, leftY, z))
+    positions.push(rightX, rightY, edgeHeight(rightX, rightY, z))
     uv.push(0, i / (points.length - 1), 1, i / (points.length - 1))
     if (i < points.length - 1) {
       const k = i * 2
@@ -659,18 +665,25 @@ function bindEvents() {
   const endDrag = () => { drag = null; canvas.style.cursor = 'grab' }
   handler.setInputAction(endDrag, C.ScreenSpaceEventType.MIDDLE_UP)
   handler.setInputAction(endDrag, C.ScreenSpaceEventType.RIGHT_UP)
-  // Cesium passes the wheel delta as the action argument, not event.delta.
-  handler.setInputAction(delta => {
-    const amount = Number(delta)
+  // Wheel zoom is bound to the raw event instead of Cesium's WHEEL action.
+  // Cesium looks the action up by modifier keys, so a Mac trackpad pinch (which
+  // browsers deliver as ctrl+wheel) found no handler and zoom did nothing at
+  // all, while the twin's OrbitControls binds the raw wheel event and worked.
+  const ZOOM_RATE = 0.0009
+  // A mouse notch is one big delta (~100 px) while a trackpad sends dozens of
+  // 1–5 px events; capping a single event keeps the notch ~5% (OrbitControls'
+  // dolly) and lets small trackpad deltas accumulate instead of jumping.
+  canvas.addEventListener('wheel', event => {
+    const amount = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
     if (!Number.isFinite(amount) || amount === 0) return
-    // ~5% per notch (OrbitControls dolly is 0.95 per wheel notch); the old
-    // 0.0015 rate stepped ~8% and felt jumpy next to the twin. The far cap is
-    // ~2× the widest preset (lake 1650 m): beyond that the 2 km site shrinks to
-    // a postage stamp, which the twin's 1200 m cap never allows.
-    orbit.range = Math.max(20, Math.min(3200, orbit.range * Math.exp(-amount * 0.0009)))
+    event.preventDefault()
+    const step = Math.max(-60, Math.min(60, amount))
+    // Far cap ~2× the widest preset (lake 1650 m): beyond that the 2 km site
+    // shrinks to a postage stamp, which the twin's 1200 m cap never allows.
+    orbit.range = Math.max(20, Math.min(3200, orbit.range * Math.exp(step * ZOOM_RATE)))
     applyOrbit()
     viewer.scene.requestRender()
-  }, C.ScreenSpaceEventType.WHEEL)
+  }, { passive: false })
   handler.setInputAction(event => {
     const object = pickObject(event.position)
     if (object) { focusObject(object.id); return }
@@ -1547,7 +1560,7 @@ async function start() {
       }
     }
     dense.push(road[road.length - 1])
-    addMesh(buildCrestRoad(dense, meta.dam_crest_width_m || 6), crestRoadAppearance(), 'terrain')
+    addMesh(buildCrestRoad(dense, meta.dam_crest_width_m || 6, groundAt), crestRoadAppearance(), 'terrain')
   }
 
   registerObjects()
