@@ -35,11 +35,11 @@ export function environmentStyle(weather = {}, daylight = null) {
   return {
     night: nightFactor > 0.5, day, nightFactor, twilight, cloudCover, sunDirection: direction.toArray(),
     top, horizon, fog, sun, sunIntensity: direct * 3,
-    ambient: 0.95 + day * (1.05 - cloud * 0.15),
-    fill: 0.42 + day * 0.23, lampFactor: smooth(0.05, 0.95, 1 - day) * (0.45 + nightFactor * 0.55),
+    ambient: 0.45 + day * (0.62 - cloud * 0.10),
+    fill: 0.28 + day * 0.14, lampFactor: smooth(0.05, 0.95, 1 - day) * (0.45 + nightFactor * 0.55),
     sunVisibility: direct, cloudBrightness: 0.14 + day * 0.62,
-    fogNear: THREE.MathUtils.lerp(680, 320, cloud * (precipitation === 'none' ? 0.35 : 1)),
-    fogFar: THREE.MathUtils.lerp(2400, 1450, cloud * (precipitation === 'none' ? 0.35 : 1)),
+    fogNear: THREE.MathUtils.lerp(1400, 620, cloud * (precipitation === 'none' ? 0.35 : 1)),
+    fogFar: THREE.MathUtils.lerp(5200, 2600, cloud * (precipitation === 'none' ? 0.35 : 1)),
     precipitation, intensity, wind: Math.max(0, Math.min(80, weather.windSpeed || 0)),
   }
 }

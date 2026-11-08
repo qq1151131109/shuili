@@ -276,7 +276,7 @@ const canvasState = reactive({
     dpr: initialQuality.dpr,
     outputColorSpace: SRGBColorSpace,
     toneMapping: ACESFilmicToneMapping,
-    toneMappingExposure: 0.98,
+    toneMappingExposure: 0.82,
     shadowMapType: PCFSoftShadowMap,
 })
 
@@ -284,7 +284,7 @@ const viewExposure = ref('auto')
 // 只调渲染曝光，不改太阳、天气、相机、现场读数或回放时间。
 watch(() => [viewExposure.value, daylight.value?.daylightFactor], ([mode, day]) => {
     const daylightFactor = Number.isFinite(day) ? Math.max(0, Math.min(1, day)) : 1
-    canvasState.toneMappingExposure = mode === 'original' ? 0.98 : mode === 'bright' ? 1.7 : 0.98 + (1 - daylightFactor) * 0.52
+    canvasState.toneMappingExposure = mode === 'original' ? 0.82 : mode === 'bright' ? 1.5 : 0.82 + (1 - daylightFactor) * 0.46
 }, { immediate: true })
 
 const BASE_RAIN = 0
