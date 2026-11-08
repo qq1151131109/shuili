@@ -26,7 +26,7 @@ export const SITE_CONFIG = {
     // 3D Tiles 读取链路；它们不是航拍/测绘成果，页面必须标注“合成”。
     // selected 为空串时使用程序化示意地形；现场接入真实模型时把 options 换成自己的地址。
     baseLayer: {
-        selected: '3dgs',
+        selected: 'tiles',
         options: [
             {
                 id: '3dgs',
