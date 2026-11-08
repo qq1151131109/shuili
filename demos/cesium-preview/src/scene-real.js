@@ -361,48 +361,11 @@ function rebuildWater(level) {
   viewer.scene.requestRender()
 }
 
-/**
- * The crest road is the brightest strip in the ortho. It is painted concrete in
- * the albedo (otherwise the plan-view strip stretches into vertical streaks down
- * the dam face), then re-stated here as a clean 6 m ribbon along the detected
- * centreline. Simplified representation, not a road survey.
- */
-function buildCrestRoad(points, width, heightAt) {
-  const positions = [], uv = [], indices = []
-  const halfWidth = width / 2
-  // 坝顶是一条很窄的陡坎：把 6 m 宽的平板硬抬到中心线高度，靠上游的边会悬空
-  // 3–4 m，屏幕空间里看就是一排白色尖刺。两侧顶点各自贴一次地面，并限制最大
-  // 下沉 0.8 m，避免路带顺着上游立面垂下去。
-  const edgeHeight = (x, y, z) => Math.max(z - 0.8, Math.min(z + 0.32, heightAt(x, y) + 0.32))
-  for (let i = 0; i < points.length; i++) {
-    const prev = points[Math.max(0, i - 1)], next = points[Math.min(points.length - 1, i + 1)]
-    let tx = next[0] - prev[0], ty = next[1] - prev[1]
-    const length = Math.hypot(tx, ty) || 1
-    tx /= length; ty /= length
-    const nx = -ty, ny = tx
-    const [x, y, z] = points[i]
-    const leftX = x + nx * halfWidth, leftY = y + ny * halfWidth
-    const rightX = x - nx * halfWidth, rightY = y - ny * halfWidth
-    positions.push(leftX, leftY, edgeHeight(leftX, leftY, z))
-    positions.push(rightX, rightY, edgeHeight(rightX, rightY, z))
-    uv.push(0, i / (points.length - 1), 1, i / (points.length - 1))
-    if (i < points.length - 1) {
-      const k = i * 2
-      indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2)
-    }
-  }
-  return { positions, uv, indices }
-}
-
-function crestRoadAppearance() {
-  // A custom st-based shader on this small ribbon made Cesium paint long vertical
-  // streaks across the dam face, so the road is a plain light concrete colour.
-  return new C.MaterialAppearance({
-    material: daylightSolid('#9d9d95'),
-    translucent: false, flat: true, closed: false,
-    faceForward: true, renderState: { cull: { enabled: false } },
-  })
-}
+// 坝顶道路带曾经在这里生成：沿自动判读的坝顶线拉一条 6 m 宽的浅色带状面。
+// 默认地形网格是 384²（一格约 11.5 m），而坝顶陡坎只有 2–4 m 宽，沿路采高程必然
+// 跨过这条陡坎：最近邻取样得到整段跳变、双线性取样得到斜坡，两种画法在屏幕空间
+// 都是坝顶一排白色尖刺/斜刺。与其用更假的几何去盖，不如把坝顶交给坝面材质和正射
+// 影像本身（见 public/scenery/real/dam-face.json 的上下游外扩）。
 
 let highlight
 function clearHighlight() {
@@ -747,6 +710,7 @@ function groundAt(x, y) {
   const row = Math.max(0, Math.min(count - 1, Math.round((half - y) / (2 * half) * (count - 1))))
   return field[row * count + col]
 }
+
 
 function guardCamera() {
   const local = C.Matrix4.multiplyByPoint(inverseFrame, viewer.camera.positionWC, new C.Cartesian3())
@@ -1535,33 +1499,6 @@ async function start() {
     translucent: false, flat: true, closed: false,
     renderState: { cull: { enabled: false } },
   }), 'terrain')
-
-  if (Array.isArray(meta.dam_crest) && meta.dam_crest.length > 1) {
-    // The recorded crest z is a smoothed image reading (up to ~23 m off the DEM on
-    // the steep face), so snap it to the terrain and smooth the polyline; otherwise
-    // the ribbon floats and its quads cross into the face as teeth.
-    const road = meta.dam_crest.map(point => [point[0], point[1], groundAt(point[0], point[1])])
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 1; i < road.length - 1; i++) {
-        road[i] = [(road[i - 1][0] + 2 * road[i][0] + road[i + 1][0]) / 4,
-          (road[i - 1][1] + 2 * road[i][1] + road[i + 1][1]) / 4, road[i][2]]
-      }
-    }
-    // Resample to ~2 m so the ribbon follows the arc instead of spanning polygons
-    // that cross each other on the tight bends.
-    const dense = []
-    for (let i = 0; i < road.length - 1; i++) {
-      const a = road[i], b = road[i + 1]
-      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2))
-      for (let k = 0; k < steps; k++) {
-        const t = k / steps
-        const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t
-        dense.push([x, y, groundAt(x, y)])
-      }
-    }
-    dense.push(road[road.length - 1])
-    addMesh(buildCrestRoad(dense, meta.dam_crest_width_m || 6, groundAt), crestRoadAppearance(), 'terrain')
-  }
 
   registerObjects()
   // The public DEM stores a flat water surface, not bathymetry, so lowering the
