@@ -15,6 +15,13 @@ const bare = params.get('bare') === '1' && window.parent !== window
 
 if (embedded || bare) {
   const post = (message) => window.parent.postMessage(message, location.origin)
+  const request = (view) => window.dispatchEvent(new CustomEvent('reservoir:view', { detail: { view } }))
+  // 平台 HUD 的按钮名与实景机位名的对应关系。上游水尺就是库内的示意水尺，
+  // 下游水尺落到坝下尾水河段；其余按钮与实景自己的视角/巡航一一对应。
+  const VIEWS = {
+    reset: 'overview', overview: 'overview', level: 'gauge', tailwater: 'tailwater',
+    cruise: 'cruise', 'cruise-off': 'cruise-off',
+  }
 
   // 捕获阶段先于场景自己的 Esc 处理：有浮层/对象详情打开时，这一次 Esc 只关浮层，
   // 不退出大屏。场景把浮层收起后不阻止冒泡，所以必须抢在它前面判断。
@@ -24,14 +31,17 @@ if (embedded || bare) {
     post({ type: 'ros:exit-screen' })
   }, true)
 
-  // 平台 HUD 的「复位视角」转发到这里：回到实景自己的全景机位。
+  // 平台 HUD 的视角/巡航请求转发给场景，场景自己的交互照常优先。
   window.addEventListener('message', (event) => {
     if (event.origin !== location.origin || event.source !== window.parent) return
     const data = event.data
-    if (data?.type === 'ros:view' && (data.view === 'reset' || data.view === 'overview')) {
-      document.querySelector('[data-view="overview"]')?.click()
-    }
+    if (data?.type !== 'ros:view') return
+    const view = VIEWS[String(data.view || '')]
+    if (view) request(view)
   })
+
+  // 场景就绪后回报父窗口：父窗口据此把当前巡航状态补发给刚挂载的场景。
+  window.addEventListener('reservoir:ready', () => post({ type: 'ros:scene-ready' }))
 }
 
 if (embedded) {

@@ -703,6 +703,28 @@ function stopFlight() {
   orbitAnimation = undefined
 }
 
+let cruiseFrame
+/** 平台 HUD 的「场景巡航」：绕坝慢速转；任何直接输入都会停，并回报父窗口。 */
+function startCruise() {
+  if (cruiseFrame) return
+  const step = () => {
+    orbit.heading = (orbit.heading + 0.16) % 360
+    applyOrbit()
+    viewer.scene.requestRender()
+    cruiseFrame = requestAnimationFrame(step)
+  }
+  cruiseFrame = requestAnimationFrame(step)
+}
+
+function stopCruise(notify = true) {
+  if (!cruiseFrame) return
+  cancelAnimationFrame(cruiseFrame)
+  cruiseFrame = undefined
+  if (notify && window.parent !== window) {
+    window.parent.postMessage({ type: 'ros:cruise', on: false }, location.origin)
+  }
+}
+
 function pickGround(position) {
   const ray = viewer.camera.getPickRay(position)
   if (!ray) return undefined
@@ -759,6 +781,7 @@ let views = {
 function setView(name, initial = false) {
   const view = views[name]
   if (!view) return
+  stopCruise()
   clearHighlight()
   animateOrbit({
     target: point(...view.target),
@@ -821,6 +844,7 @@ const FOCUS = {
 function focusObject(id) {
   const object = objects[id]
   if (!object) return
+  stopCruise()
   const spec = FOCUS[id] || { heading: 218, pitch: -18, range: 500 }
   const target = [object.position[0], object.position[1], object.position[2] + 2]
   animateOrbit({ target: point(...target), heading: spec.heading, pitch: spec.pitch, range: spec.range },
@@ -847,6 +871,7 @@ function bindEvents() {
     // Grabbing the scene mid-flight used to fight the animation: each frame
     // overwrote the heading the drag had just set, so the camera stuttered.
     stopFlight()
+    stopCruise()
     drag = { mode, moved: 0 }
     canvas.style.cursor = 'grabbing'
   }
@@ -927,6 +952,7 @@ function bindEvents() {
     if (!Number.isFinite(amount) || amount === 0) return
     event.preventDefault()
     stopFlight()
+    stopCruise()
     const notched = Math.abs(amount) >= 40
     const step = notched ? Math.max(-60, Math.min(60, amount)) : amount
     const rate = notched ? ZOOM_RATE : ZOOM_RATE_TRACKPAD
@@ -998,6 +1024,15 @@ function bindEvents() {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active?.isContentEditable) return
     const key = { '1': 'overview', '2': 'dam', '3': 'lake', '4': 'gauge' }[event.key]
     if (key) setView(key)
+  })
+  // 平台 HUD 的视角/巡航请求落到这里：实景层与孪生层共用同一套按钮，
+  // 换的只是模型，不是功能。事件名与页面内部的 reservoir:select 成一套。
+  window.addEventListener('reservoir:view', event => {
+    const view = String(event.detail?.view || '')
+    if (!view) return
+    if (view === 'cruise') startCruise()
+    else if (view === 'cruise-off') stopCruise(false)
+    else setView(view)
   })
 }
 
@@ -1518,6 +1553,14 @@ function registerGauge() {
     },
   })
   views.gauge = { target: [gx, gy, 677.2], heading: 218, pitch: -6, range: 24 }
+  // 平台 HUD 的「下游水尺」在实景层落到坝下尾水河段：同一个坝址、同一个读数口径，
+  // 只是换了一处公开数据场景，按钮不该因为换了模型就失效。
+  const toeX = dam.x - upstream[0] * 55
+  const toeY = dam.y - upstream[1] * 55
+  views.tailwater = {
+    target: [toeX, toeY, groundAt(toeX, toeY) + 6],
+    heading: 218, pitch: -20, range: 420,
+  }
 }
 
 function initEnvironment() {

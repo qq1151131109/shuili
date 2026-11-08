@@ -1300,13 +1300,14 @@ function setSceneLayer(next, broadcast = true) {
     if (next !== 'real' && next !== 'sim') return
     if (next === 'real' && !realSceneAvailable.value) return
     if (sceneLayer.value === next) return
+    if (next === 'sim') realFrameRef.value?.contentWindow?.postMessage({ type: 'ros:view', view: 'cruise-off' }, window.location.origin)
     sceneLayer.value = next
     if (next === 'real') {
-        // 实景场景不跟随孪生的测点飞行与巡航。
-        cruise.value = false
+        // 巡航不停：换的是模型，HUD 上「停止巡航」按下去的那件事应该还在。
         // 先把图层状态画出来，下一拍再挂实景 iframe：Cesium 首次初始化与孪生共用
         // 一个主线程，同步挂载会把这次点击和 HUD 一起卡住几秒。
         if (!realMounted.value) window.setTimeout(() => { realMounted.value = true }, 50)
+        window.setTimeout(() => postToRealScene({ type: 'ros:view', view: cruise.value ? 'cruise' : 'cruise-off' }), 80)
     }
     showScene()
     if (broadcast && typeof window !== 'undefined' && window.parent !== window) {
@@ -1323,6 +1324,17 @@ function onRealSceneMessage(event) {
     if (!realFrameRef.value || event.source !== realFrameRef.value.contentWindow) return
     if (event.origin !== window.location.origin) return
     if (event.data?.type === 'ros:exit-screen') requestExit()
+    if (event.data?.type === 'ros:scene-ready') {
+        // 场景就绪后把当前巡航状态补发一次，切层时正在巡航就接着巡航。
+        postToRealScene({ type: 'ros:view', view: cruise.value ? 'cruise' : 'cruise-off' })
+        return
+    }
+    if (event.data?.type === 'ros:cruise') {
+        // 实景场景里直接拖一下会自己停巡航，HUD 的按钮状态要跟着回零。
+        cruise.value = Boolean(event.data.on)
+        if (platformMode.value) notifyPlatformState()
+        return
+    }
     if (event.data?.type === 'ros:select-object') {
         // 实景层没有对象面板（外壳被 bare 隐藏），点选反馈走 HUD 底部这一行。
         const name = String(event.data.name || '')
@@ -1331,6 +1343,12 @@ function onRealSceneMessage(event) {
         clearTimeout(realSelectionTimer)
         realSelectionTimer = setTimeout(() => { realSelection.value = null }, 4000)
     }
+}
+
+// 实景层与孪生层共用同一套 HUD：视角、巡航这些动作在实景层转发给实景场景。
+function postToRealScene(message) {
+    if (sceneLayer.value !== 'real') return
+    realFrameRef.value?.contentWindow?.postMessage(message, window.location.origin)
 }
 
 // "返回后台"和 Esc 都走同一条出口：告诉父窗口离开大屏。
@@ -1484,12 +1502,12 @@ function toggleNarration() {
         narrating.value = false
         if (narrationTimer) clearInterval(narrationTimer)
         narrationTimer = null
-        cruise.value = false
+        setCruise(false)
         return
     }
     narrating.value = true
     narrationIndex.value = 0
-    cruise.value = true
+    setCruise(true)
     if (narrationTimer) clearInterval(narrationTimer)
     narrationTimer = setInterval(() => {
         narrationIndex.value = (narrationIndex.value + 1) % narrationLines.value.length
@@ -1503,8 +1521,11 @@ function selectStation(id) {
     selectedObjectKey.value = ''
     focus.id = id
     focus.nonce += 1
-    cruise.value = false
+    setCruise(false)
     showScene()
+    // 实景层也要跟着测点走：上游/下游水尺对应实景自己的水尺与尾水机位。
+    // 换的只是模型，左侧列表点一下的反应应该一样。
+    if (id === 'level' || id === 'tailwater') postToRealScene({ type: 'ros:view', view: id })
     if (platformMode.value) notifyPlatformState()
 }
 function selectObject(key) {
@@ -1574,14 +1595,21 @@ function togglePlay() {
     notice.value = playing.value ? '情景继续 · 每秒推进5分钟，水位按水量平衡计算' : '情景已暂停 · 雨量、水位与过程保持不变'
 }
 function toggleCruise() {
-    cruise.value = !cruise.value
+    setCruise(!cruise.value)
+}
+
+/** 巡航状态只有一个来源：孪生自己巡航，实景层把同一件事交给实景场景。 */
+function setCruise(next) {
+    cruise.value = Boolean(next)
     if (cruise.value) clearSelection()
     showScene()
+    postToRealScene({ type: 'ros:view', view: cruise.value ? 'cruise' : 'cruise-off' })
 }
 function resetView() {
     if (sceneLayer.value === 'real') {
         // 实景图层：复位交给实景场景自己回全景，孪生相机保持原样。
-        realFrameRef.value?.contentWindow?.postMessage({ type: 'ros:view', view: 'reset' }, window.location.origin)
+        postToRealScene({ type: 'ros:view', view: 'reset' })
+        cruise.value = false
         return
     }
     cruise.value = false
