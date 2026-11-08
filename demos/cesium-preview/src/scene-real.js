@@ -14,6 +14,10 @@ const site = document.body.dataset.site === 'ultra' ? 'ultra' : 'real'
 const asset = name => `${base}scenery/${site}/${name}`
 const color = hex => C.Color.fromCssColorString(hex)
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// Camera flights still animate under "reduce motion", just shorter and without
+// the mid-flight arc: an instant cut in a 3D scene is harder to follow, and the
+// platform twin's camera flights ignore the preference as well.
+const motionScale = reducedMotion ? 0.55 : 1
 
 let viewer, meta, field, water, waterMaterial, sceneFailed = false
 const groups = { terrain: [], water: [], labels: [] }
@@ -200,6 +204,7 @@ function buildDamSurface(source, sourceCount) {
   const grid = new Float32Array(nx * ny)
   const positions = new Float32Array(nx * ny * 3)
   const uv = new Float32Array(nx * ny * 2)
+  const level = meta.lake_surface_m
   for (let j = 0; j < ny; j++) {
     const y = maxY - j * dy
     for (let i = 0; i < nx; i++) {
@@ -211,6 +216,27 @@ function buildDamSurface(source, sourceCount) {
       uv[k * 2] = i / (nx - 1); uv[k * 2 + 1] = 1 - j / (ny - 1)
     }
   }
+  // DEM 在库面上一律是平的 674 m，坝顶这条窄坎上偶尔也返回库面高程：孤立的一两格
+  // 低于水面，几何上就是坝顶上的小坑，水面渲染时露出两个蓝点。只填这种被高地形
+  // 包围的孤立坑，坝坡下段整体低于水面的部分不动。
+  const filled = Float32Array.from(grid)
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const k = j * nx + i
+      if (grid[k] > level) continue
+      let around = -Infinity
+      for (let v = Math.max(0, j - 1); v <= Math.min(ny - 1, j + 1); v++) {
+        for (let u = Math.max(0, i - 1); u <= Math.min(nx - 1, i + 1); u++) {
+          around = Math.max(around, grid[v * nx + u])
+        }
+      }
+      if (around > level + 3) {
+        filled[k] = around
+        positions[k * 3 + 2] = around
+      }
+    }
+  }
+  grid.set(filled)
   const indices = new Uint32Array((nx - 1) * (ny - 1) * 6)
   let t = 0
   for (let j = 0; j < ny - 1; j++) {
@@ -577,14 +603,24 @@ function animateOrbit(to, duration) {
     viewer.scene.requestRender()
     return
   }
+  // Moving the orbit pivot a long way in a straight line looks like the camera
+  // is being shoved through the valley. Pulling back a little mid-flight (and
+  // settling back to the exact end range) reads as a fly-over instead.
+  const span = C.Cartesian3.distance(from.target, to.target)
+  const arc = reducedMotion ? 0 : Math.min(1, span / Math.max(300, Math.min(from.range, to.range)))
   const start = performance.now()
   const run = now => {
-    const t = Math.min(1, (now - start) / duration)
+    // Clamp both ends: a requestAnimationFrame timestamp taken before a long
+    // stall can be earlier than `start`, and a negative t makes the ease
+    // extrapolate the camera far outside the scene (seen as a single-frame
+    // flash to 1e12 m height).
+    const t = Math.max(0, Math.min(1, (now - start) / duration))
     const e = t * t * (3 - 2 * t)
+    const lift = 1 + 0.35 * arc * Math.sin(Math.PI * e)
     orbit.target = C.Cartesian3.lerp(from.target, to.target, e, new C.Cartesian3())
     orbit.heading = from.heading + delta * e
     orbit.pitch = from.pitch + (to.pitch - from.pitch) * e
-    orbit.range = from.range + (to.range - from.range) * e
+    orbit.range = (from.range + (to.range - from.range) * e) * lift
     applyOrbit()
     viewer.scene.requestRender()
     if (t < 1) orbitAnimation = requestAnimationFrame(run)
@@ -653,7 +689,7 @@ function setView(name, initial = false) {
   animateOrbit({
     target: point(...view.target),
     heading: view.heading, pitch: view.pitch, range: view.range,
-  }, initial || reducedMotion ? 0 : 1.2)
+  }, initial ? 0 : 1.2 * motionScale)
   document.querySelectorAll('[data-view]').forEach(el => {
     const active = el.dataset.view === name
     el.classList.toggle('active', active)
@@ -714,7 +750,7 @@ function focusObject(id) {
   const spec = FOCUS[id] || { heading: 218, pitch: -18, range: 500 }
   const target = [object.position[0], object.position[1], object.position[2] + 2]
   animateOrbit({ target: point(...target), heading: spec.heading, pitch: spec.pitch, range: spec.range },
-    reducedMotion ? 0 : 1.1)
+    1.1 * motionScale)
   setHighlight(object)
   document.querySelectorAll('[data-view]').forEach(el => {
     el.classList.remove('active')
@@ -732,6 +768,7 @@ function bindEvents() {
   const canvas = viewer.scene.canvas
   const handler = new C.ScreenSpaceEventHandler(canvas)
   let drag = null
+  let clickTimer
   const begin = mode => {
     drag = { mode, moved: 0 }
     canvas.style.cursor = 'grabbing'
@@ -764,11 +801,18 @@ function bindEvents() {
     drag = null
     canvas.style.cursor = 'grab'
     if (mode === 'orbit' && moved < 6) {
-      const object = pickObject(event.position)
-      if (!object) return
-      window.dispatchEvent(new CustomEvent('reservoir:select', {
-        detail: { id: object.id, name: object.name, kind: object.kind, description: object.description, position: [...object.position] },
-      }))
+      // Wait out the double-click window before treating the press as a select,
+      // otherwise a double click both selects an object and flies to it.
+      const position = C.Cartesian2.clone(event.position)
+      if (clickTimer) clearTimeout(clickTimer)
+      clickTimer = setTimeout(() => {
+        clickTimer = undefined
+        const object = pickObject(position)
+        if (!object) return
+        window.dispatchEvent(new CustomEvent('reservoir:select', {
+          detail: { id: object.id, name: object.name, kind: object.kind, description: object.description, position: [...object.position] },
+        }))
+      }, 260)
     }
   }, C.ScreenSpaceEventType.LEFT_UP)
   const endDrag = () => { drag = null; canvas.style.cursor = 'grab' }
@@ -800,16 +844,23 @@ function bindEvents() {
     viewer.scene.requestRender()
   }, { passive: false })
   handler.setInputAction(event => {
+    // A double click also fires two LEFT_UP; drop the pending single-click pick
+    // so the HUD does not open a panel in the middle of the camera move.
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = undefined }
     const object = pickObject(event.position)
     if (object) { focusObject(object.id); return }
     const ground = pickGround(event.position)
     if (!ground) return
+    // 0.6 s across the whole valley read as a lurch; scale the duration with how
+    // far the pivot travels (the twin's object focus takes ~1.1 s).
+    const span = orbit.target ? C.Cartesian3.distance(orbit.target, ground) : 0
+    const duration = Math.min(1.4, 0.9 + span / 1600) * motionScale
     animateOrbit({
       target: ground,
       heading: orbit.heading,
       pitch: Math.min(orbit.pitch, -20),
       range: Math.min(orbit.range, 420),
-    }, reducedMotion ? 0 : 0.6)
+    }, duration)
   }, C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
   canvas.addEventListener('contextmenu', event => event.preventDefault())
   window.addEventListener('reservoir:focus', event => focusObject(event.detail?.id))
