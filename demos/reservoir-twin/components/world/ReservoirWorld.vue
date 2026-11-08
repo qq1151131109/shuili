@@ -243,7 +243,7 @@ function buildSky() {
             void main() {
                 vec3 dir = normalize(vDir);
                 float h = clamp(dir.y * 1.5, 0.0, 1.0);
-                vec3 col = mix(uHorizon, uTop, pow(h, 0.78));
+                vec3 col = mix(uHorizon, uTop, pow(h, 0.45));
                 vec2 cloudUV = dir.xz / max(0.22, dir.y + 0.38) * 3.0 + vec2(uTime * 0.002, 0.0);
                 float cloudNoise = noise(cloudUV) * 0.65 + noise(cloudUV * 2.1) * 0.35;
                 float cloud = smoothstep(1.0 - uCloudCover * 0.9, 1.15 - uCloudCover * 0.65, cloudNoise) * smoothstep(0.0, 0.28, dir.y);
