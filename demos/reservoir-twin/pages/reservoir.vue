@@ -217,7 +217,7 @@
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
-        <footer class="rt-footnote">{{ sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · swisstopo 公开数据 · 非中国水库 · 读数仍为平台当前水库 · 不用于调度决策' : platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
+        <footer class="rt-footnote" :class="{ 'is-select': realSelection }">{{ realSelection ? `已选中：${realSelection.name}${realSelection.description ? ` · ${realSelection.description}` : ''} · 影像判读位置，非测绘` : sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · © swisstopo 公开数据 · 非中国水库 · 读数仍为平台当前水库 · 不用于调度决策' : platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
         <div v-if="narrating" class="rt-narration" data-testid="narration" role="status">
             <span class="rt-narration-step">{{ narrationIndex + 1 }} / {{ narrationLines.length }}</span>
             <p>{{ narrationLines[narrationIndex] }}</p>
@@ -365,6 +365,8 @@ const realSceneAvailable = ref(false)
 const sceneLayer = ref('sim')
 const realMounted = ref(false)
 const realFrameRef = ref(null)
+const realSelection = ref(null)
+let realSelectionTimer
 const weatherLabel = computed(() => weatherConditionLabel(sceneWeather.value?.condition))
 const embedded = ref(false)
 const standaloneNotice = ref('')
@@ -1321,6 +1323,14 @@ function onRealSceneMessage(event) {
     if (!realFrameRef.value || event.source !== realFrameRef.value.contentWindow) return
     if (event.origin !== window.location.origin) return
     if (event.data?.type === 'ros:exit-screen') requestExit()
+    if (event.data?.type === 'ros:select-object') {
+        // 实景层没有对象面板（外壳被 bare 隐藏），点选反馈走 HUD 底部这一行。
+        const name = String(event.data.name || '')
+        if (!name) return
+        realSelection.value = { name, description: String(event.data.description || '') }
+        clearTimeout(realSelectionTimer)
+        realSelectionTimer = setTimeout(() => { realSelection.value = null }, 4000)
+    }
 }
 
 // "返回后台"和 Esc 都走同一条出口：告诉父窗口离开大屏。
@@ -1635,6 +1645,7 @@ onBeforeUnmount(() => {
     stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)
     window.removeEventListener('message', onRealSceneMessage)
+    clearTimeout(realSelectionTimer)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     window.removeEventListener('keydown', onGlobalKeydown)
     clearTimeout(qualityTimer)

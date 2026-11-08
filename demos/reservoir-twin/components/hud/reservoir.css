@@ -167,7 +167,9 @@
 .rt-calculation-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rt-line); color: var(--rt-muted); font-size: 9px; }
 .rt-scenario-notice { flex: 1; min-width: 0; max-height: 30px; overflow-y: auto; overflow-wrap: anywhere; font-size: 10px; color: var(--rt-accent); line-height: 1.5; }
 .rt-footnote, .rt-hint { position: absolute; bottom: max(9px, env(safe-area-inset-bottom)); z-index: 2; font-size: 9px; color: #cad7d8; text-shadow: 0 1px 3px #102330; pointer-events: none; }
-.rt-footnote { left: 24px; }
+.rt-footnote { left: 24px; transition: color 150ms linear; }
+/* 实景层点选对象时这一行临时变成选中提示。 */
+.rt-footnote.is-select { color: #bfe8d9; }
 .rt-hint { right: 24px; }
 /* 列宽锁死 minmax(0,1fr)：grid 默认按子元素 max-content 撑列，
    详情卡里 nowrap 长行会把 264px 容器撑破、卡片溢出场景右缘。 */

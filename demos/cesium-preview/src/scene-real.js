@@ -629,6 +629,13 @@ function animateOrbit(to, duration) {
   orbitAnimation = requestAnimationFrame(run)
 }
 
+/** Any direct input wins over an in-flight camera move. */
+function stopFlight() {
+  if (!orbitAnimation) return
+  cancelAnimationFrame(orbitAnimation)
+  orbitAnimation = undefined
+}
+
 function pickGround(position) {
   const ray = viewer.camera.getPickRay(position)
   if (!ray) return undefined
@@ -770,6 +777,9 @@ function bindEvents() {
   let drag = null
   let clickTimer
   const begin = mode => {
+    // Grabbing the scene mid-flight used to fight the animation: each frame
+    // overwrote the heading the drag had just set, so the camera stuttered.
+    stopFlight()
     drag = { mode, moved: 0 }
     canvas.style.cursor = 'grabbing'
   }
@@ -808,10 +818,25 @@ function bindEvents() {
       clickTimer = setTimeout(() => {
         clickTimer = undefined
         const object = pickObject(position)
-        if (!object) return
+        if (!object) {
+          clearHighlight()
+          return
+        }
+        // Highlight is the only on-screen feedback in bare mode, where the host
+        // hides the object panel; tell the host what was picked so it can show
+        // a one-line hint instead of doing nothing visible.
+        setHighlight(object)
         window.dispatchEvent(new CustomEvent('reservoir:select', {
           detail: { id: object.id, name: object.name, kind: object.kind, description: object.description, position: [...object.position] },
         }))
+        if (window.parent !== window) {
+          window.parent.postMessage({
+            type: 'ros:select-object',
+            id: object.id,
+            name: object.name,
+            description: object.description,
+          }, location.origin)
+        }
       }, 260)
     }
   }, C.ScreenSpaceEventType.LEFT_UP)
@@ -834,6 +859,7 @@ function bindEvents() {
     const amount = event.deltaMode === 1 ? event.deltaY * 40 : event.deltaMode === 2 ? event.deltaY * 120 : event.deltaY
     if (!Number.isFinite(amount) || amount === 0) return
     event.preventDefault()
+    stopFlight()
     const notched = Math.abs(amount) >= 40
     const step = notched ? Math.max(-60, Math.min(60, amount)) : amount
     const rate = notched ? ZOOM_RATE : ZOOM_RATE_TRACKPAD
@@ -1033,11 +1059,27 @@ function positionStarLayer() {
   stars.style.bottom = 'auto'
 }
 
+// The platform twin caps its canvas at 6M device pixels; matching the budget
+// keeps the two layers at a similar cost on large or Retina screens instead of
+// this one rendering up to 2× DPR regardless of window size.
+const AUTO_PIXEL_BUDGET = 6_000_000
+
+function qualityRatio(name) {
+  const device = Math.max(1, window.devicePixelRatio || 1)
+  const tier = QUALITY[name] || QUALITY.balanced
+  const ceiling = Math.min(device, tier.dpr)
+  // A tier the user picked by hand wins; the budget only governs 'auto'.
+  if (ENV.quality !== 'auto') return ceiling
+  const rect = viewer.scene.canvas.getBoundingClientRect()
+  const area = Math.max(1, rect.width) * Math.max(1, rect.height)
+  return Math.max(1, Math.min(ceiling, Math.sqrt(AUTO_PIXEL_BUDGET / area)))
+}
+
 /** Applies a quality tier; 'auto' keeps the current one until measured. */
 function applyQuality(name) {
   const tier = QUALITY[name] || QUALITY.balanced
   ENV.tier = name === 'auto' ? null : name
-  const ratio = name === 'auto' ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, tier.dpr)
+  const ratio = qualityRatio(QUALITY[name] ? name : 'auto')
   viewer.resolutionScale = ratio
   ENV.waterFps = tier.waterFps
   if (gradeStage) gradeStage.enabled = tier.grade
