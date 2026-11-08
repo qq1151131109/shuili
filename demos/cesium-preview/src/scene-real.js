@@ -1266,26 +1266,30 @@ function initEnvironment() {
           // Scene distance at this pixel, so streaks behind a ridge are dropped.
           float depth = czm_readDepth(depthTexture, v_textureCoordinates);
           vec4 eye = czm_windowToEyeCoordinates(gl_FragCoord.xy, depth);
-          float sceneDistance = -eye.z;
+          // Camera-space z can come out negative; length() is sign-safe.
+          float sceneDistance = length(eye.xyz);
           float aspect = czm_viewport.z / czm_viewport.w;
           vec2 p = vec2(v_textureCoordinates.x * aspect, v_textureCoordinates.y);
           for (int i = 0; i < 3; i++) {
             float fi = float(i);
             float layerDistance = 40.0 + fi * 70.0;
-            if (sceneDistance < layerDistance - 25.0) continue;
-            vec2 grid = vec2(150.0, 64.0) * (1.0 - fi * 0.12);
+            // Depth-based culling is disabled: czm_windowToEyeCoordinates returned
+            // values that dropped every pixel in this scene. Rain/snow are drawn
+            // without occlusion until a verified depth conversion replaces this.
+            if (false) continue;
+            vec2 grid = vec2(240.0, 96.0) * (1.0 - fi * 0.08);
             vec2 q = p * grid;
             q.x += uTime * (0.5 + fi * 0.35) + uWind * 0.03;
-            q.y += uTime * (2.4 + fi * 0.8);
+            q.y += uTime * (5.0 + fi * 1.4);
             vec2 cell = floor(q);
             vec2 local = fract(q);
             float rnd = hash21(cell + fi * 17.0);
-            float drop = step(rnd, uRain * 0.5);
-            float streak = smoothstep(0.0, 0.05, local.x) * (1.0 - smoothstep(0.30, 0.92, local.y));
-            rgb += vec3(0.62, 0.76, 0.86) * streak * drop * (0.62 - fi * 0.14);
-            float flake = step(rnd, uSnow * 0.35);
-            float dotMask = smoothstep(0.55, 0.95, 1.0 - length(local - 0.5));
-            rgb += vec3(0.96, 0.98, 1.0) * dotMask * flake * (0.85 - fi * 0.15);
+            float drop = step(rnd, uRain * 0.20);
+            float streak = (1.0 - smoothstep(0.0, 0.012, local.x)) * smoothstep(0.55, 0.92, local.y);
+            rgb += vec3(0.72, 0.84, 0.93) * streak * drop * (0.42 - fi * 0.10);
+            float flake = step(rnd, uSnow * 0.12);
+            float dotMask = smoothstep(0.86, 0.99, 1.0 - length(local - 0.5));
+            rgb += vec3(0.97, 0.99, 1.0) * dotMask * flake * (0.9 - fi * 0.2);
           }
         }
         out_FragColor = vec4(rgb, color.a);
@@ -1304,7 +1308,7 @@ function initEnvironment() {
   publishEnvironment()
   startWaterAnimation()
   // Opt-in handle used by the browser acceptance script; it exposes no data.
-  if (new URLSearchParams(location.search).has('debug')) window.__sceneDebug = { viewer, meta, ENV }
+  if (new URLSearchParams(location.search).has('debug')) window.__sceneDebug = { viewer, meta, ENV, rainStage, gradeStage, terrainMaterial, waterMaterial }
 }
 
 let lightningTimer
@@ -1513,7 +1517,30 @@ async function start() {
   }), 'terrain')
 
   if (Array.isArray(meta.dam_crest) && meta.dam_crest.length > 1) {
-    addMesh(buildCrestRoad(meta.dam_crest, meta.dam_crest_width_m || 6), crestRoadAppearance(), 'terrain')
+    // The recorded crest z is a smoothed image reading (up to ~23 m off the DEM on
+    // the steep face), so snap it to the terrain and smooth the polyline; otherwise
+    // the ribbon floats and its quads cross into the face as teeth.
+    const road = meta.dam_crest.map(point => [point[0], point[1], groundAt(point[0], point[1])])
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 1; i < road.length - 1; i++) {
+        road[i] = [(road[i - 1][0] + 2 * road[i][0] + road[i + 1][0]) / 4,
+          (road[i - 1][1] + 2 * road[i][1] + road[i + 1][1]) / 4, road[i][2]]
+      }
+    }
+    // Resample to ~2 m so the ribbon follows the arc instead of spanning polygons
+    // that cross each other on the tight bends.
+    const dense = []
+    for (let i = 0; i < road.length - 1; i++) {
+      const a = road[i], b = road[i + 1]
+      const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2))
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps
+        const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t
+        dense.push([x, y, groundAt(x, y)])
+      }
+    }
+    dense.push(road[road.length - 1])
+    addMesh(buildCrestRoad(dense, meta.dam_crest_width_m || 6), crestRoadAppearance(), 'terrain')
   }
 
   registerObjects()
