@@ -75,10 +75,13 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
     postToFrame({ type: 'ros:view', view });
   }
 
-  function openScreen() {
+  function openScreen(layer?: 'real') {
     // 大屏沿用当前定位测点，深链在两种入口之间保持一致；退出大屏要回到这个内嵌页。
-    const target = selectedId ? `/twin-screen?station=${encodeURIComponent(selectedId)}` : '/twin-screen';
-    navigate(target, { state: { back: `${location.pathname}${location.search}` } });
+    const params = new URLSearchParams();
+    if (selectedId) params.set('station', selectedId);
+    if (layer) params.set('layer', layer);
+    const query = params.toString();
+    navigate(`/twin-screen${query ? `?${query}` : ''}`, { state: { back: `${location.pathname}${location.search}` } });
   }
 
   async function toggleFullscreen() {
@@ -104,7 +107,7 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
         </Space>
         <Space wrap size={8}>
           <Tooltip title="全屏三维大屏，可从大屏返回后台">
-            <Button type="primary" icon={<DesktopOutlined />} onClick={openScreen}>大屏模式</Button>
+            <Button type="primary" icon={<DesktopOutlined />} onClick={() => openScreen()}>大屏模式</Button>
           </Tooltip>
           <span className="twin-station-picker">
             <Typography.Text type="secondary">定位测点</Typography.Text>
@@ -136,7 +139,7 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
           <Button icon={<AimOutlined />} onClick={() => postView('reset')}>复位</Button>
           {status !== 'ready' && <Button icon={<ReloadOutlined />} onClick={retry}>重新连接</Button>}
           <Button icon={fullscreen ? <FullscreenExitOutlined /> : <FullscreenOutlined />} onClick={() => void toggleFullscreen()}>{fullscreen ? '退出全屏' : '全屏'}</Button>
-          {cesiumPreview && <Button href="/cesium-preview/real.html" target="_blank" rel="noreferrer">真实数据大屏</Button>}
+          {cesiumPreview && <Button onClick={() => openScreen('real')}>实景模型</Button>}
           {cesiumPreview && <Button href="/cesium-preview/" target="_blank" rel="noreferrer">合成场景样例</Button>}
           <Button href="/aukerman-preview/" target="_blank" rel="noreferrer">小水库实景</Button>
           <Button href="/detroit-preview/" target="_blank" rel="noreferrer">底特律大坝实景</Button>

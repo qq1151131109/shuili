@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v20";
+const CACHE = "ros-shell-v21";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [

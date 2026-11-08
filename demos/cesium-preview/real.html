@@ -21,6 +21,10 @@
       <h1>水库管理平台<span class="brand-divider" aria-hidden="true"></span><span>数字孪生<span class="brand-real">（真实公开数据）</span></span></h1>
     </div>
     <button id="source-button" class="source-button" type="button" aria-expanded="false" aria-controls="source-panel"><span class="source-mark is-real" aria-hidden="true"></span>真实公开数据 · 非中国水库<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6 3 3 3-3"/></svg></button>
+    <div id="embed-actions" class="embed-actions" hidden>
+      <button id="embed-sim" class="embed-button" type="button" title="切换到平台模拟孪生场景">模拟孪生</button>
+      <button id="embed-exit" class="embed-button" type="button" data-tone="primary" title="退出三维大屏">返回后台</button>
+    </div>
     <a class="back" href="/#/twin"><span aria-hidden="true">←</span> 返回平台</a>
   </header>
 
@@ -83,5 +87,6 @@
   <div id="error" role="alert" hidden><h2>场景暂时无法显示</h2><p id="error-message"></p><button id="retry-button" type="button">重新载入</button><a href="/#/twin">返回平台</a></div>
   <script type="module" src="/src/dashboard-real.js"></script>
   <script type="module" src="/src/scene-real.js"></script>
+  <script type="module" src="/src/embed-real.js"></script>
 </body>
 </html>

@@ -77,6 +77,7 @@
             :site-id="platformSite?.id ?? null"
             :assistant-available="!standalone"
             :narrating="narrating"
+            :real-scene-available="realSceneAvailable"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
@@ -84,6 +85,7 @@
             @reset-view="resetView"
             @exit-screen="requestExit"
             @switch-site="switchSite"
+            @switch-real-scene="requestRealScene"
             @open-assistant="openAssistant"
         />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
@@ -346,6 +348,8 @@ const platformHome = platformHomeUrl()
 const standalone = ref(false)
 // 平台大屏：父窗口加载时带 ?screen=1。仅这一种情况需要自带的"返回后台"。
 const screenMode = ref(false)
+// 平台大屏里有可用的实景模型图层时，父窗口会带 ?real=1，HUD 才出现切换入口。
+const realSceneAvailable = ref(false)
 const weatherLabel = computed(() => weatherConditionLabel(sceneWeather.value?.condition))
 const embedded = ref(false)
 const standaloneNotice = ref('')
@@ -1275,6 +1279,12 @@ function requestExit() {
     window.parent.postMessage({ type: 'ros:exit-screen' }, platformOrigin || '*')
 }
 
+// 图层切换：实景模型是平台侧的独立场景，这里只把意图交给父窗口，父窗口负责换图层。
+function requestRealScene() {
+    if (typeof window === 'undefined' || window.parent === window) return
+    window.parent.postMessage({ type: 'ros:switch-layer', layer: 'real' }, platformOrigin || '*')
+}
+
 // 三维画布拿到焦点后，Esc 只会落到 iframe 里；转发给父窗口，大屏才能用 Esc 退出。
 function onGlobalKeydown(event) {
     if (event.key !== 'Escape') return
@@ -1537,6 +1547,7 @@ onMounted(() => {
     const params = new URLSearchParams(window.location.search)
     embedded.value = params.get('embed') === '1' && window.parent !== window
     screenMode.value = params.get('screen') === '1' && window.parent !== window
+    realSceneAvailable.value = screenMode.value && params.get('real') === '1'
     refreshQuality()
     window.addEventListener('resize', scheduleQualityRefresh)
     window.addEventListener('orientationchange', scheduleQualityRefresh)

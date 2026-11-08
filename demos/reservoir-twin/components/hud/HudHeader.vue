@@ -21,6 +21,7 @@
         </div>
         <div class="rt-actions">
             <span class="rt-quality" data-testid="quality-status" :data-quality="quality" :data-dpr="dpr">{{ qualityLabels[quality] || '自动' }} · DPR {{ dpr.toFixed(2) }}</span>
+            <button v-if="realSceneAvailable" type="button" class="rt-btn rt-layer" data-testid="switch-real-scene" @click="$emit('switch-real-scene')">实景模型</button>
             <button type="button" class="rt-btn" data-testid="view-gauge" @click="$emit('view-gauge')">上游水尺</button>
             <button type="button" class="rt-btn" data-testid="view-tailwater" @click="$emit('view-tailwater')">下游水尺</button>
             <button type="button" class="rt-btn" data-testid="toggle-cruise" :aria-pressed="cruise" :class="{ 'is-active': cruise }" @click="$emit('toggle-cruise')">{{ cruise ? '停止巡航' : '场景巡航' }}</button>
@@ -53,7 +54,8 @@ defineProps({
     siteId: { type: Number, default: null },
     assistantAvailable: { type: Boolean, default: false },
     narrating: { type: Boolean, default: false },
+    realSceneAvailable: { type: Boolean, default: false },
 })
 const qualityLabels = { auto: '自动画质', balanced: '均衡画质', high: '高清画质' }
-defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen', 'switch-site', 'open-assistant', 'toggle-narration'])
+defineEmits(['toggle-cruise', 'reset-view', 'view-gauge', 'view-tailwater', 'exit-screen', 'switch-site', 'open-assistant', 'toggle-narration', 'switch-real-scene'])
 </script>

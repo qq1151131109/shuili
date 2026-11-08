@@ -22,6 +22,19 @@ h1 .brand-real {
   transform: none;
 }
 
+/* 内嵌平台大屏时返回入口归父窗口管：这里只留图层切换和退出大屏。 */
+.embed .back { display: none; }
+.embed-actions { display: flex; align-items: center; gap: 8px; }
+.embed-button {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 12px; border-radius: 4px; border: 1px solid #a6d5e126;
+  background: #a6d5e10a; color: #d0e3ec; font-size: 12px; white-space: nowrap; cursor: pointer;
+  transition: background-color .15s linear, border-color .15s linear, color .15s linear;
+}
+.embed-button:hover { background: #a6d5e11c; border-color: #a6d5e165; color: #fff; }
+.embed-button[data-tone="primary"] { border-color: #a6ddc94d; background: #a6ddc914; color: #bfe8d9; }
+.embed-button[data-tone="primary"]:hover { border-color: #a6ddc9a6; background: #a6ddc922; color: #e8fbf3; }
+
 /* 六个真实工程对象比旧页更紧凑；展开详情时收起副标题，避免列表与详情互相挤压。 */
 .object-panel { width: 264px; }
 .object-item { min-height: 56px; }

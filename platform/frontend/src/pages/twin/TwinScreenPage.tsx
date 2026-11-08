@@ -12,9 +12,15 @@ import { normalizeTwinStation } from './stationMap';
 import { useTwinSession } from './useTwinSession';
 
 const TWIN_PATH = '/twin-app/';
+const REAL_PATH = '/cesium-preview/real.html';
 // 整屏大屏没有控制台外壳，助手抽屉在这里按需加载，避免首屏带入 @ant-design/x。
 const AssistantDrawer = lazy(() => import('../../assistant/AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })));
-type TwinMeta = { twin_app?: boolean };
+type TwinMeta = { twin_app?: boolean; cesium_preview?: boolean };
+/**
+ * 大屏图层：sim 是程序化孪生（青山，平台实时数据），real 是瑞士罗桑大坝的
+ * 真实公开数据场景。两者是两套独立渲染，不是一个底图上的叠加物。
+ */
+type Layer = 'sim' | 'real';
 
 /**
  * 退出大屏的落点：进来时带了 back（控制台入口/内嵌页大屏模式）就回那一页，
@@ -38,14 +44,20 @@ function TwinScreenShell({ onExit, children }: { onExit: () => void; children: R
   );
 }
 
-function TwinScreenSession({ siteId }: { siteId: number }) {
+function TwinScreenSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview: boolean }) {
   const { user } = useAuth();
   const { setSiteId } = useSite();
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialStation = normalizeTwinStation(searchParams.get('station'));
+  // 图层以 URL 为准：刷新、深链、应用内 hash 跳转都落到同一图层。
+  const layerParam: Layer = cesiumPreview && searchParams.get('layer') === 'real' ? 'real' : 'sim';
   const { frameRef, mounted, status, error, documentLoaded, attempt, retry, sendFocus, onFrameLoad } = useTwinSession(siteId, initialStation);
+  const [layer, setLayer] = useState<Layer>(layerParam);
+  // 实景图层首次切换时才挂 iframe；之后保留挂载，来回切换不重新下载 6.8MB 地形与影像。
+  const [realMounted, setRealMounted] = useState(layerParam === 'real');
+  const [realLoaded, setRealLoaded] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantContext, setAssistantContext] = useState('');
 
@@ -53,6 +65,23 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
   const exit = useCallback(() => {
     navigate(backTarget(location.state, user?.role), { replace: true });
   }, [location.state, navigate, user?.role]);
+
+  // 外部只改 URL，这里再对齐渲染状态：URL 与画面不会各说各话。
+  useEffect(() => {
+    if (layerParam === layer) return;
+    setLayer(layerParam);
+    if (layerParam === 'real') setRealMounted(true);
+  }, [layerParam, layer]);
+
+  const changeLayer = useCallback((next: Layer) => {
+    if (next === 'real' && !cesiumPreview) return;
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (next === 'real') params.set('layer', 'real');
+      else params.delete('layer');
+      return params;
+    }, { replace: true });
+  }, [cesiumPreview, setSearchParams]);
 
   useEffect(() => {
     const onKeydown = (event: KeyboardEvent) => {
@@ -63,13 +92,24 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
     return () => window.removeEventListener('keydown', onKeydown);
   }, [exit]);
 
-  // 焦点在三维画布上时 Esc 落在 iframe 内，由三维应用转发出来；「返回后台」也走这条消息。
-  // 场景里的水库切换也走同一条通道，换库后 iframe 按新 siteId 重新挂载并授权。
+  // 焦点在三维画布上时 Esc 落在 iframe 内，由三维应用或实景页转发出来；「返回后台」也走这条消息。
+  // 场景里的水库切换走同一条通道，换库后 iframe 按新 siteId 重新挂载并授权。
+  // 图层切换两个 iframe 都会发，来源都用同源校验，不绑定具体 contentWindow。
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
+      if (event.origin !== window.location.origin) return;
       const data = event.data as Record<string, unknown> | null;
-      if (data?.type === 'ros:exit-screen') exit();
+      if (data?.type === 'ros:switch-layer') {
+        if (data.layer === 'real' || data.layer === 'sim') changeLayer(data.layer);
+        return;
+      }
+      // 两个图层都可能是「返回后台」的发起方（实景页自己有出口按钮）。
+      if (data?.type === 'ros:exit-screen') {
+        exit();
+        return;
+      }
+      const fromTwin = event.source === frameRef.current?.contentWindow;
+      if (!fromTwin) return;
       const next = Number(data?.siteId);
       if (data?.type === 'ros:request-site' && Number.isFinite(next)) setSiteId(next);
       if (data?.type === 'ros:open-assistant') {
@@ -79,7 +119,7 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [exit, frameRef, setSiteId]);
+  }, [changeLayer, exit, frameRef, setSiteId]);
 
   useEffect(() => {
     if (!initialStation) return;
@@ -87,6 +127,7 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
     return () => clearTimeout(timer);
   }, [initialStation, siteId, attempt, sendFocus]);
 
+  const twinVisible = layer === 'sim';
   return (
     <div className="twin-screen">
       {mounted && (
@@ -94,19 +135,34 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
           key={`${siteId}-${attempt}`}
           ref={frameRef}
           title="水库数字孪生"
-          src={`${TWIN_PATH}?screen=1`}
-          className="twin-screen-frame"
+          src={`${TWIN_PATH}?screen=1${cesiumPreview ? '&real=1' : ''}`}
+          className={`twin-screen-frame${twinVisible ? '' : ' is-hidden'}`}
           allow="fullscreen"
           onLoad={onFrameLoad}
         />
       )}
-      {(status === 'token' || status === 'loading') && (
+      {realMounted && (
+        <iframe
+          title="真实公开数据三维场景"
+          src={`${REAL_PATH}?embed=1`}
+          className={`twin-screen-frame${twinVisible ? ' is-hidden' : ''}`}
+          allow="fullscreen"
+          onLoad={() => setRealLoaded(true)}
+        />
+      )}
+      {twinVisible && (status === 'token' || status === 'loading') && (
         <div className="twin-screen-overlay">
           <Spin />
           <span>{status === 'token' ? '正在获取当前水库的三维授权…' : documentLoaded ? '正在等待场景初始化…' : '正在连接场景…'}</span>
         </div>
       )}
-      {status === 'timeout' && (
+      {!twinVisible && !realLoaded && (
+        <div className="twin-screen-overlay">
+          <Spin />
+          <span>正在载入真实公开数据场景（瑞士罗桑大坝）…</span>
+        </div>
+      )}
+      {twinVisible && status === 'timeout' && (
         <div className="twin-screen-overlay">
           <Result
             status="warning"
@@ -117,7 +173,7 @@ function TwinScreenSession({ siteId }: { siteId: number }) {
           <Button className="twin-screen-back" onClick={exit}>返回后台</Button>
         </div>
       )}
-      {status === 'error' && (
+      {twinVisible && status === 'error' && (
         <div className="twin-screen-overlay">
           <Result status="error" title="数字孪生授权不可用" subTitle={error} />
           <Button className="twin-screen-back" onClick={exit}>返回后台</Button>
@@ -155,5 +211,5 @@ export function TwinScreenPage() {
     );
   }
   if (meta.isLoading) return <TwinScreenShell onExit={back}><Spin /></TwinScreenShell>;
-  return <TwinScreenSession key={siteId} siteId={siteId} />;
+  return <TwinScreenSession key={siteId} siteId={siteId} cesiumPreview={meta.data?.cesium_preview === true} />;
 }

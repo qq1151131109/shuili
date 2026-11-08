@@ -35,6 +35,8 @@ html,body,#root{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSyste
 /* 数字孪生大屏：只有三维画面。标题、时间、天气和「返回后台」都在场景自带的 HUD 头里。 */
 .twin-screen{position:fixed;inset:0;z-index:20;background:#102330;color:#dff2f8}
 .twin-screen-frame{position:absolute;inset:0;display:block;width:100%;height:100%;border:0;background:#102330}
+/* 图层切换：不活动的图层留在 DOM 里保机位与已下载资源；display:none 的 iframe 浏览器不再给渲染机会。 */
+.twin-screen-frame.is-hidden{display:none}
 .twin-screen-overlay{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(11,28,38,.94);color:#cfe3ea}
 .twin-screen-overlay .ant-result-title,.twin-screen-overlay .ant-result-subtitle{color:#dff2f8}
 .twin-screen-fallback{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;color:#cfe3ea}

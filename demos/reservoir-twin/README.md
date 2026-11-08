@@ -29,9 +29,10 @@ node demos/reservoir-twin/scripts/build-app.mjs
 - 平台内嵌地址是 `/twin-app/?embed=1`：隐藏插件页头和重复平台标识，使用平台工具栏的测点定位、场景视角、巡航/复位/全屏/新窗口，回放条压缩为底部紧凑条。
 - 直接打开 `/twin-app/?site_id=1` 时，页面用 HttpOnly 刷新 Cookie 换取访问令牌，再换取 5 分钟 scoped token，自动进入平台实时模式并显示“返回平台”；未登录时显示“演示数据”，不伪造实时。
 - postMessage 协议：
-  - 三维 → 平台：`ros:twin-ready`（场景就绪）、`ros:twin-state`（mode/siteId/siteName/selected/updatedAt/cruise/error）。
+  - 三维 → 平台：`ros:twin-ready`（场景就绪）、`ros:twin-state`（mode/siteId/siteName/selected/updatedAt/cruise/error）、`ros:switch-layer`（layer: real/sim，请求父窗口换图层）、`ros:exit-screen`（返回后台）。
   - 平台 → 三维：`ros:auth`（platformUrl/token/siteId）、`ros:focus`（stationId）、`ros:view`（overview/level/tailwater/cruise/reset）。
   - token 只走 postMessage 或内存，不写入 URL、localStorage 或 iframe 存储。
+- 平台大屏 `#/twin-screen` 有两个图层：`sim`（本插件，程序化孪生 + 平台实时数据）与 `real`（`/cesium-preview/real.html?embed=1`，瑞士罗桑大坝真实公开数据）。当前图层以 URL `?layer=real` 为准；只有 `/api/meta` 的 `cesium_preview` 为真时，大屏 iframe 才带 `?screen=1&real=1`，HUD 头才出现「实景模型」入口。
 - 平台页面：`platform/frontend/src/pages/twin/TwinPage.tsx`；一张图测点卡通过 `#/twin?station=<id>` 深链进入对应三维测点。
 
 ## 运行与安装（TvT 开发基座）
