@@ -609,12 +609,16 @@ function animateOrbit(to, duration) {
   const span = C.Cartesian3.distance(from.target, to.target)
   const arc = reducedMotion ? 0 : Math.min(1, span / Math.max(300, Math.min(from.range, to.range)))
   const start = performance.now()
+  let progress = 0
   const run = now => {
     // Clamp both ends: a requestAnimationFrame timestamp taken before a long
-    // stall can be earlier than `start`, and a negative t makes the ease
-    // extrapolate the camera far outside the scene (seen as a single-frame
-    // flash to 1e12 m height).
-    const t = Math.max(0, Math.min(1, (now - start) / duration))
+    // stall can be earlier than `start`, and a negative t made the ease
+    // extrapolate the camera far outside the scene (a one-frame flash to 1e12 m
+    // height). The per-frame step is also capped so a stalled frame cannot
+    // teleport the camera to the end of the move in a single jump.
+    const raw = Math.max(0, (now - start) / duration)
+    progress = Math.min(1, Math.min(raw, progress + 0.2))
+    const t = progress
     const e = t * t * (3 - 2 * t)
     const lift = 1 + 0.35 * arc * Math.sin(Math.PI * e)
     orbit.target = C.Cartesian3.lerp(from.target, to.target, e, new C.Cartesian3())
@@ -1537,7 +1541,13 @@ function initEnvironment() {
   publishEnvironment()
   startWaterAnimation()
   // Opt-in handle used by the browser acceptance script; it exposes no data.
-  if (new URLSearchParams(location.search).has('debug')) window.__sceneDebug = { viewer, meta, ENV, rainStage, gradeStage, terrainMaterial, waterMaterial }
+  if (new URLSearchParams(location.search).has('debug')) {
+    window.__sceneDebug = {
+      viewer, meta, ENV, rainStage, gradeStage, terrainMaterial, waterMaterial,
+      // 验收用：镜头是否还在飞行，以及轨道参数。
+      orbitState: () => ({ animating: Boolean(orbitAnimation), heading: orbit.heading, pitch: orbit.pitch, range: orbit.range }),
+    }
+  }
 }
 
 let lightningTimer

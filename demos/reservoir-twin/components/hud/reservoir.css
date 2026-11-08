@@ -166,10 +166,20 @@
 .rt-control input[type='range']::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #b1d5c9; border: 2px solid #355c53; }
 .rt-calculation-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rt-line); color: var(--rt-muted); font-size: 9px; }
 .rt-scenario-notice { flex: 1; min-width: 0; max-height: 30px; overflow-y: auto; overflow-wrap: anywhere; font-size: 10px; color: var(--rt-accent); line-height: 1.5; }
-.rt-footnote, .rt-hint { position: absolute; bottom: max(9px, env(safe-area-inset-bottom)); z-index: 2; font-size: 9px; color: #cad7d8; text-shadow: 0 1px 3px #102330; pointer-events: none; }
-.rt-footnote { left: 24px; transition: color 150ms linear; }
-/* 实景层点选对象时这一行临时变成选中提示。 */
-.rt-footnote.is-select { color: #bfe8d9; }
+.rt-footnote, .rt-hint { position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 2; font-size: 9px; line-height: 1.5; color: #cad7d8; text-shadow: 0 1px 3px #102330; pointer-events: none; }
+.rt-footnote { left: 24px; max-width: min(780px, calc(100vw - 48px)); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; transition: color 150ms linear; }
+/* 实景层点选对象时这一行临时变成选中提示：9px 灰字直接压在航片上读不清，
+   加一层玻璃底、限宽到底部水位面板之前。 */
+.rt-footnote.is-select {
+    color: #d9f2e6;
+    max-width: min(420px, calc(100vw - 48px));
+    padding: 4px 9px;
+    border: 1px solid rgba(131, 191, 174, 0.35);
+    border-radius: 6px;
+    background: rgba(11, 34, 48, 0.82);
+    text-shadow: none;
+    backdrop-filter: blur(6px);
+}
 .rt-hint { right: 24px; }
 /* 列宽锁死 minmax(0,1fr)：grid 默认按子元素 max-content 撑列，
    详情卡里 nowrap 长行会把 264px 容器撑破、卡片溢出场景右缘。 */
