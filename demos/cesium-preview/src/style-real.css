@@ -24,6 +24,13 @@ h1 .brand-real {
 
 /* 内嵌平台大屏时返回入口归父窗口管：这里只留图层切换和退出大屏。 */
 .embed .back { display: none; }
+/* 裸模型模式：平台大屏只换这一块模型，页面外壳、对象面板和工具条都不出现。 */
+.bare .topbar,
+.bare .object-panel,
+.bare .objects-open,
+.bare .bottom-bar,
+.bare .popover,
+.bare .dashboard-notice { display: none !important; }
 .embed-actions { display: flex; align-items: center; gap: 8px; }
 .embed-button {
   display: inline-flex; align-items: center; gap: 6px;

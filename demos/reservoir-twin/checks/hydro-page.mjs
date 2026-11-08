@@ -110,17 +110,17 @@ check('视图曝光独立于太阳时间、水位、测点和天气', async () =
     assert.equal(p.viewExposure.value, 'auto')
     p.daylight.value = { daylightFactor: 0, phaseLabel: '夜晚' }
     await Vue.nextTick()
-    close(p.canvasState.toneMappingExposure, 1.5)
+    close(p.canvasState.toneMappingExposure, 1.28)
     p.viewExposure.value = 'original'
     await Vue.nextTick()
-    close(p.canvasState.toneMappingExposure, 0.98)
+    close(p.canvasState.toneMappingExposure, 0.82)
     p.viewExposure.value = 'bright'
     await Vue.nextTick()
-    close(p.canvasState.toneMappingExposure, 1.7)
+    close(p.canvasState.toneMappingExposure, 1.5)
     p.viewExposure.value = 'auto'
     p.daylight.value = { daylightFactor: 1, phaseLabel: '白昼' }
     await Vue.nextTick()
-    close(p.canvasState.toneMappingExposure, 0.98)
+    close(p.canvasState.toneMappingExposure, 0.82)
     assert.equal(p.timeMode.value, timeMode)
     assert.deepEqual(stable(p), before)
     assert.deepEqual(weatherCalls, [])

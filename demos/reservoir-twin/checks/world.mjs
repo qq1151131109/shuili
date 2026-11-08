@@ -196,7 +196,8 @@ for (const condition of ['clear', 'cloudy', 'rain', 'snow']) {
     const style = environmentStyle({ condition, isDay: elevation % 1 > 0.5 }, { solarElevation: elevation, solarAzimuth: 180 })
     assert(style.sunDirection.every(Number.isFinite))
     assert(Math.abs(new THREE.Vector3(...style.sunDirection).length() - 1) < 1e-9)
-    assert(style.ambient >= 0.95 && style.fill >= 0.42)
+    // 2026-11-08 收敛死白后，夜间环境光下限降为 ambient 0.45 / fill 0.28。
+    assert(style.ambient >= 0.45 && style.fill >= 0.28)
     if (elevation <= 0) assert.equal(style.sunIntensity, 0, 'no sunlight from underground')
     if (previous) {
       assert(Math.abs(style.sunIntensity - previous.sunIntensity) < 0.04)

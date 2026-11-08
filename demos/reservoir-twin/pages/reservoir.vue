@@ -8,7 +8,7 @@
             <b>{{ standaloneNotice }}</b>
             <a :href="platformHome">打开平台</a>
         </div>
-        <div ref="sceneElement" class="rt-canvas" data-testid="reservoir-scene" :data-quality="quality" :data-dpr="canvasState.dpr" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点" tabindex="-1">
+        <div ref="sceneElement" class="rt-canvas" :class="{ 'rt-canvas-real': sceneLayer === 'real' }" :data-layer="sceneLayer" data-testid="reservoir-scene" :data-quality="quality" :data-dpr="canvasState.dpr" role="region" aria-label="水库三维场景，可旋转缩放；也可使用监测列表定位测点" tabindex="-1">
             <TresCanvas v-bind="canvasState">
                 <TresPerspectiveCamera :position="initialCameraPosition" :fov="46" :near="0.5" :far="4000" />
                 <OrbitControls
@@ -51,8 +51,18 @@
                     @dem="demStatus = $event"
                 />
             </TresCanvas>
+            <!-- 实景模型图层：只换模型，HUD 头/测点列表/右侧面板/水位过程全部留在原位。 -->
+            <iframe
+                v-if="realMounted"
+                ref="realFrameRef"
+                class="rt-real-scene"
+                :class="{ 'is-hidden': sceneLayer !== 'real' }"
+                title="瑞士罗桑大坝真实公开数据三维场景"
+                src="/cesium-preview/real.html?bare=1"
+                allow="fullscreen"
+            />
             <HydroGaugeOverlay
-                :visible="['level', 'tailwater'].includes(selectedId)"
+                :visible="sceneLayer === 'sim' && ['level', 'tailwater'].includes(selectedId)"
                 :label="selectedId === 'tailwater' ? '下游水尺' : '上游水尺'"
                 :source-note="selectedId === 'tailwater' ? '简化泄量—尾水响应 · 示意非实测' : '示意非实测'"
                 :level="gaugeReadout.level" :start-level="gaugeReadout.startLevel" :peak-level="gaugeReadout.peakLevel"
@@ -78,6 +88,7 @@
             :assistant-available="!standalone"
             :narrating="narrating"
             :real-scene-available="realSceneAvailable"
+            :scene-layer="sceneLayer"
             @view-gauge="selectStation('level')"
             @view-tailwater="selectStation('tailwater')"
             @toggle-cruise="toggleCruise"
@@ -85,7 +96,7 @@
             @reset-view="resetView"
             @exit-screen="requestExit"
             @switch-site="switchSite"
-            @switch-real-scene="requestRealScene"
+            @switch-real-scene="toggleSceneLayer"
             @open-assistant="openAssistant"
         />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
@@ -206,7 +217,7 @@
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
-        <footer class="rt-footnote">{{ platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
+        <footer class="rt-footnote">{{ sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · swisstopo 公开数据 · 非中国水库 · 读数仍为平台当前水库 · 不用于调度决策' : platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
         <div v-if="narrating" class="rt-narration" data-testid="narration" role="status">
             <span class="rt-narration-step">{{ narrationIndex + 1 }} / {{ narrationLines.length }}</span>
             <p>{{ narrationLines[narrationIndex] }}</p>
@@ -350,6 +361,10 @@ const standalone = ref(false)
 const screenMode = ref(false)
 // 平台大屏里有可用的实景模型图层时，父窗口会带 ?real=1，HUD 才出现切换入口。
 const realSceneAvailable = ref(false)
+// 场景图层：sim 是程序化孪生，real 是瑞士罗桑大坝公开数据。只换模型，HUD 与面板不换。
+const sceneLayer = ref('sim')
+const realMounted = ref(false)
+const realFrameRef = ref(null)
 const weatherLabel = computed(() => weatherConditionLabel(sceneWeather.value?.condition))
 const embedded = ref(false)
 const standaloneNotice = ref('')
@@ -1265,6 +1280,10 @@ function onPlatformMessage(event) {
         notifyPlatformState()
         return
     }
+    if (event.data.type === 'ros:set-layer') {
+        setSceneLayer(event.data.layer === 'real' ? 'real' : 'sim', false)
+        return
+    }
     if (event.data.type !== 'ros:auth') return
     startPlatformAuth({
         baseUrl: event.data.platformUrl || event.data.baseUrl,
@@ -1273,16 +1292,41 @@ function onPlatformMessage(event) {
     })
 }
 
+// 图层切换只发生在孪生页面内部：UI 留在原处，只把场景区的模型换成实景。
+// 同时把当前图层告诉父窗口，让大屏 URL 与刷新/分享保持一致。
+function setSceneLayer(next, broadcast = true) {
+    if (next !== 'real' && next !== 'sim') return
+    if (next === 'real' && !realSceneAvailable.value) return
+    if (sceneLayer.value === next) return
+    sceneLayer.value = next
+    if (next === 'real') {
+        // 实景场景不跟随孪生的测点飞行与巡航。
+        cruise.value = false
+        // 先把图层状态画出来，下一拍再挂实景 iframe：Cesium 首次初始化与孪生共用
+        // 一个主线程，同步挂载会把这次点击和 HUD 一起卡住几秒。
+        if (!realMounted.value) window.setTimeout(() => { realMounted.value = true }, 50)
+    }
+    showScene()
+    if (broadcast && typeof window !== 'undefined' && window.parent !== window) {
+        window.parent.postMessage({ type: 'ros:switch-layer', layer: next }, platformOrigin || '*')
+    }
+}
+
+function toggleSceneLayer() {
+    setSceneLayer(sceneLayer.value === 'real' ? 'sim' : 'real')
+}
+
+// 实景 iframe 的按钮/快捷键落在它自己的文档里，经这里转给平台。
+function onRealSceneMessage(event) {
+    if (!realFrameRef.value || event.source !== realFrameRef.value.contentWindow) return
+    if (event.origin !== window.location.origin) return
+    if (event.data?.type === 'ros:exit-screen') requestExit()
+}
+
 // "返回后台"和 Esc 都走同一条出口：告诉父窗口离开大屏。
 function requestExit() {
     if (typeof window === 'undefined' || window.parent === window) return
     window.parent.postMessage({ type: 'ros:exit-screen' }, platformOrigin || '*')
-}
-
-// 图层切换：实景模型是平台侧的独立场景，这里只把意图交给父窗口，父窗口负责换图层。
-function requestRealScene() {
-    if (typeof window === 'undefined' || window.parent === window) return
-    window.parent.postMessage({ type: 'ros:switch-layer', layer: 'real' }, platformOrigin || '*')
 }
 
 // 三维画布拿到焦点后，Esc 只会落到 iframe 里；转发给父窗口，大屏才能用 Esc 退出。
@@ -1525,6 +1569,11 @@ function toggleCruise() {
     showScene()
 }
 function resetView() {
+    if (sceneLayer.value === 'real') {
+        // 实景图层：复位交给实景场景自己回全景，孪生相机保持原样。
+        realFrameRef.value?.contentWindow?.postMessage({ type: 'ros:view', view: 'reset' }, window.location.origin)
+        return
+    }
     cruise.value = false
     clearSelection()
     resetNonce.value += 1
@@ -1548,6 +1597,11 @@ onMounted(() => {
     embedded.value = params.get('embed') === '1' && window.parent !== window
     screenMode.value = params.get('screen') === '1' && window.parent !== window
     realSceneAvailable.value = screenMode.value && params.get('real') === '1'
+    if (realSceneAvailable.value && params.get('layer') === 'real') {
+        // 首帧就落在实景图层：直接挂实景 iframe，不先渲染一遍孪生。
+        sceneLayer.value = 'real'
+        realMounted.value = true
+    }
     refreshQuality()
     window.addEventListener('resize', scheduleQualityRefresh)
     window.addEventListener('orientationchange', scheduleQualityRefresh)
@@ -1564,6 +1618,7 @@ onMounted(() => {
         tick(seconds)
     }, 250)
     window.addEventListener('message', onPlatformMessage)
+    window.addEventListener('message', onRealSceneMessage)
     document.addEventListener('visibilitychange', onVisibilityChange)
     window.addEventListener('keydown', onGlobalKeydown)
     notifyPlatformReady()
@@ -1579,6 +1634,7 @@ onBeforeUnmount(() => {
     stopRehearsal(true)
     stopSessionRenewal()
     window.removeEventListener('message', onPlatformMessage)
+    window.removeEventListener('message', onRealSceneMessage)
     document.removeEventListener('visibilitychange', onVisibilityChange)
     window.removeEventListener('keydown', onGlobalKeydown)
     clearTimeout(qualityTimer)
