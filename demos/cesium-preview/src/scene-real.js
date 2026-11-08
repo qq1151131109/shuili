@@ -663,7 +663,11 @@ function bindEvents() {
   handler.setInputAction(delta => {
     const amount = Number(delta)
     if (!Number.isFinite(amount) || amount === 0) return
-    orbit.range = Math.max(20, Math.min(8000, orbit.range * Math.exp(-amount * 0.0015)))
+    // ~5% per notch (OrbitControls dolly is 0.95 per wheel notch); the old
+    // 0.0015 rate stepped ~8% and felt jumpy next to the twin. The far cap is
+    // ~2× the widest preset (lake 1650 m): beyond that the 2 km site shrinks to
+    // a postage stamp, which the twin's 1200 m cap never allows.
+    orbit.range = Math.max(20, Math.min(3200, orbit.range * Math.exp(-amount * 0.0009)))
     applyOrbit()
     viewer.scene.requestRender()
   }, C.ScreenSpaceEventType.WHEEL)
