@@ -146,8 +146,7 @@ function sampleSource(source, sourceCount, x, y) {
 }
 
 /** 局部网格法线：与 smoothNormals 同一套模糊思路，但网格尺寸独立。 */
-function localNormals(grid, nx, ny, dx, dy) {
-  const radius = 2
+function localNormals(grid, nx, ny, dx, dy, radius = 2) {
   const blur = (source, horizontal) => {
     const out = new Float32Array(nx * ny)
     for (let j = 0; j < ny; j++) {
@@ -184,7 +183,7 @@ function localNormals(grid, nx, ny, dx, dy) {
 }
 
 /**
- * 坝面高密度块：只覆盖坝面多边形的包围盒，按原始 DEM 每 2 m 一个采样点，
+ * 坝面高密度块：只覆盖坝面多边形的包围盒，按原始 DEM 每 1 m 一个采样点，
  * 再沿多边形精确裁分。默认地形网格里那块坝面会被丢掉，由这块接替。
  */
 function buildDamSurface(source, sourceCount) {
@@ -196,7 +195,10 @@ function buildDamSurface(source, sourceCount) {
   }
   const margin = 8
   minX -= margin; maxX += margin; minY -= margin; maxY += margin
-  const step = 2
+  // 原始 DEM 约 2.15 m 一格。按 1 m 重采样后，坝顶那条窄坎在几何上是一条连续
+  // 斜坡而不是 2 m 一级的台阶，水面与坝坡的交线（屏幕上看到的就是坝顶轮廓）
+  // 才不会被台阶切成锯齿。
+  const step = 1
   const nx = Math.ceil((maxX - minX) / step) + 1
   const ny = Math.ceil((maxY - minY) / step) + 1
   const dx = (maxX - minX) / (nx - 1)
@@ -213,7 +215,9 @@ function buildDamSurface(source, sourceCount) {
       const z = sampleSource(source, sourceCount, x, y)
       grid[k] = z
       positions[k * 3] = x; positions[k * 3 + 1] = y; positions[k * 3 + 2] = z
-      uv[k * 2] = i / (nx - 1); uv[k * 2 + 1] = 1 - j / (ny - 1)
+      // 与粗地形同一套正射影像 UV（不是本块自己的 0..1）：坝面直接贴 SWISSIMAGE，
+      // 混凝土、坝顶浅色路面与坡下阴影都来自影像本身，不再是一整块纯灰。
+      uv[k * 2] = (x + half) / (2 * half); uv[k * 2 + 1] = (y + half) / (2 * half)
     }
   }
   // DEM 在库面上一律是平的 674 m，坝顶这条窄坎上偶尔也返回库面高程：孤立的一两格
@@ -247,7 +251,9 @@ function buildDamSurface(source, sourceCount) {
     }
   }
   const face = partitionDamTerrain(
-    { positions, uv, normals: localNormals(grid, nx, ny, dx, dy), indices },
+    // 法线半径放宽到 8 格（8 m）：1 m 采样的 DEM 在坝坡上带着一串小起伏，
+    // 拿来当光照法线会在坝面刷出一条条竖着的明暗带。
+    { positions, uv, normals: localNormals(grid, nx, ny, dx, dy, 8), indices },
     poly,
   ).face
   return withBoundarySkirt(face, 6)
@@ -282,7 +288,8 @@ function withBoundarySkirt(face, depth) {
       const start = positions.length / 3
       positions.push(x, y, z - depth)
       normals.push(nx, ny, nz)
-      uv.push(0, 0)
+      // 裙边沿用边界点的 UV，正射影像才不会在接缝上跳到大图角上的颜色。
+      uv.push(uv[index * 2], uv[index * 2 + 1])
       return start
     })
     face.indices.push(a, b, bottom[1], a, bottom[1], bottom[0])
@@ -492,10 +499,12 @@ function makeWaterMaterial() {
         body = mix(body, body * 1.15, speck * 0.4);
         vec3 viewDirection = normalize(surface.positionToEyeEC);
         // Ripples perturb the shading normal so the sun highlight moves with the
-        // waves instead of being a fixed screen-space streak.
+        // waves instead of being a fixed screen-space streak. The amplitude stays
+        // small: a wide perturbation smeared the highlight into a flat grey sheet
+        // that hid the water colour in front of the dam.
         vec3 nrm = normalize(surface.normalEC + vec3(
-          sin(p.x * 0.05 + time * 0.9) * 0.05,
-          cos(p.y * 0.043 - time * 0.7) * 0.05, 0.0));
+          sin(p.x * 0.05 + time * 0.9) * 0.012,
+          cos(p.y * 0.043 - time * 0.7) * 0.012, 0.0));
         vec3 halfVector = normalize(czm_sunDirectionEC + viewDirection);
         float viewCosine = clamp(abs(dot(normalize(surface.normalEC), viewDirection)), 0.0, 1.0);
         // Grazing views used to wash the lake out to sky grey; keep more of the
@@ -503,16 +512,70 @@ function makeWaterMaterial() {
         float fresnel = pow(1.0 - viewCosine, 4.0);
         body = mix(body, sky, 0.12 + fresnel * 0.34);
         body += ripple * 0.004;
-        float glint = pow(max(dot(nrm, halfVector), 0.0), 96.0) * sunIntensity * 1.4;
+        // Tight, warm sun glitter instead of a broad white sheet.
+        float glint = pow(max(dot(nrm, halfVector), 0.0), 260.0) * sunIntensity * 0.55;
         // Cesium writes this material straight to the framebuffer without tone
         // mapping, so values authored for linear light must be lifted to read as water.
-        vec3 shade = clamp(body * ambient * 1.95 + glint, vec3(0.04), vec3(0.72));
+        vec3 shade = clamp(body * ambient * 1.95 + glint * vec3(1.0, 0.97, 0.9), vec3(0.04), vec3(0.80));
         // The bounded data block stops mid-lake. Fade the outer band into the sky
         // colour so the pool does not end in a straight table edge.
         float rim = max(abs(surface.st.s * 2.0 - 1.0), abs(surface.st.t * 2.0 - 1.0));
         float edge = smoothstep(0.90, 0.995, rim);
         vec3 haze = vec3(0.66, 0.75, 0.79);
         m.diffuse = mix(shade, haze, edge * 0.92);
+        m.specular = 0.0;
+        m.alpha = 1.0;
+        return m;
+      }`,
+  }, translucent: false })
+}
+
+/**
+ * 坝面材质：缓坡（坝顶路面、坝肩草地）直接贴正射影像；接近竖直的坝面改用
+ * 混凝土。SWISSIMAGE 是俯视影像，贴到竖直面上会被拉成十几米长的黑白竖条，
+ * 所以陡面只借它的低频明暗当污渍，基色另给，细颗粒与水渍用程序噪声补。
+ * 陡缓按法线与当地“上”方向的夹角逐像素判断，不做网格拆分，免得在坝面上
+ * 切出一条条影像/混凝土相间的竖带。
+ */
+function makeDamMaterial(ortho, up) {
+  return new C.Material({ fabric: {
+    type: 'PublicDamFace',
+    uniforms: { image: ortho, ambient: 1, shade: 0.6, upDirection: up },
+    source: `
+      uniform sampler2D image;
+      uniform float ambient;
+      uniform float shade;
+      uniform vec3 upDirection;
+      float damHash(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float damNoise(vec2 p) {
+        vec2 a = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(damHash(a), damHash(a + vec2(1.0, 0.0)), u.x),
+          mix(damHash(a + vec2(0.0, 1.0)), damHash(a + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      czm_material czm_getMaterial(czm_materialInput surface) {
+        czm_material m = czm_getDefaultMaterial(surface);
+        vec3 normal = normalize(surface.normalEC);
+        vec2 st = surface.st;
+        vec4 texel = texture(image, st);
+        // SWISSIMAGE 的明暗只取低频部分，避免把拉伸后的条纹带进坝面。
+        float lum = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
+        float stain = smoothstep(0.02, 0.85, lum);
+        float grain = damNoise(st * 900.0) * 0.55 + damNoise(st * 260.0) * 0.45;
+        // 正射影像贴到竖直面上，任何沿 st 取样的明暗都会被拉成竖条，所以污渍
+        // 和水渍都压得很低，只保留低频脏迹，不追求照片级对比。
+        vec3 concrete = vec3(0.50, 0.495, 0.478) * (0.86 + stain * 0.16) * (0.95 + grain * 0.10);
+        float streak = damNoise(vec2(st.x * 640.0, st.y * 30.0));
+        concrete *= 1.0 - smoothstep(0.55, 1.0, streak) * 0.08;
+        float flatness = clamp(dot(normal, normalize(czm_viewRotation * upDirection)), 0.0, 1.0);
+        vec3 albedo = mix(concrete, texel.rgb, smoothstep(0.55, 0.82, flatness));
+        // 半兰伯特：坝面朝向接近背光，硬明暗交界会在弧面上切出一条条竖带。
+        float ndl = dot(normal, czm_sunDirectionEC) * 0.5 + 0.5;
+        m.diffuse = albedo * (ambient * 0.86 + ndl * shade * 0.62);
         m.specular = 0.0;
         m.alpha = 1.0;
         return m;
@@ -1011,6 +1074,7 @@ let envTimer
 let waterFrame
 let waterClock = 0
 let terrainMaterial
+let damMaterial
 let gradeStage
 let rainStage
 let gauge
@@ -1147,6 +1211,10 @@ function applyEnvironment() {
   if (terrainMaterial) {
     terrainMaterial.uniforms.ambient = envNumbers.ambient
     terrainMaterial.uniforms.shade = envNumbers.shade
+  }
+  if (damMaterial) {
+    damMaterial.uniforms.ambient = envNumbers.ambient
+    damMaterial.uniforms.shade = envNumbers.shade
   }
   for (const material of solidMaterials) {
     material.uniforms.ambient = envNumbers.ambient
@@ -1741,9 +1809,10 @@ async function start() {
     faceForward: true, renderState: { cull: { enabled: false } },
   }), 'terrain', 'terrain')
   if (built.face.indices.length) {
+    // 坝面补丁同时管坝坡与坝顶路面：一个材质里按坡度逐像素在混凝土与影像之间过渡。
+    damMaterial = makeDamMaterial(ortho, C.Cartesian3.normalize(origin, new C.Cartesian3()))
     addMesh(built.face, new C.MaterialAppearance({
-      material: daylightSolid('#8d8d86'),
-      translucent: false, flat: true, closed: false,
+      material: damMaterial, translucent: false, flat: true, closed: false,
       faceForward: true, renderState: { cull: { enabled: false } },
     }), 'terrain')
   }
