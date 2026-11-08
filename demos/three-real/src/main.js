@@ -29,8 +29,10 @@ renderer.outputColorSpace = THREE.SRGBColorSpace
 document.getElementById('scene').appendChild(renderer.domElement)
 
 const scene = new THREE.Scene()
-const camera = // A 1 m water clearance at 1.5 km needs depth precision; near=0.5 z-fought the lake.
-new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 3, 40000)
+const camera = // Water sits 2 m above the lake bed and is now separated from the terrain
+// purely by the depth buffer, so keep the near/far ratio tight: 3..40000 put the
+// far lake within one depth step of the terrain and it z-fought away.
+new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 10, 12000)
 const controls = new OrbitControls(camera, renderer.domElement)
 controls.enableDamping = true
 controls.dampingFactor = 0.08
@@ -138,13 +140,26 @@ const sunLight = new THREE.DirectionalLight(0xffffff, 2.2)
 scene.add(sunLight)
 
 // --- water: real reflection + height/axis clipping ----------------------------
+// Height texture for the shallow-water tint only - never for clipping. It samples
+// the same DEM the terrain mesh is built from, so it is guaranteed to disagree
+// with the mesh wherever one screen pixel covers many texels: at 2 km the pooled
+// fetch lands on a shoreline texel and every such pixel reads as land. That is
+// what used to wipe out the whole far half of the reservoir. Depth testing against
+// the actual terrain geometry is the only reliable way to decide what is water.
+// The lake bed sits 0.27 m under the water line, so encode a narrow band around
+// the level: 40 m of range gives 0.16 m per step instead of 1.16 m over the full
+// 601..897 m span.
+const HEIGHT_BASE = meta.lake_surface_m - 20
+const HEIGHT_SPAN = 40
 const heightData = new Uint8Array(count * count * 4)
 for (let k = 0; k < count * count; k++) {
-  const norm = Math.round((field[k] - minElev) / (maxElev - minElev) * 255)
-  heightData[k * 4] = norm
+  const norm = Math.min(1, Math.max(0, (field[k] - HEIGHT_BASE) / HEIGHT_SPAN))
+  heightData[k * 4] = Math.round(norm * 255)
   heightData[k * 4 + 3] = 255
 }
 const heightTexture = new THREE.DataTexture(heightData, count, count, THREE.RGBAFormat)
+// Bilinear filtering is safe on a single channel; a packed multi-byte value
+// would be corrupted by the interpolation, which is what hid the far lake.
 heightTexture.magFilter = THREE.LinearFilter
 heightTexture.minFilter = THREE.LinearFilter
 heightTexture.needsUpdate = true
@@ -181,8 +196,8 @@ water.rotation.x = -Math.PI / 2
 // z-fight between the plane and the lake bed sampled at the same elevation.
 water.position.y = meta.lake_surface_m + 2.0
 water.material.uniforms.uHeight = { value: heightTexture }
-water.material.uniforms.uElevMin = { value: minElev }
-water.material.uniforms.uElevSpan = { value: maxElev - minElev }
+water.material.uniforms.uElevMin = { value: HEIGHT_BASE }
+water.material.uniforms.uElevSpan = { value: HEIGHT_SPAN }
 water.material.uniforms.uLevel = { value: meta.lake_surface_m }
 const upstream = meta.pool_side?.upstream || [0, 1]
 const dam = meta.objects.find(item => item.id === 'dam')
@@ -200,15 +215,16 @@ water.material.fragmentShader = fragment.replace(
    uniform vec2 uUpstream;`,
 ).replace(
   'vec4 noise = getNoise',
-  `vec2 heightUV = (worldPosition.xz - vec2(${-half.toFixed(1)}, ${-half.toFixed(1)})) / ${(2 * half).toFixed(1)};
-   // worldPosition.z is -north, so flip back to the asset's y axis.
-   vec2 metres = vec2(worldPosition.x, -worldPosition.z);
-   heightUV = (metres + ${half.toFixed(1)}) / ${(2 * half).toFixed(1)};
+  `vec2 metres = vec2(worldPosition.x, -worldPosition.z);
+   // A DataTexture keeps the array's first row at v=1 (the texture's top edge),
+   // and the array's first row is the asset's northern edge, so the north-positive
+   // asset y normalises straight into v with no flip.
+   vec2 heightUV = (metres + ${half.toFixed(1)}) / ${(2 * half).toFixed(1)};
    float ground = uElevMin + texture2D(uHeight, heightUV).r * uElevSpan;
    float axisSide = (metres.x - uDam.x) * uUpstream.x + (metres.y - uDam.y) * uUpstream.y;
-   // The DEM stores the lake as a flat surface at the recorded level, so cells
-   // exactly at the level must stay water; only higher ground is discarded.
-   if (ground > uLevel + 0.12 || axisSide < -25.0) discard;
+   // Only the dam half-plane is clipped here. Everything else is settled by the
+   // depth buffer against the terrain mesh (see the height-texture note above).
+   if (axisSide < -25.0) discard;
    vec4 noise = getNoise`,
 ).replace(
   'gl_FragColor = vec4( outgoingLight, alpha );',
