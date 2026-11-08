@@ -632,7 +632,10 @@ function bindEvents() {
     const dy = event.endPosition.y - event.startPosition.y
     drag.moved += Math.abs(dx) + Math.abs(dy)
     if (drag.mode === 'orbit') {
-      orbit.heading -= dx * 0.25
+      // Drag direction follows the platform twin (three.js OrbitControls):
+      // dragging right moves the scene right. Because this camera is placed
+      // opposite the compass bearing, that means the bearing has to grow.
+      orbit.heading += dx * 0.25
       orbit.pitch = Math.max(-85, Math.min(-3, orbit.pitch - dy * 0.2))
       applyOrbit()
       viewer.scene.requestRender()
