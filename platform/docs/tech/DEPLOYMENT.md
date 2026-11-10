@@ -244,6 +244,8 @@ wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统
 
 完整清单见 `platform/.env.example`（与本节一一对应）。重点：
 
+- `.env` 加载：启动时自动读取 `platform/.env`（`make dev` 与直接 uvicorn 都生效）；已有真实环境变量优先，含 `replace`/`example`/`please` 等占位字样的值按未配置跳过。用 `PLATFORM_ENV_FILE=<路径>` 指定其他文件，显式设为空串则完全禁用（测试用）。
+
 - 基础：`DATABASE_URL`、`USE_ALEMBIC`、`SEED_DEMO`、`TIMEZONE`、`APP_VERSION`
 - 认证与会话：`JWT_SECRET`、`JWT_EXPIRE_MINUTES`、`REFRESH_TOKEN_DAYS`、`COOKIE_SECURE`、`LOGIN_MAX_ATTEMPTS`、`PASSWORD_MIN_LENGTH`
 - 设备接入：`INGEST_API_KEY`、`INGEST_SITE_KEYS`（一库一钥，JSON 映射）、`SL651_TCP_HOST`、`SL651_TCP_PORT`（默认 9500）
