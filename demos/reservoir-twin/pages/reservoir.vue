@@ -58,7 +58,7 @@
                 class="rt-real-scene"
                 :class="{ 'is-hidden': sceneLayer !== 'real' }"
                 title="瑞士罗桑大坝真实公开数据三维场景"
-                src="/cesium-preview/real.html?bare=1"
+                :src="realFrameSrc"
                 allow="fullscreen"
             />
             <HydroGaugeOverlay
@@ -276,7 +276,7 @@ const { weather, mode: weatherMode, statusText: weatherStatus, error: weatherErr
         // 平台模式受 CSP 限制且须离线交付，禁止直连 open-meteo，只允许站内代理
         disallowDirectProvider: () => platformMode.value,
     })
-const { daylight, timeMode, playing: timePlaying, minute: timeMinute, dateLabel, timeLabel, locationLabel,
+const { daylight, timestamp: daylightTimestamp, timeMode, playing: timePlaying, minute: timeMinute, dateLabel, timeLabel, locationLabel,
     setMinute, setPlaying, setLive, setTimestamp } = useDaylight(SITE_CONFIG)
 const quality = ref('auto')
 const sceneElement = ref(null)
@@ -317,6 +317,17 @@ function overrideWeatherMode(mode) {
     hydroWeather.value = false
     setWeatherMode(mode)
 }
+
+// 实景层用的是瑞士罗桑大坝的公开模型，只是本水库的替身。太阳位置必须按平台站址算，
+// 否则 HUD 显示「白昼 14:07」时，瑞士当地还是日出前，模型会黑成一片。
+const realSceneSun = (() => {
+    const coordinates = SITE_CONFIG.coordinates
+    const source = Number.isFinite(coordinates?.lat) && Number.isFinite(coordinates?.lon)
+        ? { ...SITE_CONFIG.coordinates, timezone: SITE_CONFIG.timezone }
+        : { ...SITE_CONFIG.solarFallback.coordinates, timezone: SITE_CONFIG.solarFallback.timezone }
+    return `${source.lat},${source.lon},${source.timezone}`
+})()
+const realFrameSrc = `/cesium-preview/real.html?bare=1&sun=${encodeURIComponent(realSceneSun)}`
 const liveLevel = ref(scenario.levelTarget)
 const rain = ref(BASE_RAIN)
 const stations = ref([])
@@ -1307,7 +1318,11 @@ function setSceneLayer(next, broadcast = true) {
         // 先把图层状态画出来，下一拍再挂实景 iframe：Cesium 首次初始化与孪生共用
         // 一个主线程，同步挂载会把这次点击和 HUD 一起卡住几秒。
         if (!realMounted.value) window.setTimeout(() => { realMounted.value = true }, 50)
-        window.setTimeout(() => postToRealScene({ type: 'ros:view', view: cruise.value ? 'cruise' : 'cruise-off' }), 80)
+        window.setTimeout(() => {
+            postToRealScene({ type: 'ros:view', view: cruise.value ? 'cruise' : 'cruise-off' })
+            // 在孪生层里调过时间/天气的话，切回来要立刻对齐，不能等下一次变化。
+            syncRealEnvironment(true)
+        }, 80)
     }
     showScene()
     if (broadcast && typeof window !== 'undefined' && window.parent !== window) {
@@ -1327,6 +1342,7 @@ function onRealSceneMessage(event) {
     if (event.data?.type === 'ros:scene-ready') {
         // 场景就绪后把当前巡航状态补发一次，切层时正在巡航就接着巡航。
         postToRealScene({ type: 'ros:view', view: cruise.value ? 'cruise' : 'cruise-off' })
+        syncRealEnvironment(true)
         return
     }
     if (event.data?.type === 'ros:cruise') {
@@ -1350,6 +1366,23 @@ function postToRealScene(message) {
     if (sceneLayer.value !== 'real') return
     realFrameRef.value?.contentWindow?.postMessage(message, window.location.origin)
 }
+
+/** 把 HUD 正在显示的时刻与天气推给实景层，避免两个图层对不上（实景黑屏的根源）。 */
+let lastRealEnvKey = ''
+function syncRealEnvironment(force = false) {
+    const timestamp = daylightTimestamp.value
+    const condition = sceneWeather.value?.condition || 'clear'
+    if (!Number.isFinite(timestamp)) return
+    // 孪生的 daylight 每 250ms 心跳一次，但太阳位置按分钟变就够了：
+    // 不节流会把 requestRender 打成每秒四次，白白耗电。
+    const key = `${dateLabel.value}|${timeMinute.value}|${condition}`
+    if (!force && key === lastRealEnvKey) return
+    lastRealEnvKey = key
+    postToRealScene({ type: 'ros:env', timestamp, condition })
+}
+watch([daylightTimestamp, () => sceneWeather.value?.condition], () => {
+    if (sceneLayer.value === 'real') syncRealEnvironment()
+})
 
 // "返回后台"和 Esc 都走同一条出口：告诉父窗口离开大屏。
 function requestExit() {

@@ -164,7 +164,7 @@ export function createDaylightController(site, options = {}) {
         const daylight = daylightAt(timestamp, location)
         const local = zonedParts(timestamp, location.timezone)
         return {
-            daylight, timeMode, playing, minute: local.hour * 60 + local.minute,
+            daylight, timestamp, timeMode, playing, minute: local.hour * 60 + local.minute,
             dateLabel: daylight.dateLabel, timeLabel: daylight.timeLabel, locationLabel: daylight.locationLabel,
         }
     }

@@ -1116,8 +1116,45 @@ let gauge
 let gaugeLabel
 let gaugeLevel
 
+/**
+ * 太阳位置用的站址。默认是模型自己的站址（瑞士罗桑大坝）。
+ *
+ * 内嵌到平台孪生时必须换成平台站址：孪生 HUD 的「白昼/14:07」按平台水库算，
+ * 模型却按瑞士当地算太阳。中国下午 14 点在瑞士是日出前，terrainAmbient 掉到
+ * 0.2、直射为 0，整片实景就黑成一片（2026-11-10 反馈的「实景模型好黑」）。
+ * 模型只是替身，光照按读数所属的水库走，才和 HUD 说的是同一件事。
+ */
+const sunOverride = (() => {
+  const raw = new URLSearchParams(location.search).get('sun')
+  if (!raw) return null
+  const [latText, lonText, timezone] = raw.split(',')
+  const lat = Number(latText)
+  const lon = Number(lonText)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null
+  return { lat, lon, timezone: timezone || 'Asia/Shanghai' }
+})()
+
 function siteLocation() {
+  if (sunOverride) return sunOverride
   return { lat: meta.center.lat, lon: meta.center.lon, timezone: meta.timezone || 'Europe/Zurich' }
+}
+
+/** 父窗口（平台孪生）推来的时间与天气：模型是替身，光照要跟 HUD 一致。 */
+function acceptParentEnvironment(data) {
+  const timestamp = Number(data.timestamp)
+  if (Number.isFinite(timestamp)) {
+    ENV.timestamp = timestamp
+    // 交给父窗口驱动，自己的实时时钟不再覆盖，避免两边各走一套时间。
+    ENV.timeMode = 'manual'
+    ENV.playing = false
+    ENV.remaining = 0
+  }
+  if (typeof data.condition === 'string' && Object.hasOwn(WEATHER_TEXT, data.condition)) {
+    ENV.condition = data.condition
+  }
+  publishEnvironment()
+  restartEnvironmentTimer()
 }
 
 function vec3FromHex(value) {
@@ -1321,6 +1358,14 @@ function restartEnvironmentTimer() {
     envTimer = setTimeout(environmentTick, ENV.playing ? SOLAR_UPDATE_MS : 20000)
   }
   renderEnvironmentHud()
+}
+
+// 平台孪生会推 ros:env（时刻 + 天气）。只在被内嵌时接收，单独打开 real.html 不受影响。
+if (window.parent !== window) {
+  window.addEventListener('message', (event) => {
+    if (event.origin !== location.origin || event.source !== window.parent) return
+    if (event.data?.type === 'ros:env') acceptParentEnvironment(event.data)
+  })
 }
 
 let lastEnvironmentElapsed = 0

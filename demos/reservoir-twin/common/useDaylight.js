@@ -16,6 +16,7 @@ export function useDaylight(site, options = {}) {
     if (getCurrentScope()) onScopeDispose(controller.dispose)
     return {
         daylight: computed(() => state.value.daylight),
+        timestamp: computed(() => state.value.timestamp),
         timeMode: computed(() => state.value.timeMode),
         playing: computed(() => state.value.playing),
         minute: computed(() => state.value.minute),
