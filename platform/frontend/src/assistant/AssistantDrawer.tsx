@@ -75,11 +75,6 @@ export function AssistantDrawer({ open, onClose, context }: { open: boolean; onC
         <Space>
           <RobotOutlined style={{ color: '#0f6b87' }} />
           <span>Agent 助手</span>
-          {capabilities.data && (
-            <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
-              {capabilities.data.llm_configured ? capabilities.data.model : '本地规则模式'}
-            </Typography.Text>
-          )}
         </Space>
       }
       extra={

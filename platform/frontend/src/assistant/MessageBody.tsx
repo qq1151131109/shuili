@@ -62,9 +62,9 @@ export function MessageBody({ message }: { message: ChatMessage }) {
       {message.status === 'error' && message.error && (
         <Typography.Text type="danger" style={{ fontSize: 12 }}>出错了：{message.error}</Typography.Text>
       )}
-      {message.status === 'done' && message.model && text && (
+      {message.status === 'done' && message.model === 'local' && text && (
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {message.model === 'local' ? '本地规则回答（未配置大模型）' : `模型：${message.model}`}
+          本地规则回答（未配置大模型）
         </Typography.Text>
       )}
     </div>
