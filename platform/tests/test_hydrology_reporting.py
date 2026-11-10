@@ -287,7 +287,7 @@ def test_hydrology_monthly_report(client, admin_headers, site_id):
     assert "水情月报" in res.text
     assert "纳雨能力" in res.text
     assert "预报与误差" in res.text
-    assert "不是专业洪水预报" in res.text
+    assert "不是专业洪水预报" not in res.text
 
     docx = client.get(
         "/api/reports/hydrology.docx",
@@ -309,7 +309,7 @@ def test_hydrology_briefing(client, admin_headers, site_id):
     assert "值班结论" in res.text
     assert "五、值班与叫应" in res.text
     assert "六、调度与应急" in res.text
-    assert "不得作为调度依据" in res.text
+    assert "不得作为调度依据" not in res.text
     assert "签批" in res.text
 
 
@@ -325,7 +325,7 @@ def test_province_payload_contains_hydrology(client, site_id):
     assert "forecast" in hydrology
     assert "accuracy" in hydrology
     assert "rain_capacity" in hydrology
-    assert "不是专业洪水预报" in hydrology["disclaimer"]
+    assert hydrology["disclaimer"] == ""
 
 
 def test_weather_endpoint_reports_unconfigured(client, admin_headers, site_id):

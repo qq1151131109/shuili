@@ -221,7 +221,7 @@ def test_forecast_and_rehearsal(client, admin_headers):
     assert body["configured"] is True
     assert len(body["series"]) == 12
     assert body["assumptions"]["rain_total_mm"] > 0
-    assert any("不得作为调度依据" in warning for warning in body["warnings"])
+    assert any("简化水量平衡外推" in warning for warning in body["warnings"])
 
     dry = client.get(
         f"/api/forecast/reservoir?site_id={site_id}&hours=6&rain_mm=0", headers=admin_headers
@@ -236,7 +236,7 @@ def test_forecast_and_rehearsal(client, admin_headers):
     scenario = rehearsal.json()
     assert scenario["configured"] is True
     assert scenario["summary"]["drop"] >= 0
-    assert any("不得作为调度依据" in warning for warning in scenario["warnings"])
+    assert any("预演仅按闸门开度线性缩放出库流量" in warning for warning in scenario["warnings"])
 
 
 def test_knowledge_search_and_assistant_rag(client, admin_headers):

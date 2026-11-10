@@ -14,7 +14,7 @@ from ..config import platform_now
 from ..models import Measurement, Site, Station
 from . import forecast
 
-NOTE = "历史相似只用于参考：按累计雨量和时长匹配，不保证相似降雨会产生相同水位变化。"
+NOTE = "按累计雨量和时长匹配历史相似过程。"
 
 
 def _hourly_rain(db: Session, site_id: int) -> list[tuple[datetime, float]]:

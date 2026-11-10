@@ -24,7 +24,7 @@
             <div class="rt-chart-axis"><span>最小 {{ minText }}</span><span>最大 {{ maxText }}</span></div>
         </div>
         <dl class="rt-detail-meta">
-            <div v-if="station.location"><dt>示意位置</dt><dd data-testid="detail-location">{{ station.location }}</dd></div>
+            <div v-if="station.location"><dt>位置</dt><dd data-testid="detail-location">{{ station.location }}</dd></div>
             <div><dt>{{ mode === 'platform' ? '预警阈值' : '情景阈值' }}</dt><dd>{{ mode === 'platform' ? '见平台预警规则' : limitText }}</dd></div>
             <div><dt>读数更新于</dt><dd data-testid="detail-updated-at">{{ updatedAt }}</dd></div>
             <div v-if="station.platformId"><dt>平台站码</dt><dd data-testid="detail-code">{{ station.code }}</dd></div>
@@ -37,8 +37,8 @@
         </dl>
         <p v-if="station.description" class="rt-detail-description" data-testid="detail-description">{{ station.description }}</p>
         <p class="rt-detail-note">{{ mode === 'platform'
-            ? '读数来自平台 API；三维位置与场景为示意，未接入点位标注“示意”。过程线为平台最近样本，不用于调度决策。'
-            : '测点位置、水尺与读数均为示意，不代表真实采集。过程线仅记录本次演示；切换演示阶段继续保留，恢复起点或手动重设水位后重新开始，不用于调度决策。' }}</p>
+            ? '读数来自平台 API，过程线为平台最近样本。'
+            : '过程线记录本次情景；切换阶段继续保留，恢复起点或手动重设水位后重新开始。' }}</p>
         <button type="button" class="rt-btn rt-detail-scene" data-testid="detail-view-scene" @click="$emit('view-scene')">回到场景查看测点</button>
     </aside>
 </template>

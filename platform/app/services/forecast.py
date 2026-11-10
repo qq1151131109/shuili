@@ -26,7 +26,7 @@ from .capacity import (
 
 WARNING = (
     "简化水量平衡外推：采用近期水位趋势、面雨量与水位-流量曲线，未考虑区间来水、"
-    "洪水演进与闸门调度过程，不是专业洪水预报，不得作为调度依据。"
+    "洪水演进与闸门调度过程。"
 )
 
 
@@ -504,14 +504,14 @@ def rehearse(
             "released_wan_m3": round(released / 10_000, 2),
         },
         "warnings": [
-            "预演仅按闸门开度线性缩放出库流量，未模拟闸门水力特性、下游河道演进与防洪调度规则；结果不得作为调度依据。",
-            *([] if curves and all(item.calibrated for item in curves) else ["水位-流量曲线未率定或缺失，预演结果仅供方案比选。"]),
+            "预演仅按闸门开度线性缩放出库流量，未模拟闸门水力特性、下游河道演进与防洪调度规则。",
+            *([] if curves and all(item.calibrated for item in curves) else ["水位-流量曲线未率定或缺失。"]),
         ],
         "model": "simplified-gate-rehearsal-v1",
     }
 
 
-SCENARIO_NOTE = "情景对比只改雨量总量，产汇流参数和出库方式相同；不是专业洪水预报，不得作为调度依据。"
+SCENARIO_NOTE = "情景对比只改雨量总量，产汇流参数和出库方式相同。"
 
 
 def compare_scenarios(

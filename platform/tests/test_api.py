@@ -588,7 +588,7 @@ def test_rain_capacity_estimate(client, admin_headers, site_id):
     assert body["available"] is True
     assert body["status"] in {"under_limit", "over_limit"}
     assert body["capacity_mm"] >= 0
-    assert "非专业洪水预报" in body["note"]
+    assert "估算值" in body["note"]
     assert body["assumptions"]
 
 

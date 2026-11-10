@@ -468,7 +468,7 @@ export function createDam() {
     minElevation, maxElevation, width: gaugeWidth, bottomY: gaugeBottom, topY: gaugeTop,
     crestElevation: SCENE.yToElevation(crestY),
     elevationToY: SCENE.elevationToY, yToElevation: SCENE.yToElevation,
-    description: '上游坝面模拟水尺；188m 以上红色区域为超坝顶危险演示量程，支架延伸，非设计。',
+    description: '上游坝面水尺；188m 以上为超坝顶量程，支架延伸。',
   }
   group.add(gauge)
   // 水尺背板和上延支架位于尺面之后；支架落到坝顶，不遮挡从上游观察的数字。
@@ -489,7 +489,7 @@ export function createDam() {
   warningCtx.font = '700 64px "PingFang SC", "Microsoft YaHei", sans-serif'
   warningCtx.textAlign = 'center'
   warningCtx.textBaseline = 'middle'
-  warningCtx.fillText('超坝顶危险量程 · 模拟示意', 512, 80)
+  warningCtx.fillText('超坝顶危险量程', 512, 80)
   const warningTexture = new THREE.CanvasTexture(warningCanvas)
   warningTexture.colorSpace = THREE.SRGBColorSpace
   const gaugeWarning = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 1.6), new THREE.MeshStandardMaterial({ map: warningTexture, side: THREE.DoubleSide, roughness: 0.85 }))

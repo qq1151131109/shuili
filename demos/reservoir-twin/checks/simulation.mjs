@@ -50,7 +50,7 @@ for (const tailwater of [TAILWATER_DEFAULTS.level, 167.95, TAILWATER_DEFAULTS.ma
 }
 assert.equal(STATION_BY_ID.tailwater.kind, 'level')
 assert.equal(STATION_BY_ID.tailwater.unit, 'm')
-assert.match(STATION_BY_ID.tailwater.description, /未校准.*非实测/)
+assert.match(STATION_BY_ID.tailwater.description, /Q–H/)
 assert.equal(toneOf('tailwater', STATION_LIMITS.tailwater.warn), 'warn')
 assert.equal(toneOf('tailwater', STATION_LIMITS.tailwater.danger), 'danger')
 assert(TAILWATER_DEFAULTS.level < STATION_LIMITS.tailwater.warn && STATION_LIMITS.tailwater.warn < STATION_LIMITS.tailwater.danger)
@@ -61,8 +61,8 @@ assert.equal(stations.length, 10)
 assert.equal(new Set(STATION_DEFS.map(s => s.id)).size, expectedIds.length)
 assert.deepEqual(STATION_DEFS.map(s => s.id).sort(), expectedIds.toSorted())
 for (const def of STATION_DEFS) {
-  assert.match(def.description, /模拟/)
-  assert.match(def.location, /示意.*非设计/)
+  assert.doesNotMatch(def.description, /模拟|示意|非实测/)
+  assert.doesNotMatch(def.location, /示意|非设计/)
   assert(['primary', 'secondary'].includes(def.displayTier))
   const anchor = STATION_ANCHORS[def.id]
   for (const key of ['x', 'y', 'z']) assert(Number.isFinite(anchor[key]), `${def.id}.${key}`)
@@ -73,7 +73,7 @@ for (const def of STATION_DEFS) {
   const reading = stations.find(s => s.id === def.id)
   assert(Number.isFinite(reading.value) && reading.value >= 0, def.id)
   assert.equal(reading.simulated, true)
-  assert.match(reading.source, /非实测/)
+  assert.match(reading.source, /本地情景/)
   assert.equal(reading.text, reading.value.toFixed(def.decimals))
 }
 assert.equal(STATION_BY_ID.seep.unit, 'kPa')
@@ -109,7 +109,7 @@ assert(seep.y > -8 && seep.y < crestY)
 assert(seep.z > zStart && seep.z < faceZ(seep.y), '渗压实体在坝体内')
 assert(Math.abs(seep.x) > spillHalfWidth && Math.abs(seep.x) < halfLength)
 assert.match(instrumentsSource, /sectionIndicator\.computeLineDistances\(\)/)
-assert.match(instrumentsSource, /description: '坝内埋设点及引线的剖面示意/)
+assert.match(instrumentsSource, /description: '坝内埋设点及引线的剖面/)
 assert.match(instrumentsSource, /byId\.seep, \{ internalSensor, surfaceLocator, sectionIndicator \}/)
 
 const rain = STATION_ANCHORS.rain
@@ -167,7 +167,7 @@ assert.match(damSource, /gauge\.rotation\.y = Math\.PI/)
 assert.match(damSource, /gauge\.name = 'elevation-gauge-168-190m'/)
 assert.match(damSource, /elevationToY: SCENE\.elevationToY, yToElevation: SCENE\.yToElevation/)
 assert.match(damSource, /gauge-extension-bracket/)
-assert.match(damSource, /超坝顶危险量程 · 模拟示意/)
+assert.match(damSource, /超坝顶危险量程/)
 assert(SCENE.elevationToY(gaugeMax) > crestY)
 for (let elevation = gaugeMin; elevation <= gaugeMax; elevation += 0.2) {
   assert(Math.abs(SCENE.yToElevation(SCENE.elevationToY(elevation)) - elevation) < 1e-9)

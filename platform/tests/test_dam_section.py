@@ -173,7 +173,7 @@ def test_correlation_detects_linear_pressure_response(client, admin_headers):
         # 每 1 m 库水位对应 5 kPa，样本完全线性，相关系数应接近 1
         assert 0.99 <= body["pearson_r"] <= 1.0
         assert abs(body["slope_kpa_per_m"] - 5.0) < 0.05
-        assert "不构成渗流稳定结论" in body["note"]
+        assert "相关系数参考价值有限" in body["note"]
     finally:
         _drop_site(site_id)
 
@@ -207,7 +207,7 @@ def test_integrity_report_includes_safety_chapter(client, admin_headers):
         assert "6.3 渗压—库水位相关摘要" in html
         assert "测试断面" in html
         assert "测压管水位" in html
-        assert "不是渗流计算" in html
+        assert "浸润线由同一断面渗压计" in html
         docx = client.get(
             f"/api/reports/integrity.docx?site_id={site_id}&year={now.year}&month={now.month}",
             headers=admin_headers,

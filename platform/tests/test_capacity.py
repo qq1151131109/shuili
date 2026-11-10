@@ -14,7 +14,7 @@ def test_demo_capacity_curve_drives_rain_capacity(client, admin_headers, site_id
     assert curve["source"] == "demo"
     assert curve["calibrated"] is False
     assert len(curve["points"]) >= 2
-    assert "演示" in curve["note"]
+    assert "概化" in curve["note"]
     rain = body["rain_capacity"]
     assert rain["available"] is True
     assert rain["remaining_storage_wan_m3"] >= 0
@@ -26,7 +26,7 @@ def test_demo_capacity_curve_drives_rain_capacity(client, admin_headers, site_id
     assert payload["available"] is True
     assert payload["method"] == "库容曲线"
     assert payload["capacity_mm"] >= 0
-    assert "非专业洪水预报" in payload["note"]
+    assert payload["note"] == "估算值。"
 
 
 def test_capacity_curve_can_be_replaced_and_restored(client, admin_headers, viewer_headers, site_id):

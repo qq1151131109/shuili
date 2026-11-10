@@ -86,7 +86,6 @@ def sync_forecast_warning(
     message = (
         f"预报：{meta.get('source_short') or '预报面雨量'}预计 {crossing_hour} 小时后超{threshold_name}"
         f"（峰值 {peak['level']:.2f}m，{delta:+.2f}m；{hours}h 面雨量 {meta.get('profile_total_mm') or 0:.1f}mm）。"
-        "非专业洪水预报，仅供参考。"
     )
     if len(message) > 255:
         message = message[:252] + "..."

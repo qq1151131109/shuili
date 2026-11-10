@@ -221,7 +221,7 @@ export function mergeSnapshot(payload, demoStations) {
   const stations = demoStations.map((demo) => {
     const platform = byMetric.get(demo.id)
     if (!platform || platform.value === null || platform.value === undefined) {
-      return { ...demo, simulated: true, source: '示意（平台暂无数据）' }
+      return { ...demo, simulated: true, source: '平台暂无数据' }
     }
     const decimals = platform.decimals ?? demo.decimals
     const value = Number(platform.value)

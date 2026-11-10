@@ -8,7 +8,7 @@
                 <polyline v-for="(run, i) in sparkPaths" :key="i" :points="run" fill="none" stroke="#6fd3c0" stroke-width="1.6" stroke-linejoin="round" />
             </svg>
             <span class="rt-wl-time">{{ stripTime }}</span>
-            <span v-if="hasForecast" class="rt-wl-foot">含预报 · 非专业洪水预报，不得作为调度依据</span>
+            <span v-if="hasForecast" class="rt-wl-foot">含预报</span>
             <button type="button" class="rt-wl-btn rt-wl-toggle" data-testid="level-expand" @click="toggleCollapsed">展开</button>
         </div>
         <template v-else>
@@ -109,7 +109,7 @@
                     <p v-if="!scenarios.available" class="rt-wl-scenario-note">{{ scenarios.reason || '暂无可比情景' }}</p>
                     <template v-else>
                         <p class="rt-wl-scenario-meta" data-testid="scenario-meta">
-                            基准雨量 {{ baseRainText }} · {{ scenarios.rain_source || '雨量来源未记录' }}{{ scenarios.rain_is_demo ? '（示意）' : '' }}
+                            基准雨量 {{ baseRainText }} · {{ scenarios.rain_source || '雨量来源未记录' }}
                         </p>
                         <ul class="rt-wl-scenario-list">
                             <li v-for="row in scenarios.scenarios" :key="row.key" :data-testid="`scenario-${row.key}`">
@@ -301,14 +301,14 @@ const stripTime = computed(() => {
     return `最近 ${displayTime.value}`
 })
 const footNote = computed(() => {
-    if (props.hasForecast) return `${props.spanLabel} · 预报段为留痕数据 · 非专业洪水预报，不得作为调度依据`
+    if (props.hasForecast) return `${props.spanLabel} · 预报段为留痕数据`
     if (props.frames.length) return `${props.spanLabel} · 历史帧按平台实际采集点排列，不插值、不补造缺测`
     return ''
 })
 const panelNote = computed(() => {
     const issued = props.forecast?.issued_at ? formatFrameTime(props.forecast.issued_at) : '未知'
     if (props.hasForecast) {
-        return `预报段来自 ${issued} 发布的预报留痕（${props.forecast?.rain_source || '雨量来源未记录'}）；非专业洪水预报，不得作为调度依据。`
+        return `预报段来自 ${issued} 发布的预报留痕（${props.forecast?.rain_source || '雨量来源未记录'}）。`
     }
     if (props.forecast?.available) return '最近一次预报的过程点全部落在实测数据之前，不进入未来段；历史帧不插值、不补造缺测。'
     return `当前只有实测过程线：${props.forecast?.reason || '暂无预报留痕'}。`

@@ -13,7 +13,7 @@ const realSite = (lat, lon, timezone = 'UTC') => ({ ...SITE_CONFIG, name: '测�
 const demo = resolveSolarSite(SITE_CONFIG)
 assert.deepEqual(SITE_CONFIG.coordinates, { lat: null, lon: null }, '不得猜真实地点')
 assert.deepEqual([demo.lat, demo.lon, demo.timezone, demo.isDemo], [30, 120, 'Asia/Shanghai', true])
-assert.match(demo.locationLabel, /演示地点.*非真实站址/)
+assert.match(demo.locationLabel, /演示地点.*太阳时间参考点/)
 assert.equal(resolveSolarSite(realSite(0, 0)).isDemo, false, '0 经纬度有效')
 for (const coordinates of [{ lat: null, lon: 0 }, { lat: '', lon: 0 }, { lat: '0', lon: 0 }, { lat: 91, lon: 0 }, { lat: 0, lon: Infinity }]) {
     assert.equal(resolveSolarSite({ ...SITE_CONFIG, coordinates }).isDemo, true)

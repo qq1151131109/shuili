@@ -93,15 +93,11 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
     }
   }
 
-  const modeLabel = twinState.mode === 'platform' ? '平台实时' : twinState.mode === 'demo' ? '演示数据' : '连接中';
-  const modeColor = twinState.mode === 'platform' ? 'success' : twinState.mode === 'demo' ? 'warning' : 'default';
-
   return (
     <>
       <div className="twin-toolbar">
         <Space wrap size={8}>
           <Tag color={TWIN_STATUS_COLOR[status]}>{TWIN_STATUS_LABEL[status]}</Tag>
-          <Tag color={modeColor}>{modeLabel}</Tag>
           <Typography.Text strong>{site?.name || twinState.siteName || '当前水库'}</Typography.Text>
           {twinState.updatedAt && <Typography.Text type="secondary">数据 {twinState.updatedAt}</Typography.Text>}
         </Space>
@@ -147,9 +143,6 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
         </Space>
       </div>
       {renewError && <Alert type="warning" showIcon message={renewError} />}
-      {status === 'ready' && twinState.mode === 'demo' && (
-        <Alert type="warning" showIcon message="三维场景尚未进入平台实时模式，当前显示演示数据" />
-      )}
       {twinState.error && (
         <Alert type="warning" showIcon message={`三维取数：${twinState.error}`} />
       )}
@@ -193,7 +186,7 @@ function TwinSession({ siteId, cesiumPreview }: { siteId: number; cesiumPreview:
         </div>
       </Card>
       <Typography.Text type="secondary" className="twin-disclaimer">
-        三维场景为程序化示意，读数来自平台 API；未映射测点明确标注“示意”，不用于调度决策。
+        三维场景为程序化场景，读数来自平台 API。
       </Typography.Text>
     </>
   );
@@ -217,7 +210,7 @@ export function TwinPage() {
               <Result
                 status="warning"
                 title="三维场景未部署"
-                subTitle="当前平台包中没有三维产物。运行 make twin 构建三维场景后刷新本页；未部署时不会用演示数据冒充实时场景。"
+                subTitle="当前平台包中没有三维产物。运行 make twin 构建三维场景后刷新本页。"
               />
             </Card>
           )}

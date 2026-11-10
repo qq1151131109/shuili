@@ -54,7 +54,7 @@
                 </ul>
                 <p class="rt-flood-note">{{ state.data.note }} {{ state.data.decision_note }}</p>
             </template>
-            <p v-else class="rt-flood-note">按平台泄流曲线与当前水位计算坝下泄量；没有曲线时请手工填写泄量。三维里的淹没范围由本地示意地形与断面水深求交，不是实测淹没线。</p>
+            <p v-else class="rt-flood-note">按平台泄流曲线与当前水位计算坝下泄量；没有曲线时请手工填写泄量。三维里的淹没范围由本地地形与断面水深求交。</p>
         </div>
     </details>
 </template>

@@ -38,7 +38,7 @@ const run = (mode, origin = initial(), dt = 0.25) => {
   return { state: s, maximum, minimum, netFalling }
 }
 
-assert.match(initial().source, /简化.*非实测.*非调度/)
+assert.match(initial().source, /本地水文情景/)
 assert.equal(initial().rate, 300)
 assert.equal(initial().playing, false)
 const pristine = frozen(initial())

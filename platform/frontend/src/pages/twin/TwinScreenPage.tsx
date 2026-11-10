@@ -195,7 +195,7 @@ export function TwinScreenPage() {
         <Result
           status="warning"
           title="三维场景未部署"
-          subTitle="当前平台包中没有三维产物。运行 make twin 构建三维场景后再进入大屏；未部署时不会用演示数据冒充实时场景。"
+          subTitle="当前平台包中没有三维产物。运行 make twin 构建三维场景后再进入大屏。"
         />
       </TwinScreenShell>
     );

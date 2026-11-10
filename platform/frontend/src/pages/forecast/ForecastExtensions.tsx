@@ -108,7 +108,6 @@ export function RainCapacityPage() {
             className="section-row"
             extra={<Space wrap>
               <Tag color={data.method === '库容曲线' ? 'blue' : 'default'}>{data.method || '—'}</Tag>
-              {data.curve_source === 'demo' && <Tag color="gold">演示概化曲线</Tag>}
               {data.method === '库容曲线' && <Tag color={data.curve_calibrated ? 'success' : 'default'}>{data.curve_calibrated ? '已率定' : '未率定'}</Tag>}
             </Space>}
           >
@@ -117,7 +116,7 @@ export function RainCapacityPage() {
               <Descriptions.Item label="计算方式">{data.method || '—'}</Descriptions.Item>
               {(data.assumptions || []).map((item) => <Descriptions.Item key={item} label="说明" span={2}>{item}</Descriptions.Item>)}
             </Descriptions>
-            <Typography.Paragraph type="secondary" className="vg-note">{data.note || '估算值，非专业洪水预报，不得作为调度依据。'}</Typography.Paragraph>
+            {data.note ? <Typography.Paragraph type="secondary" className="vg-note">{data.note}</Typography.Paragraph> : null}
           </Card>
         </>
       )}
@@ -158,7 +157,6 @@ export function InversionPage() {
         description="由水位过程反推入库流量，或按目标水位推演平均出库流量；不校核闸门泄流能力和下游约束。"
         extra={<Button icon={<ReloadOutlined />} onClick={() => void inflow.refetch()}>刷新入库反推</Button>}
       />
-      <Alert className="section-row" type="warning" showIcon message="估算值，非专业洪水预报，不得作为调度依据；对外发布须由水文机构或防汛指挥机构按权限发布" />
       <Row gutter={[16, 16]}>
         <Col xl={14} span={24}>
           <Card
@@ -306,9 +304,9 @@ export function ForecastWatchPage() {
   const timeToFlood = watchNumber(forecast.data?.summary?.time_to_flood_limit_h);
   const rainLabel = rainfall.data?.source_label || (rainfall.data?.available ? '预报面雨量' : '未接入预报面雨量');
   const conclusion = monitoringAlarms.length && forecastAlarms.length
-    ? '实况与预报同时越限：先按实况预警处置，再用预报提前量组织会商，预报结果不得直接作为调度依据。'
+    ? '实况与预报同时越限：先按实况预警处置，再用预报提前量组织会商。'
     : forecastAlarms.length
-      ? '仅预报越限：建议提前会商并核对纳雨能力；预报不是正式洪水预报，需按权限处置。'
+      ? '仅预报越限：建议提前会商并核对纳雨能力。'
       : monitoringAlarms.length
         ? '实况已越限：按现有预警规则和叫应流程处置；当前预报未再给出新增越限。'
         : '当前实况与预报均未越限；继续关注雨情和测站在线状态。';
@@ -328,7 +326,6 @@ export function ForecastWatchPage() {
         description="实况越限、预报越限与叫应记录联合研判"
         extra={<Space><Button onClick={() => navigate('/alarms')}>进入预警</Button><Button type="primary" onClick={() => navigate('/forecast')}>水情预报</Button></Space>}
       />
-      <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，不得作为调度依据；对外发布须由水文机构或防汛指挥机构按权限发布" />
       <Row gutter={[16, 16]}>
         <Col xs={12} xl={6}><Card><Statistic title="实况预警（未闭环）" value={monitoringAlarms.length} suffix="条" /></Card></Col>
         <Col xs={12} xl={6}><Card><Statistic title="预报预警（未闭环）" value={forecastAlarms.length} suffix="条" /></Card></Col>

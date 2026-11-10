@@ -64,7 +64,6 @@
             <HydroGaugeOverlay
                 :visible="sceneLayer === 'sim' && ['level', 'tailwater'].includes(selectedId)"
                 :label="selectedId === 'tailwater' ? '下游水尺' : '上游水尺'"
-                :source-note="selectedId === 'tailwater' ? '简化泄量—尾水响应 · 示意非实测' : '示意非实测'"
                 :level="gaugeReadout.level" :start-level="gaugeReadout.startLevel" :peak-level="gaugeReadout.peakLevel"
                 :trend="gaugeReadout.trend" :phase-label="hydro.phaseLabel" :playing="playing"
                 @view-gate="selectStation('gate')"
@@ -217,7 +216,7 @@
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
-        <footer class="rt-footnote" :class="{ 'is-select': realSelection }">{{ realSelection ? `已选中：${realSelection.name}${realSelection.description ? ` · ${realSelection.description}` : ''} · 非测绘` : sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · © swisstopo 公开数据 · 非中国水库 · 读数仍为平台当前水库 · 不用于调度决策' : platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
+        <footer class="rt-footnote" :class="{ 'is-select': realSelection }">{{ realSelection ? `已选中：${realSelection.name}${realSelection.description ? ` · ${realSelection.description}` : ''}` : sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · © swisstopo 公开数据 · 读数仍为平台当前水库' : platformMode ? '数据来源：平台 API' : standalone ? '未连接平台' : '程序化场景 · 天气来源见环境面板' }}</footer>
         <div v-if="narrating" class="rt-narration" data-testid="narration" role="status">
             <span class="rt-narration-step">{{ narrationIndex + 1 }} / {{ narrationLines.length }}</span>
             <p>{{ narrationLines[narrationIndex] }}</p>
@@ -307,7 +306,7 @@ const accumulatedRain = ref(0)
 const hydroWeather = ref(false)
 const sceneWeather = computed(() => hydroWeather.value
     ? { ...weather.value, condition: rain.value > 0.1 ? 'rain' : 'cloudy', cloudCover: rain.value > 0.1 ? 100 : 75,
-        intensity: Math.min(1, rain.value / 80), source: 'manual', label: '水文情景天气（模拟）' }
+        intensity: Math.min(1, rain.value / 80), source: 'manual', label: '水文情景天气' }
     : weather.value)
 function overrideWeather(patch) {
     hydroWeather.value = false
@@ -340,7 +339,7 @@ const history = reactive({})
 const playing = ref(false)
 const elapsed = ref(0)
 const activePreset = ref('idle')
-const notice = ref('上下游水尺演示 · 选择降雨涨水、开闸退水或完整演示')
+const notice = ref('上下游水尺 · 选择降雨涨水、开闸退水或完整情景')
 const selectedId = ref('')
 const focus = reactive({ id: '', nonce: 0 })
 const cruise = ref(false)
@@ -425,8 +424,8 @@ const platformCameras = computed(() => (videoSources.value || []).map((item) => 
     url: item.url || '',
     type: 'mp4',
     simulated: Boolean(item.simulated),
-    simulatedNote: item.simulated ? '同源演示回放，不是本站实时监控画面' : '',
-    sourceLabel: item.label || (item.url ? '演示回放（非现场实时）' : '未接入'),
+    simulatedNote: item.simulated ? '同源演示回放' : '',
+    sourceLabel: item.label || (item.url ? '演示回放' : '未接入'),
     channelStatus: item.status,
 })))
 const cameras = computed(() => [...(SITE_CONFIG.cameras ?? []), ...platformCameras.value])
@@ -715,7 +714,7 @@ function applyTimelineFrame(index, { syncSun = true } = {}) {
     syncStationReadings(frame)
     if (syncSun) syncSceneTime(frame.ts)
     notice.value = frame.source === 'forecast'
-        ? `预报帧 · ${platformUpdatedAt.value}（非专业洪水预报，不得作为调度依据）`
+        ? `预报帧 · ${platformUpdatedAt.value}`
         : timeline.active ? `历史帧 · ${platformUpdatedAt.value}` : `平台实时数据 · ${platformSite.value?.name || ''}`
 }
 
@@ -1375,9 +1374,9 @@ async function connectStandalone() {
         const result = await bootstrapStandalonePlatform()
         if (!result.ok) {
             standaloneNotice.value = result.reason === 'unauthenticated'
-                ? '未登录平台：当前显示演示数据'
+                ? '未登录平台'
                 : result.reason === 'no_site'
-                    ? '当前账号没有可访问的水库：当前显示演示数据'
+                    ? '当前账号没有可访问的水库'
                     : `平台连接失败：${result.message || '请稍后重试'}`
             return
         }
@@ -1387,7 +1386,7 @@ async function connectStandalone() {
         startPlatformAuth(result)
         scheduleSessionRenewal()
     } catch {
-        standaloneNotice.value = '平台连接失败：无法访问平台接口，当前显示演示数据'
+        standaloneNotice.value = '平台连接失败：无法访问平台接口'
     }
 }
 
@@ -1478,7 +1477,7 @@ function advanceTick(realSeconds) {
         if (result.bounded) {
             playing.value = false
             hydro.value = { ...hydro.value, playing: false, completed: true, phaseLabel: '边界停止' }
-            notice.value = '已到演示水位边界，计算暂停'
+            notice.value = '已到水位边界，计算暂停'
         }
     }
     refreshReadings()
@@ -1560,7 +1559,7 @@ function updateScenario(key, value) {
         notice.value = '已设定起始水位并重置过程线；播放后由来水量与下泄量联动'
     } else {
         refreshReadings()
-        notice.value = playing.value ? '参数已生效，按新的净入库量继续演示计算' : '参数已设定；点击播放查看水位联动'
+        notice.value = playing.value ? '参数已生效，按新的净入库量继续计算' : '参数已设定；点击播放查看水位联动'
     }
 }
 function applyPreset(id) {

@@ -41,7 +41,7 @@ export function AlarmRules({ siteId, stations, manageable }: { siteId: number | 
   return <Card title="规则配置" extra={manageable && <Button type="primary" onClick={() => edit()}>新增规则</Button>}>
     <QueryFailure label="规则查询" query={rules} />
     {!open && error && <Alert type="error" message={error} showIcon />}
-    <Typography.Paragraph type="secondary">规则指标随测站自动确定；外推预警为非专业洪水预报，不得作为调度依据。</Typography.Paragraph>
+    <Typography.Paragraph type="secondary">规则指标随测站自动确定。</Typography.Paragraph>
     <div className="alarm-desktop-table"><Table<WorkbenchRule> rowKey="id" loading={rules.isLoading} dataSource={rules.data || []} scroll={{ x: 950 }} columns={[
       { title: '规则 / 测站', render: (_: unknown, row) => <>{row.name}<div>{row.station_id ? ruleStation(row)?.name || `测站 #${row.station_id}` : '全库适用测站'}</div></> },
       { title: '指标', render: (_: unknown, row) => ruleStation(row)?.metric_label || enumLabel(row.metric) },
@@ -77,7 +77,6 @@ export function AlarmRules({ siteId, stations, manageable }: { siteId: number | 
           <Form.Item name="cooldown_minutes" label="冷却时间（分钟）" rules={[{ required: true }]}><InputNumber min={0} max={10080} precision={0} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="escalate_minutes" label="未确认升级通知（分钟，0禁用）" rules={[{ required: true }]}><InputNumber min={0} max={1440} precision={0} style={{ width: '100%' }} /></Form.Item>
         </div>
-        {kind === 'forecast' && <Alert type="warning" message="非专业洪水预报，不得作为调度依据" showIcon />}
         <Form.Item name="enabled" label="启用规则" valuePropName="checked"><Switch /></Form.Item>
         <Form.Item name="suppress_lower" label="抑制低等级重复预警" valuePropName="checked"><Switch /></Form.Item>
         <Form.Item name="message_template" label="消息模板"><Input placeholder="{station} {metric} 触发预警：{value}" /></Form.Item>

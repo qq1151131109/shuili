@@ -263,7 +263,7 @@ const initialParams: ForecastParams = { hours: 24, runoff_coeff: 0.55, gate_pct:
 const fieldLabels: Record<string, string> = {
   level: '水位 (m)', ts: '观测时间', station: '测站', trend_m_per_h: '水位趋势 (m/h)', observed_rain_3h_mm: '近 3 小时雨量 (mm)',
   hours: '时长 (小时)', surface_area_km2: '库面面积 (km²)', catchment_area_km2: '集水面积 (km²)', runoff_coeff: '径流系数',
-  rain_total_mm: '情景总雨量 (mm)', rain_source: '雨量来源', rain_issued_at: '预报发布时间', rain_is_demo: '演示预报', rain_cover_hours: '预报覆盖时长 (小时)',
+  rain_total_mm: '情景总雨量 (mm)', rain_source: '雨量来源', rain_issued_at: '预报发布时间', rain_is_demo: '预报类型', rain_cover_hours: '预报覆盖时长 (小时)',
   base_inflow_m3s: '基础入库流量 (m³/s)', base_outflow_m3s: '出库流量 (m³/s)',
   outflow_source: '出库流量来源', curve_id: '流量曲线编号', curve_calibrated: '流量曲线率定', dead_level: '死水位 (m)',
   flood_limit_level: '汛限水位 (m)', crest_elevation: '坝顶高程 (m)', max_level: '最高水位 (m)', min_level: '最低水位 (m)',
@@ -879,7 +879,6 @@ export function ForecastPage() {
 
   return <div className="page-wrap">
     <PageHeader title="水情预报" description="预报面雨量、水位涨势与闸门预演" />
-    <Alert className="section-row" type="warning" showIcon message="非专业洪水预报，结果不得作为调度依据；预报成果仅平台内部参考，不对外发布" />
 
     <Card
       className="section-row"
@@ -898,7 +897,7 @@ export function ForecastPage() {
           </Row>
           <Typography.Paragraph type="secondary" className="boundary-note">
             当前水位 {formatValue(forecastData.current?.level)} m。{useForecastRain
-              ? `按最新预报面雨量${rainfallData?.source_short ? `（${rainfallData.source_short}）` : ''}计算。预报预警只进入平台预警列表并留痕，不对外发布；对外发布须由水文机构或防汛指挥机构按权限发布。`
+              ? `按最新预报面雨量${rainfallData?.source_short ? `（${rainfallData.source_short}）` : ''}计算。`
               : '当前按情景雨量或近期实测延续计算；接入预报后可切换为预报雨量。'}
           </Typography.Paragraph>
           {warningError && <Alert className="section-row" type="error" showIcon message="生成预报预警失败" description={warningError} />}
@@ -978,20 +977,7 @@ export function ForecastPage() {
             message="气象预报可能已过期"
             description={`最后成功拉取 ${rainfallData.weather_status.age_minutes ?? '—'} 分钟前${rainfallData.weather_status.last_error ? `；最近错误：${rainfallData.weather_status.last_error}` : ''}。`}
           />}
-          {rainfallData.source === 'open-meteo' && <Alert
-            className="section-row"
-            type="warning"
-            showIcon
-            message="Open-Meteo 境外免费源，仅用于联调/演示"
-            description="商用需替换为气象部门或授权预报服务；预报成果只作平台内部参考，不对外发布，也不作为调度依据。"
-          />}
-          {rainfallData.is_demo && <Alert
-            className="section-row"
-            type="warning"
-            showIcon
-            message="演示预报数据，不是气象部门预报产品"
-            description="仅用于演示“预报雨量 → 水位涨势 → 预报预警”的流程，不能当作真实天气预报或调度依据。"
-          />}
+
           <Row gutter={[16, 16]} className="section-row">
             {[['1h', '1 小时'], ['3h', '3 小时'], ['6h', '6 小时'], ['24h', '24 小时']].map(([key, label]) => (
               <Col xs={12} xl={6} key={key}>
@@ -1198,7 +1184,6 @@ export function ForecastPage() {
             {latestRun.adjusted_at ? ` · 已由 ${latestRun.adjusted_by || '未记录'} 于 ${formatBusinessTime(latestRun.adjusted_at)} 修正 ${latestRun.adjustments.length} 个时段` : ' · 未人工修正'}
           </Typography.Paragraph>
           {latestRun.adjust_note ? <Alert type="info" showIcon message={`修正说明：${latestRun.adjust_note}`} /> : null}
-          <Alert type="warning" showIcon message="人工修正只改变研判使用的水位过程，原始模型输出保留；修正结果仍不是专业洪水预报，不得作为调度依据。" />
         </>
       )}
     </Card>

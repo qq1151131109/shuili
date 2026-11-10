@@ -849,7 +849,7 @@ async function syncDem() {
     const config = props.dem || {}
     const url = typeof config.url === 'string' ? config.url.trim() : ''
     if (!url) {
-        emit('dem', { loaded: false, reason: '未配置 DEM，高程与淹没范围为程序化示意地形' })
+        emit('dem', { loaded: false, reason: '未配置 DEM，使用程序化地形' })
         return
     }
     if (demState?.url === url) return
@@ -1039,7 +1039,7 @@ async function syncBaseLayer(distance = 0) {
     if (!entry) {
         if (baseLayerGroup) disposeBaseLayer()
         setTerrainReplaced(false)
-        emit('base-layer', { loaded: false, label: config.label || '', reason: '未选择实景底板，当前为程序化示意地形' })
+        emit('base-layer', { loaded: false, label: config.label || '', reason: '未选择实景底板，当前为程序化地形' })
         return
     }
     if (baseLayerGroup?.userData?.baseLayerUrl === entry.url) return

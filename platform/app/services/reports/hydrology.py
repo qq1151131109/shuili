@@ -20,10 +20,7 @@ from .common import _chart_png, _daily_values, _month_bounds
 from .templates import HYDROLOGY_TEMPLATE
 
 WATER_METRICS = {"water_level", "water_level_up", "water_level_down"}
-DISCLAIMER = (
-    "预报成果由平台简化水量平衡模型计算，不是专业洪水预报，不得作为调度依据，"
-    "不得以水文机构名义对外发布。"
-)
+DISCLAIMER = ""
 
 
 def _hydrology_context(db: Session, site: Site, year: int, month: int) -> dict:

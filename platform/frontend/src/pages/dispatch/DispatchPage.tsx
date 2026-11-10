@@ -467,7 +467,7 @@ export function DispatchPage() {
       </Card>
 
       <Typography.Paragraph type="secondary" className="boundary-note">
-        调度指令和操作票都要求人工下达、回令、执行和关闭；预报、纳雨能力与正反演结果只作为会商参考，不得直接作为调度依据。
+        调度指令和操作票都要求人工下达、回令、执行和关闭。
       </Typography.Paragraph>
 
       <Modal title="调度指令 · 只读查看" open={Boolean(viewingOrder)} onCancel={() => setViewingOrder(null)} footer={<Button onClick={() => setViewingOrder(null)}>关闭查看</Button>} width={680}>

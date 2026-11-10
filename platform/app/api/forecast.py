@@ -58,7 +58,7 @@ def _site(db: Session, user: User, site_id: int) -> Site:
 
 RUN_STATUS_NOTE = (
     "人工修正只调整展示与研判使用的水位过程，原始模型输出保留在 predicted 中，"
-    "修正幅度超过 3 m 会被拒绝；修正结果不是专业洪水预报，不得作为调度依据。"
+    "修正幅度超过 3 m 会被拒绝。"
 )
 
 
@@ -188,7 +188,7 @@ def rain_capacity(
     """估算“还能承受多少毫米降雨”。
 
     优先使用库容曲线；没有曲线时回退到“水面面积 × 汛限水位差”。
-    这是概化估算，不是专业洪水预报，不得作为调度依据。
+    这是概化估算。
     """
     site = _site(db, user, site_id)
     params = runoff.parameters_for(db, site.id)
@@ -207,7 +207,7 @@ def rain_capacity(
             "available": False,
             "reason": f"缺少{'、'.join(missing)}，暂不能估算",
             "runoff_coeff": effective_coeff,
-            "note": "估算值，非专业洪水预报，不得作为调度依据。",
+            "note": "估算值。",
         }
 
     current = float(latest[1])
@@ -237,7 +237,7 @@ def rain_capacity(
                     "剩余库容 = 汛限水位对应库容 − 当前水位对应库容。",
                     "已计入前期影响雨量与产汇流参数；未考虑库容曲线未率定误差、泄流、蒸发与降雨时空分布。",
                 ],
-                "note": "估算值，非专业洪水预报，不得作为调度依据。",
+                "note": "估算值。",
             }
 
     missing = []
@@ -250,7 +250,7 @@ def rain_capacity(
             "available": False,
             "reason": f"缺少{'、'.join(missing)}，且未录入库容曲线，暂不能估算",
             "runoff_coeff": effective_coeff,
-            "note": "估算值，非专业洪水预报，不得作为调度依据。",
+            "note": "估算值。",
         }
 
     delta = flood - current
@@ -269,7 +269,7 @@ def rain_capacity(
                 "当前水位已达到或超过汛限，剩余调蓄按 0 计。",
                 "未录入库容曲线，按水面面积估算。",
             ],
-            "note": "估算值，非专业洪水预报，不得作为调度依据。",
+            "note": "估算值。",
         }
     remaining_storage = float(site.surface_area_km2) * 1_000_000 * delta
     capacity_mm = runoff.rain_capacity_mm(remaining_storage / 10_000, site, params, pa_mm)
@@ -290,7 +290,7 @@ def rain_capacity(
             f"按集雨面积 {site.catchment_area_km2} km² 与产汇流参数换算降雨量。",
             "已计入前期影响雨量；未考虑泄流、蒸发与降雨时空分布。",
         ],
-        "note": "估算值，非专业洪水预报，不得作为调度依据。",
+        "note": "估算值。",
     }
 
 

@@ -28,7 +28,7 @@
             </li>
             <li v-if="!rows.length" class="is-muted" data-testid="level-reference-empty">水库档案未登记特征水位</li>
         </ul>
-        <p class="rt-lref-foot">柱高按水位绘制，纵轴自 {{ loLabel }} m 起（非从 0）。库容按库容曲线估算（内插/外推），非实测断面量算；不用于调度决策。</p>
+        <p class="rt-lref-foot">柱高按水位绘制，纵轴自 {{ loLabel }} m 起（非从 0）。库容按库容曲线估算（内插/外推）。</p>
     </section>
 </template>
 

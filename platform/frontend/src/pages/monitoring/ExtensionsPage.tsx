@@ -583,7 +583,7 @@ export function WeatherPage() {
   const sourceLabel = configured ? (provider?.label || '外部预报源') : '未配置';
   // 按当前实际生效的预报显示来源：演示预报不能被 Open-Meteo 的配置状态掩盖。
   const forecastSourceLabel = data?.available ? (data.source_label || sourceLabel) : sourceLabel;
-  const statusText = !configured ? '未配置' : data?.is_demo ? '演示预报' : status?.stale ? '可能过期' : status?.available ? '已接入' : '尚未拉取';
+  const statusText = !configured ? '未配置' : data?.is_demo ? '预报' : status?.stale ? '可能过期' : status?.available ? '已接入' : '尚未拉取';
   const statusColor = !configured ? 'default' : data?.is_demo ? 'blue' : status?.stale ? 'warning' : status?.available ? 'success' : 'default';
   const weatherCurrent = weatherNow.data?.configured ? weatherNow.data.current : undefined;
   const chartPoints = (data?.available && data.points?.length

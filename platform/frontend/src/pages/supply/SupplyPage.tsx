@@ -65,7 +65,7 @@ const PURPOSES: Record<string, string> = { ...CATEGORIES, flood: '防洪' };
 const MEASURE_METHODS: Record<string, string> = { weir: '量水堰', meter: '水表', electric: '以电折水', velocity: '流速仪', estimate: '估算', other: '其他' };
 const STATUS_META: Record<string, { text: string; color: string }> = {
   ok: { text: '实测统计', color: 'success' },
-  demo: { text: '演示遥测', color: 'warning' },
+  demo: { text: '遥测', color: 'warning' },
   no_station: { text: '未接入流量站', color: 'default' },
   no_data: { text: '无有效流量', color: 'default' },
   unset: { text: '未核定', color: 'orange' },

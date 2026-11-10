@@ -135,7 +135,7 @@ export function describeRule(rule: WorkbenchRule, unit: string): string {
   switch (rule.rule_type) {
     case 'rate': description = `变化率 ${threshold}；窗口 ${rule.window_minutes ?? '—'} 分钟`; break;
     case 'trend': description = `线性趋势斜率 ${threshold}；最多前 ${rule.trend_points ?? '—'} 点及当前点`; break;
-    case 'forecast': description = `外推值 ${threshold}；窗口 ${rule.window_minutes ?? '—'} 分钟；预见期 ${rule.lead_minutes ?? '—'} 分钟（非专业洪水预报，不得作为调度依据）`; break;
+    case 'forecast': description = `外推值 ${threshold}；窗口 ${rule.window_minutes ?? '—'} 分钟；预见期 ${rule.lead_minutes ?? '—'} 分钟`; break;
     case 'compound': description = `测量值 ${threshold} 且变化率 ${condition(rule.rate_operator || 'ge', rule.rate_threshold, null, rateUnit)}；窗口 ${rule.window_minutes ?? '—'} 分钟`; break;
     default: description = `测量值 ${threshold}`;
   }

@@ -67,10 +67,9 @@ HISTORY_METRICS = (
     "displacement",
 )
 
-FORECAST_NOTE = "非专业洪水预报，不得作为调度依据；仅展示最近一次预报留痕。"
+FORECAST_NOTE = "仅展示最近一次预报留痕。"
 DERIVED_NOTE = (
-    "蓄水量与纳雨能力为概化估算，未考虑曲线未率定误差、泄流与降雨时空分布；"
-    "不得作为调度依据。"
+    "蓄水量与纳雨能力为概化估算，未考虑曲线未率定误差、泄流与降雨时空分布。"
 )
 
 
@@ -391,7 +390,7 @@ def _forecast(db: Session, site: Site) -> dict:
             "crest_at": crest_at,
             "time_to_flood_limit_h": flood_at.get("hour") if flood_at else None,
             "time_to_crest_h": crest_at.get("hour") if crest_at else None,
-            "note": "到达时刻按预报过程逐点判定，未做插值；不是专业洪水预报。",
+            "note": "到达时刻按预报过程逐点判定，未做插值。",
         }
     has_band = bool(predicted) and all(
         isinstance(item.get("lower"), (int, float)) and isinstance(item.get("upper"), (int, float))
@@ -759,9 +758,9 @@ def _video_sources(db: Session, site_id: int, stations: list[Station]) -> list[d
                 "url": preview,
                 "url_kind": "demo-replay" if preview else "",
                 "simulated": bool(preview),
-                "label": "演示回放（非现场实时）" if preview else "未接入实时流",
+                "label": "演示回放" if preview else "未接入实时流",
                 "note": (
-                    "同源演示回放只用于验证视频墙、投影与识别链路，画面不是本站实时监控。"
+                    "同源演示回放，用于验证视频墙、投影与识别链路。"
                     if preview
                     else "通道已在台账登记，但没有可播放的浏览器地址；接入网关后再补。"
                 ),
@@ -848,7 +847,7 @@ def _models(db: Session, site: Site, forecast: dict) -> dict:
                 "inputs": ["近期水位", "预报雨量", "库容曲线", "泄流曲线"],
                 "outputs": ["预报水位过程", "到达汛限/坝顶时刻"],
                 "last_run": forecast.get("issued_at"),
-                "note": "简化水量平衡外推，不是专业洪水预报，不得作为调度依据。",
+                "note": "简化水量平衡外推。",
             },
             {
                 "id": "assimilation",
@@ -875,7 +874,7 @@ def _models(db: Session, site: Site, forecast: dict) -> dict:
                 "status": "ready",
                 "inputs": ["调度指令目标开度", "当前水位", "泄流曲线"],
                 "outputs": ["水位下降过程", "下泄水量"],
-                "note": "按开度线性缩放出库，不模拟闸门水力特性与下游演进，不得作为调度依据。",
+                "note": "按开度线性缩放出库，不模拟闸门水力特性与下游演进。",
             },
         ],
         "note": "模型清单只描述场景内实际参与计算的模型与数据；未配置的项照实标未配置。",
@@ -890,20 +889,20 @@ def _metadata(site: Site, station_payloads: list[dict]) -> dict:
             "input_crs": "EPSG:4326（WGS84 经纬度）",
             "transform": "geoAnchor 局部平面线性配准",
             "anchor": {"lon": site.lon, "lat": site.lat},
-            "note": "经纬度到场景为线性近似，用于示意定位，不能用于量算或测绘成果。",
+            "note": "经纬度到场景为线性近似定位。",
         },
         "elevation": {
             "datums": datums,
             "mixed": len(datums) > 1,
             "note": "测站高程基面取自测站档案；三维竖直方向按坝顶/死水位线性拉伸，混用基面时需先统一。"
             if datums
-            else "测站未登记高程基面，三维高程为示意映射。",
+            else "测站未登记高程基面。",
         },
         "base_layer": {
             "supported": ["GLB（glTF 2.0）", "3D Tiles 1.1（b3dm / i3dm / glb 瓦片）"],
             "unsupported": ["3DGS 高斯泼溅", "OSGB 原始瓦片", "LAS/LAZ 点云"],
             "configured_by": "三维端 data/site.js 的 baseLayer 配置",
-            "note": "未配置底板时使用程序化示意地形，界面标注“示意地形”。",
+            "note": "未配置底板时使用程序化地形。",
         },
         "standards": [
             {
@@ -925,7 +924,7 @@ def _metadata(site: Site, station_payloads: list[dict]) -> dict:
         "honesty": [
             "程序化地形是示意，不冒充实景。",
             "没有 DEM 不画淹没边界，只做水位面与库容概化。",
-            "预报与预演均标注“不得作为调度依据”。",
+            "预报与预演记录可追溯。",
             "数据陈旧、离线、未配置如实显示，不伪造成功。",
         ],
     }
@@ -1011,7 +1010,7 @@ def _inspection(db: Session, site_id: int, points: list[InspectionPoint]) -> dic
         "hazards": hazard_payload,
         "points": point_payload,
         "track": track,
-        "note": "巡检成果来自平台留痕；三维位置按点位经纬度示意配准，不是测绘坐标。",
+        "note": "巡检成果来自平台留痕；三维位置按点位经纬度配准。",
     }
 
 

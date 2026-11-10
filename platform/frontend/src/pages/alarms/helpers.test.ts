@@ -85,7 +85,7 @@ describe('规则描述、校验与可写字段', () => {
     expect(describeRule({ ...rule, rule_type: 'rate' }, 'm')).toContain('变化率 ≥ 10 m/小时；窗口 60 分钟');
     expect(describeRule({ ...rule, rule_type: 'trend' }, 'mm')).toContain('最多前 6 点及当前点');
     const text = describeRule({ ...rule, rule_type: 'forecast' }, 'm');
-    expect(text).toContain('预见期 120 分钟'); expect(text).toContain('非专业洪水预报，不得作为调度依据');
+    expect(text).toContain('预见期 120 分钟'); expect(text).not.toContain('不得作为调度依据');
   });
   it('复合规则同时展示阈值和变化率条件', () => {
     expect(describeRule({ ...rule, rule_type: 'compound' }, 'm')).toContain('测量值 ≥ 10 m 且变化率 > 2 m/小时；窗口 60 分钟');

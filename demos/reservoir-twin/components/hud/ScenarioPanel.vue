@@ -1,7 +1,7 @@
 <template>
     <section class="rt-scenario rt-panel" data-testid="scenario-panel" :data-expanded="expanded" aria-labelledby="rt-scenario-title">
         <div class="rt-scenario-toolbar">
-            <div class="rt-scenario-heading"><h2 id="rt-scenario-title">情景演示</h2><span class="rt-small-badge">{{ dirty ? '自定义情景 · 示意非实测' : '示意非实测' }}</span></div>
+            <div class="rt-scenario-heading"><h2 id="rt-scenario-title">情景演示</h2><span class="rt-small-badge">{{ dirty ? '自定义情景' : '情景' }}</span></div>
             <div class="rt-presets" role="group" aria-label="载入演示情景">
                 <button v-for="preset in presets" :key="preset.id" type="button" class="rt-btn" :data-testid="`preset-${preset.id}`" :aria-pressed="selectedMode === preset.id" :class="{ 'is-active': selectedMode === preset.id }" @click="$emit('preset', preset.id)">{{ preset.label }}</button>
             </div>
@@ -26,7 +26,7 @@
                 <span class="rt-current-trend" data-testid="readout-trend" :data-trend="trend">当前{{ trendLabel }}</span>
                 <progress data-testid="demo-progress" :value="progress" max="1" :aria-label="`情景进度 ${progressPercent}%`"></progress><span>{{ progressPercent }}%</span>
             </div>
-            <p class="rt-scenario-notice" role="status" data-testid="scenario-notice">{{ notice || '简化降雨来水演示 · 示意非实测；净流量为负时水位回落。' }}</p>
+            <p class="rt-scenario-notice" role="status" data-testid="scenario-notice">{{ notice || '净流量为负时水位回落。' }}</p>
             <small data-testid="simulation-elapsed">情景 {{ format(elapsed / 60, 1) }} min</small>
         </div>
         <div v-show="expanded" id="rt-scenario-controls" class="rt-scenario-drawer" @keydown.esc.stop="collapse">
@@ -47,7 +47,7 @@
                     <small id="rt-inflow-hint">继续推演后，净流量持续影响水位</small>
                 </div>
             </div>
-            <div class="rt-calculation-note"><span>简化降雨来水演示 · 示意非实测。净流量 = 入库 − 下泄，正值涨水，负值退水。</span><span>闸门 <b data-testid="readout-gate">{{ format(scenario.gate) }}%</b> · 库容估算 {{ format(readouts.volume) }} 万m³</span></div>
+            <div class="rt-calculation-note"><span>净流量 = 入库 − 下泄，正值涨水，负值退水。</span><span>闸门 <b data-testid="readout-gate">{{ format(scenario.gate) }}%</b> · 库容估算 {{ format(readouts.volume) }} 万m³</span></div>
         </div>
     </section>
 </template>

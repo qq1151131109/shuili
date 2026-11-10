@@ -35,13 +35,6 @@ export function BriefingPage() {
           </Space>
         }
       />
-      <Alert
-        className="section-row"
-        type="warning"
-        showIcon
-        message="非专业洪水预报，不得作为调度依据"
-        description="简报中的预报结论由简化水量平衡模型计算；对外发布须按《水文条例》由防汛抗旱指挥机构、水行政主管部门或水文机构统一发布。"
-      />
       {html.isError ? (
         <Alert type="error" showIcon message="值班一页纸生成失败" description={html.error instanceof Error ? html.error.message : '请稍后重试。'} />
       ) : html.isLoading ? (

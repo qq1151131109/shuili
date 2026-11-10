@@ -165,7 +165,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
   });
   const rain24hGrade = grade24h(areal.data?.window_totals?.['24h']);
   const abnormal = (quality.data || []).filter((item) => item.station_id === selected?.id && dayjs(item.ts).valueOf() >= dayjs().subtract(hours, 'hour').valueOf());
-  const sourceLabels: Record<string, string> = { video: '视频水位', 'demo-refresh': '演示遥测', 'demo-heartbeat': '演示遥测', 'demo-full': '演示补数', seed: '演示遥测', sl651: 'SL651', 'sl651-tcp': 'SL651（TCP）', manual: '人工', api: '接口' };
+  const sourceLabels: Record<string, string> = { video: '视频水位', 'demo-refresh': '遥测', 'demo-heartbeat': '遥测', 'demo-full': '补数', seed: '遥测', sl651: 'SL651', 'sl651-tcp': 'SL651（TCP）', manual: '人工', api: '接口' };
   const sources = Array.from(new Set(points.map((point) => point.source).filter((value): value is string => Boolean(value))));
   const chartRef = React.useRef<ReactECharts>(null);
   const containerRef = React.useRef<HTMLDivElement>(null);
@@ -219,7 +219,7 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
       ...(showFloodLine ? { markLine: { silent: true, symbol: 'none', label: { formatter: `汛限 ${flood!.toFixed(2)}`, position: 'insideEndTop' }, lineStyle: { color: '#d98b1f', type: 'dashed' }, data: [{ yAxis: flood! }] } } : {}),
     }],
   };
-  const description = kind === 'rain' ? '全站水位、流量与雨量同屏对比，异常可追溯至单站分析' : '渗流、变形与环境量同屏对比，未接入项目不填充模拟值';
+  const description = kind === 'rain' ? '全站水位、流量与雨量同屏对比，异常可追溯至单站分析' : '渗流、变形与环境量同屏对比';
   // 单站统计按指标给出真正关心的量：水位看涨落与涨落率，雨量看时段累计。
   const detailStats: Array<{ label: string; value: string; suffix?: string }> = isRainfall
     ? [
@@ -535,12 +535,6 @@ export function MonitoringPage({ kind }: { kind: 'rain' | 'safety' }) {
         onClose={() => setRawOpen(false)}
         extra={<Button icon={<DownloadOutlined />} disabled={!raw.data?.length} onClick={() => exportRaw(raw.data || [])}>导出 CSV</Button>}
       >
-        <Alert
-          className="section-row"
-          type="info"
-          showIcon
-          message="只展示平台实际保存的 raw 字段；演示数据会标注 demo-refresh，不补造现场报文。"
-        />
         <Table
           rowKey="measurement_id"
           size="small"

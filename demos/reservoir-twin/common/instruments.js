@@ -82,7 +82,7 @@ export function createInstruments() {
     new THREE.LineDashedMaterial({ color: '#8affc1', dashSize: 0.6, gapSize: 0.4, transparent: true, opacity: 0.68, depthTest: false, depthWrite: false }),
   )
   sectionIndicator.name = 'piezometer-buried-section-indicator-illustrative'
-  sectionIndicator.userData = { stationId: 'seep', illustrative: true, description: '坝内埋设点及引线的剖面示意，非暴露在坝面上的管线，非设计。' }
+  sectionIndicator.userData = { stationId: 'seep', illustrative: true, description: '坝内埋设点及引线的剖面。' }
   sectionIndicator.computeLineDistances()
   sectionIndicator.renderOrder = 5
   group.add(sectionIndicator)

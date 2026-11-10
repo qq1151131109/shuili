@@ -726,7 +726,7 @@ export function GisPage() {
     <div className="page-wrap gis-page">
       <PageHeader
         title={`${site.name} · 工程一张图`}
-        description="工程布置、测点状态、未闭环告警、风险与巡查轨迹按空间汇总；底图为离线示意，不替代现场测绘。"
+        description="工程布置、测点状态、未闭环告警、风险与巡查轨迹按空间汇总。"
         extra={(
           <Space wrap>
             <Button icon={<ReloadOutlined />} loading={refreshing} onClick={refresh}>刷新</Button>
@@ -917,7 +917,7 @@ export function GisPage() {
               focusZoom={focusZoom}
               tool={tool}
               onToolChange={setTool}
-              replayLabel={replayActive ? `历史回放 · ${replay.data ? formatBusinessTime(replay.data.at) : '加载中'}（读数不代表当前状态）` : null}
+              replayLabel={replayActive ? `历史回放 · ${replay.data ? formatBusinessTime(replay.data.at) : '加载中'}` : null}
               onSelectStation={(id) => selectStation(id, false)}
               onClearSelection={clearStation}
               onOpenAlarms={() => navigate('/alarms')}

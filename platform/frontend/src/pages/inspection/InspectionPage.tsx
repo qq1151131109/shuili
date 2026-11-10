@@ -34,7 +34,7 @@ function safeRead<T>(read: () => T, fallback: T): { value: T; error?: string } {
 
 function QueryNotice({ error, cachedAt, retry }: { error?: unknown; cachedAt?: string; retry: () => unknown }) {
   if (error) return <Alert className="inspection-query-notice" type="error" showIcon message={errorText(error)} action={<Button size="small" onClick={() => void retry()}>重试</Button>} />;
-  if (cachedAt) return <Alert className="inspection-query-notice" type="warning" showIcon message={`本机缓存 · ${cachedAt === '时间未知' ? cachedAt : formatBusinessTime(cachedAt)}，非实时数据`} action={<Button size="small" onClick={() => void retry()}>重新联网获取</Button>} />;
+  if (cachedAt) return <Alert className="inspection-query-notice" type="info" showIcon message={`本机缓存 · ${cachedAt === '时间未知' ? cachedAt : formatBusinessTime(cachedAt)}`} action={<Button size="small" onClick={() => void retry()}>重新联网获取</Button>} />;
   return null;
 }
 
@@ -371,7 +371,6 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   return (
     <div className="page-wrap inspection-workbench inspection-density">
       <PageHeader title="巡检工作台" description="按任务巡查点位，记录照片与定位，跟进异常和隐患闭环" extra={<Space wrap><Tag color={online ? 'success' : 'warning'}>{online ? '在线' : '离线'}</Tag>{canManage && <Button onClick={() => navigate('/inspection/setup')}>巡检配置</Button>}<Button icon={<SyncOutlined />} loading={syncing} disabled={!canOperate || !queue.length || !online || Boolean(storageReadError)} onClick={() => void sync()}>同步我的记录（{queue.length}）</Button></Space>} />
-      {!online && <Alert className="section-row" type="warning" showIcon message="当前离线；仅展示当前账号、当前水库可确认归属的本机缓存。待同步不计入完成进度。" />}
       {(storageReadError || savedDraftRead.error) && <Alert className="section-row" type="error" showIcon message={`本机数据读取失败：${storageReadError || savedDraftRead.error}。原始数据已保留，未重置或覆盖。`} action={<Button size="small" onClick={bumpQueue}>重试读取</Button>} />}
       {draftWarning && <Alert type="warning" showIcon message={draftWarning} />}
       <div className="inspection-main-grid section-row">

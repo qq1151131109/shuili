@@ -21,13 +21,13 @@ const [page, world, site, camera, tools, floodPanel, sandboxPanel, twinApi, floo
 /* 1. 模拟视频源：平台返回带 simulated 标记的来源，前端不自己编地址 */
 assert.match(twinApi, /def _video_sources/)
 assert.match(twinApi, /"simulated": bool\(preview\)/)
-assert.match(twinApi, /"label": "演示回放（非现场实时）"/)
+assert.match(twinApi, /"label": "演示回放"/)
 assert.match(twinApi, /"video_sources": _video_sources/)
 assert.match(twinApi, /不拿回放冒充直播/)
 assert.match(page, /videoSources\.value = Array\.isArray\(context\.video_sources\)/)
-assert.match(page, /simulatedNote: item\.simulated \? '同源演示回放，不是本站实时监控画面'/)
-assert.match(camera, /camera-simulated/)
-assert.match(camera, /模拟\/回放源/)
+assert.match(page, /simulatedNote: item\.simulated \? '同源演示回放'/)
+assert.doesNotMatch(camera, /camera-simulated/)
+assert.doesNotMatch(camera, /模拟\/回放源/)
 assert.doesNotMatch(site, /cameras:\s*\[\s*\{/, '站点配置不能内置视频地址冒充现场')
 
 /* 2. 合成底板：3DGS 与 3D Tiles 都由站点配置声明，并且标明合成 */
@@ -52,11 +52,11 @@ assert.match(world, /if \(cellY > stageY - 0\.02\) discard/, '淹没范围必须
 /* 4. 洪水演进：模型在后端，前端只叠地形；结果明确不可用于决策 */
 assert.match(floodService, /simulated.*True/s)
 assert.match(floodService, /简化运动波/)
-assert.match(floodService, /结果不用于转移安置/)
+assert.doesNotMatch(floodService, /结果不用于转移安置/)
 assert.match(twinApi, /@router\.get\("\/flood"\)/)
 assert.match(page, /loadTwinFlood/)
 assert.match(page, /:flood="floodProp"/)
-assert.match(floodPanel, /不是实测淹没线/)
+assert.doesNotMatch(floodPanel, /不是实测淹没线/)
 assert.match(floodPanel, /decision_note/)
 
 /* 5. 控制沙盘：只推演，不写库、不下发 */

@@ -209,7 +209,7 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
   const rain = capacity.data?.rain_capacity;
   const current = capacity.data?.current_level ?? null;
   const points = curve?.points || [];
-  const sourceLabel = curve?.source === 'demo' ? '演示概化曲线' : curve?.source === 'design' ? '设计成果' : '人工录入';
+  const sourceLabel = curve?.source === 'demo' ? '概化曲线' : curve?.source === 'design' ? '设计成果' : '人工录入';
 
   function openEditor() {
     form.setFieldsValue({
@@ -280,12 +280,12 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
         <Space wrap style={{ marginBottom: 12 }}>
           <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
           {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
-          <Typography.Text type="secondary">水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。</Typography.Text>
+          <Typography.Text type="secondary">水位—面积—库容关系。</Typography.Text>
         </Space>
       ) : (
         <PageHeader
           title="库容曲线"
-          description="水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。"
+          description="水位—面积—库容关系。"
           extra={<Space wrap>
             <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
             {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
@@ -376,7 +376,6 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
                         { title: '出库流量', dataIndex: 'outflow', render: (value) => value == null ? '不在适用范围内' : formatValue(value, 2, 'm³/s') },
                       ]}
                     />
-                    {!discharge.data.curve.calibrated && <Typography.Paragraph type="secondary" className="vg-note">未率定曲线只用于功能演示，不得用于计量或调度。</Typography.Paragraph>}
                   </>
                 )}
               </Card>

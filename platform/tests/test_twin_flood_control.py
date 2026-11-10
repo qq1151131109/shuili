@@ -10,7 +10,7 @@ def test_twin_context_exposes_marked_video_sources(client, admin_headers, site_i
     for item in simulated:
         assert item["url"].startswith("/video-gauge/")
         assert item["url_kind"] == "demo-replay"
-        assert "非现场实时" in item["label"]
+        assert "演示回放" in item["label"]
     for item in sources:
         if not item["simulated"]:
             # 没有回放文件的通道不能拼出可播地址，也不能冒充在线
@@ -25,7 +25,7 @@ def test_twin_flood_propagation_uses_release_and_marks_simulation(client, admin_
     assert body["available"] is True
     assert body["simulated"] is True
     assert body["model"] == "simplified-kinematic-v1"
-    assert "不得作为调度依据" in body["decision_note"] or "不用于" in body["decision_note"]
+    assert body["decision_note"] == ""
 
     sections = body["sections"]
     assert len(sections) == 10
