@@ -41,6 +41,8 @@ const FAMILIES = {
     pore_pressure: { mode: 'slope', slots: [[62, 87], [62, 95], [70, 91]] },
     displacement: { mode: 'fixed', y: DAM.crestY + 1.4, slots: [[-51, 72], [-119, 72], [-17, 72]] },
     flow: { mode: 'ground', slots: [[4, 158], [16, 172]] },
+    seepage_flow: { mode: 'ground', slots: [[74, 108], [80, 114]] },
+    weir_head: { mode: 'ground', slots: [[68, 106]] },
     video: { mode: 'fixed', y: DAM.crestY + 2.5, slots: [[-10, 56], [10, 56]] },
 }
 

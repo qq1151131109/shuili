@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import platform_now
-from ..models import DamSection, Measurement, Site, Station
+from ..models import AlarmRule, DamSection, Measurement, Site, Station
 
 WATER_UNIT_WEIGHT = 9.80665  # kN/m³
 NOTE = (
@@ -94,6 +94,27 @@ def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0, 
     reference = at or platform_now()
     cutoff = reference - timedelta(hours=max(1.0, hours))
     stations = section_stations(db, section)
+    # 预警水位：把该站启用中的渗压预警阈值（kPa）换算成测压管水位高程，
+    # 这样详情卡可以直接画“预警高程线”，不需要现场再换一次算。
+    rules = db.scalars(
+        select(AlarmRule).where(
+            AlarmRule.site_id == site.id,
+            AlarmRule.metric == "pore_pressure",
+            AlarmRule.enabled.is_(True),
+        )
+    ).all()
+    warn_threshold = {}
+    for rule in rules:
+        if rule.station_id is None or rule.threshold_a is None:
+            continue
+        # 只把“绝对阈值”规则换算成预警高程；趋势/变化率规则的阈值单位不同。
+        if (rule.rule_type or "threshold") != "threshold":
+            continue
+        if rule.operator not in ("ge", "gt", ">=", ">"):
+            continue
+        current = warn_threshold.get(rule.station_id)
+        if current is None or float(rule.threshold_a) < current:
+            warn_threshold[rule.station_id] = float(rule.threshold_a)
     points: list[dict] = []
     skipped: list[dict] = []
     for station in stations:
@@ -121,6 +142,8 @@ def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0, 
         head = pressure_head_m(float(latest.value))
         water_elevation = float(station.elevation) + head
         design = design_elevation_at(section.design_phreatic, float(station.section_offset_m))
+        pipe_bottom = station.pipe_bottom_elevation
+        threshold = warn_threshold.get(station.id)
         points.append(
             {
                 "station_id": station.id,
@@ -132,6 +155,24 @@ def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0, 
                 "water_elevation": round(water_elevation, 3),
                 "design_elevation": round(design, 3) if design is not None else None,
                 "delta_m": round(water_elevation - design, 3) if design is not None else None,
+                "pipe_top_elevation": station.pipe_top_elevation,
+                "pipe_bottom_elevation": pipe_bottom,
+                "water_depth_m": (
+                    round(water_elevation - float(pipe_bottom), 3)
+                    if pipe_bottom is not None
+                    else None
+                ),
+                "sensor_depth_m": (
+                    round(float(station.elevation) - float(pipe_bottom), 3)
+                    if pipe_bottom is not None
+                    else None
+                ),
+                "warn_elevation": (
+                    round(float(station.elevation) + pressure_head_m(threshold), 3)
+                    if threshold is not None
+                    else None
+                ),
+                "warn_pressure_kpa": round(threshold, 2) if threshold is not None else None,
                 "ts": latest.ts.isoformat(),
             }
         )

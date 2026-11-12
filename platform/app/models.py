@@ -45,6 +45,8 @@ class Site(Base):
     total_capacity: Mapped[float | None] = mapped_column(Float)
     normal_level: Mapped[float | None] = mapped_column(Float)
     flood_limit_level: Mapped[float | None] = mapped_column(Float)
+    # 防洪高水位：防洪库容上边界；未登记时不估算防洪库容
+    flood_high_level: Mapped[float | None] = mapped_column(Float)
     design_flood_level: Mapped[float | None] = mapped_column(Float)
     check_flood_level: Mapped[float | None] = mapped_column(Float)
     dam_type: Mapped[str] = mapped_column(String(64), default="")
@@ -86,6 +88,14 @@ class Station(Base):
     section_offset_m: Mapped[float | None] = mapped_column(Float)
     # 闸孔编号（同一座泄水建筑物多孔时用于启闭顺序与操作票归属）
     gate_no: Mapped[str] = mapped_column(String(16), default="")
+    # 测压管几何：管口/管底高程，用于把渗压换算成管内水位并画测压管剖面
+    pipe_top_elevation: Mapped[float | None] = mapped_column(Float)
+    pipe_bottom_elevation: Mapped[float | None] = mapped_column(Float)
+    # 闸门几何：坎高程、门高、单孔净宽、最大开高（100% 开度对应的提升高度）
+    sill_elevation: Mapped[float | None] = mapped_column(Float)
+    gate_height_m: Mapped[float | None] = mapped_column(Float)
+    gate_width_m: Mapped[float | None] = mapped_column(Float)
+    opening_max_m: Mapped[float | None] = mapped_column(Float)
     install_date: Mapped[date | None] = mapped_column(Date)
     manufacturer: Mapped[str] = mapped_column(String(128), default="")
     model: Mapped[str] = mapped_column(String(128), default="")
@@ -719,6 +729,31 @@ class DamSection(Base):
     chainage_m: Mapped[float | None] = mapped_column(Float)
     crest_elevation: Mapped[float | None] = mapped_column(Float)
     design_phreatic: Mapped[list[dict] | None] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class Weir(Base):
+    """量水堰：坝后渗流量的量水建筑物几何与率定参数。
+
+    堰上水位单独建测站（metric=weir_head），流量按堰型公式由水头计算；
+    calibrated=False 表示系数未现场率定，页面上要能看出这一点。
+    """
+
+    __tablename__ = "weirs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="坝后量水堰")
+    # v90=90°三角堰；rect=矩形堰；trapezoid=梯形堰（暂不计算，返回未配置）
+    weir_type: Mapped[str] = mapped_column(String(16), default="v90")
+    crest_elevation: Mapped[float | None] = mapped_column(Float)
+    notch_width_m: Mapped[float | None] = mapped_column(Float)
+    notch_angle_deg: Mapped[float | None] = mapped_column(Float)
+    # 流量系数：三角堰 m³/s 口径（Q = C·h^2.5），矩形堰 Q = C·b·h^1.5
+    coefficient: Mapped[float | None] = mapped_column(Float)
+    calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 

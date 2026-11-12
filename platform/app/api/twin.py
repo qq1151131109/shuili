@@ -42,7 +42,7 @@ from ..models import (
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff, safety
+from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff, safety, weir as weir_service
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -240,6 +240,13 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "gate_no": station.gate_no or "",
                 "range_min": station.range_min,
                 "range_max": station.range_max,
+                # 几何台账：测压管与闸门的静态尺寸，用于二维示意图与三维实体
+                "pipe_top_elevation": station.pipe_top_elevation,
+                "pipe_bottom_elevation": station.pipe_bottom_elevation,
+                "sill_elevation": station.sill_elevation,
+                "gate_height_m": station.gate_height_m,
+                "gate_width_m": station.gate_width_m,
+                "opening_max_m": station.opening_max_m,
                 "instrument": {
                     "name": instrument.name,
                     "model": instrument.model,
@@ -455,6 +462,7 @@ def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
         ("dead_level", "死水位"),
         ("flood_limit_level", "汛限水位"),
         ("normal_level", "正常蓄水位"),
+        ("flood_high_level", "防洪高水位"),
         ("design_flood_level", "设计洪水位"),
         ("check_flood_level", "校核洪水位"),
     ):
@@ -474,6 +482,51 @@ def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
             ),
         })
     reference_levels.sort(key=lambda row: row["level"])
+
+    def _storage_at(value: float | None) -> float | None:
+        if curve is None or value is None:
+            return None
+        return capacity.storage_at(curve, value)
+
+    def _layer(key: str, label: str, low: float | None, high: float | None) -> dict:
+        """区间库容：两端都有曲线值才算配置，缺任一特征水位不估算。"""
+        low_storage = _storage_at(low)
+        high_storage = _storage_at(high)
+        volume = (
+            high_storage - low_storage
+            if (low_storage is not None and high_storage is not None)
+            else None
+        )
+        return {
+            "key": key,
+            "label": label,
+            "from_level": low,
+            "to_level": high,
+            "volume_wan_m3": round(volume, 2) if volume is not None else None,
+            "configured": volume is not None,
+        }
+
+    dead_storage = _storage_at(site.dead_level)
+    capacity_layers = [
+        {
+            "key": "dead",
+            "label": "死库容",
+            "from_level": None,
+            "to_level": site.dead_level,
+            "volume_wan_m3": round(dead_storage, 2) if dead_storage is not None else None,
+            "configured": dead_storage is not None,
+        },
+        _layer("utilization", "兴利库容", site.dead_level, site.normal_level),
+        _layer("flood", "防洪库容", site.flood_limit_level, site.flood_high_level),
+        _layer("regulation", "调洪库容", site.flood_limit_level, site.check_flood_level),
+    ]
+    normal_storage = _storage_at(site.normal_level)
+    current_vs_normal = (
+        storage - normal_storage
+        if (storage is not None and normal_storage is not None)
+        else None
+    )
+
     return {
         "level": level,
         "storage_wan_m3": round(storage, 2) if storage is not None else None,
@@ -488,6 +541,10 @@ def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
         "reference_levels": reference_levels,
         "reference_levels_note": (
             "库容按库容曲线内插/外推估算" if curve is not None else "未配置库容曲线，各级库容无法估算"
+        ),
+        "capacity_layers": capacity_layers,
+        "current_vs_normal_storage_wan_m3": (
+            round(current_vs_normal, 2) if current_vs_normal is not None else None
         ),
         "curve_source": curve.source if curve is not None else None,
         "curve_calibrated": curve.calibrated if curve is not None else None,
@@ -1264,6 +1321,7 @@ def context(
             "crest_elevation": site.crest_elevation,
             "normal_level": site.normal_level,
             "dead_level": site.dead_level,
+            "flood_high_level": site.flood_high_level,
             "design_flood_level": site.design_flood_level,
             "check_flood_level": site.check_flood_level,
             "total_capacity": site.total_capacity,
@@ -1300,6 +1358,18 @@ def scenarios(
     """三维端按需拉取情景对比，不放进 10 秒轮询的 /context。"""
     site = _load_site(db, user, site_id, request)
     return _scenarios(db, site, hours)
+
+
+@router.get("/weir")
+def weir(
+    site_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """量水堰：堰上水位、按堰型公式计算的渗流量与阈值。"""
+    site = _load_site(db, user, site_id, request)
+    return weir_service.snapshot(db, site)
 
 
 @router.get("/flood")

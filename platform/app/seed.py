@@ -52,6 +52,7 @@ from .models import (
     SupplyPlan,
     User,
     VideoChannel,
+    Weir,
 )
 from .security import hash_password
 from .services.capacity import seed_demo_capacity_curve
@@ -93,8 +94,16 @@ DEMO_GATE_STATIONS = [
     ("QS-GATE-01", "3120010008", "1 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "1"),
     ("QS-GATE-02", "3120010013", "2 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "2"),
     ("QS-GATE-03", "3120010014", "3 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "3"),
+    ("QS-GATE-04", "3120010016", "4 号孔闸门", "gate", "%", "闸门开度仪", 0.0, 100.0, "±1%FS", "4"),
     ("QS-GATE-01-L", "3120010015", "1 号孔启闭机荷重", "gate_load", "kN", "荷重传感器", 0.0, 300.0, "±1%FS", "1"),
 ]
+# 闸门几何：坎高程与三维场景 gateSillY(22.4)=182.0 m 同源；最大开高按演示场景提升量取 3.2 m。
+DEMO_GATE_GEOMETRY = {
+    "sill_elevation": 182.0,
+    "gate_height_m": 5.3,
+    "gate_width_m": 10.5,
+    "opening_max_m": 3.2,
+}
 DEMO_INSPECTION_OFFSETS = [
     (0.0002, 0.0010),
     (-0.0006, 0.0004),
@@ -201,16 +210,20 @@ DEMO_DAM_SECTION = {
 }
 
 # 演示断面测点：高程与沿断面位置决定浸润线位置（测压管水位 = 高程 + 压力水头）。
+# 管口/管底高程用于测压管剖面：管口高出坝顶便于保护装置，管底伸到坝基附近。
 DEMO_SECTION_STATIONS = [
-    ("QS-PZ-01", 173.0, 8.0),
-    ("QS-PZ-02", 172.0, 16.0),
-    ("QS-PZ-03", 171.0, 24.0),
+    ("QS-PZ-01", 173.0, 8.0, 188.5, 168.0),
+    ("QS-PZ-02", 172.0, 16.0, 188.5, 168.0),
+    ("QS-PZ-03", 171.0, 24.0, 188.5, 168.0),
 ]
 
 
 def _seed_dam_section(db: Session, site: Site) -> None:
     """旧演示库补齐主坝断面与第三个渗压计，让浸润线有 3 个测点可连。"""
     now = platform_now()
+    if site.code == "QS001" and site.flood_high_level is None:
+        # 旧演示库补防洪高水位；新库在 _seed 里已写入。
+        site.flood_high_level = 186.0
     existing = {
         station.code: station for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
     }
@@ -268,7 +281,7 @@ def _seed_dam_section(db: Session, site: Site) -> None:
         )
         db.add(section)
         db.flush()
-    for code, elevation, offset_m in DEMO_SECTION_STATIONS:
+    for code, elevation, offset_m, pipe_top, pipe_bottom in DEMO_SECTION_STATIONS:
         station = existing.get(code)
         if station is None:
             continue
@@ -279,6 +292,39 @@ def _seed_dam_section(db: Session, site: Site) -> None:
             station.section_offset_m = offset_m
         if station.elevation is None:
             station.elevation = elevation
+        if station.pipe_top_elevation is None:
+            station.pipe_top_elevation = pipe_top
+        if station.pipe_bottom_elevation is None:
+            station.pipe_bottom_elevation = pipe_bottom
+    # 每根测压管都要有绝对阈值规则，详情卡才能给出“预警高程”。
+    for code, _elevation, _offset, _top, _bottom in DEMO_SECTION_STATIONS:
+        station = existing.get(code)
+        if station is None:
+            continue
+        has_rule = db.scalars(
+            select(AlarmRule.id).where(
+                AlarmRule.site_id == site.id,
+                AlarmRule.station_id == station.id,
+                AlarmRule.metric == "pore_pressure",
+                AlarmRule.rule_type == "threshold",
+            ).limit(1)
+        ).first()
+        if has_rule:
+            continue
+        db.add(
+            AlarmRule(
+                site_id=site.id,
+                station_id=station.id,
+                metric="pore_pressure",
+                operator="ge",
+                threshold_a=120.0,
+                level=2,
+                name=f"{station.name}渗压超限",
+                message_template="{station} 渗压 {value}kPa 超过 {threshold}kPa，请核查",
+                cooldown_minutes=60,
+                rule_type="threshold",
+            )
+        )
     db.flush()
 
 
@@ -345,11 +391,119 @@ def _seed_hydrology_stations(db: Session, site: Site) -> None:
     if created:
         db.flush()
     _ensure_gate_stations(db, site)
+    _ensure_weir(db, site)
+
+
+def _ensure_weir(db: Session, site: Site) -> None:
+    """补齐坝后量水堰：堰上水位站、渗流量站、堰体参数与 7 天观测。
+
+    只对演示库 QS001 生效；堰型为 90° 三角堰，系数未现场率定。
+    """
+    if site.code != "QS001":
+        return
+    now = platform_now()
+    existing = {
+        station.code: station
+        for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
+    }
+    created: list[Station] = []
+    definitions = [
+        ("QS-SP-WL-01", "3120010017", "量水堰水位", "water_level", "weir_head", "m", "量水堰水位计", 165.8, 167.0, "±5mm", (0.0010, -0.0014)),
+        ("QS-SP-01", "3120010018", "坝后渗流量", "flow", "seepage_flow", "L/s", "量水堰流量计", 0.0, 50.0, "±5%FS", (0.0011, -0.0015)),
+    ]
+    for code, telemetry, name, station_type, metric, unit, model, rmin, rmax, acc, (offset_lon, offset_lat) in definitions:
+        station = existing.get(code)
+        if station is None:
+            station = Station(
+                site_id=site.id,
+                code=code,
+                telemetry_code=telemetry,
+                name=name,
+                type=station_type,
+                metric=metric,
+                unit=unit,
+                model=model,
+                manufacturer="演示厂商",
+                range_min=rmin,
+                range_max=rmax,
+                accuracy=acc,
+                status="online",
+                last_seen_at=now,
+                install_date=date(2024, 6, 1),
+                lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
+                lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
+            )
+            db.add(station)
+            db.flush()
+            existing[code] = station
+            created.append(station)
+    weir = db.scalars(select(Weir).where(Weir.site_id == site.id)).first()
+    if weir is None:
+        weir = Weir(
+            site_id=site.id,
+            station_id=existing["QS-SP-WL-01"].id,
+            name="坝后量水堰",
+            weir_type="v90",
+            crest_elevation=166.0,
+            notch_angle_deg=90.0,
+            coefficient=1.4,
+            calibrated=False,
+            note="90° 三角堰，系数取标准值，未现场率定。",
+        )
+        db.add(weir)
+    elif weir.station_id is None:
+        weir.station_id = existing["QS-SP-WL-01"].id
+    for station in created:
+        has_rows = db.scalars(
+            select(Measurement.id).where(Measurement.station_id == station.id).limit(1)
+        ).first()
+        if has_rows:
+            continue
+        for hour_offset in range(7 * 24, 0, -1):
+            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+            phase = 2 * math.pi * (ts.hour / 24)
+            head = round(max(0.03, 0.068 + 0.018 * math.sin(phase / 3 + 0.6) + random.uniform(-0.004, 0.004)), 4)
+            value = round(166.0 + head, 3) if station.metric == "weir_head" else round(1.4 * head ** 2.5 * 1000, 2)
+            db.add(
+                Measurement(
+                    site_id=site.id,
+                    station_id=station.id,
+                    metric=station.metric,
+                    ts=ts,
+                    value=value,
+                    quality="ok",
+                    source="seed",
+                )
+            )
+    flow_station = existing.get("QS-SP-01")
+    if flow_station is not None:
+        has_rule = db.scalars(
+            select(AlarmRule.id).where(
+                AlarmRule.site_id == site.id,
+                AlarmRule.station_id == flow_station.id,
+                AlarmRule.metric == "seepage_flow",
+            ).limit(1)
+        ).first()
+        if not has_rule:
+            db.add(
+                AlarmRule(
+                    site_id=site.id,
+                    station_id=flow_station.id,
+                    metric="seepage_flow",
+                    operator="ge",
+                    threshold_a=4.0,
+                    level=2,
+                    name="坝后渗流量异常",
+                    message_template="{station} 渗流量 {value} L/s，超过 4 L/s，请核查",
+                    cooldown_minutes=120,
+                )
+            )
+    db.flush()
 
 
 def _gate_demo_value(code: str, phase: float, last: bool) -> float | None:
-    if code in {"QS-GATE-01", "QS-GATE-02", "QS-GATE-03"}:
-        shift = {"QS-GATE-01": 0.0, "QS-GATE-02": 0.35, "QS-GATE-03": -0.25}[code]
+    if code in {"QS-GATE-01", "QS-GATE-02", "QS-GATE-03", "QS-GATE-04"}:
+        shift = {"QS-GATE-01": 0.0, "QS-GATE-02": 0.35, "QS-GATE-03": -0.25, "QS-GATE-04": 0.15}[code]
         return round(32.0 + 8.0 * math.sin(phase / 4 + shift) + random.uniform(-1.0, 1.0), 3)
     if code == "QS-GATE-01-L":
         return round(46.0 + 7.0 * math.sin(phase / 4) + random.uniform(-2.0, 2.0), 3)
@@ -399,6 +553,11 @@ def _ensure_gate_stations(db: Session, site: Site) -> None:
             created.append(station)
         elif not (station.gate_no or "").strip():
             station.gate_no = gate_no
+        # 闸门几何只在未配置时补齐，现场改过的尺寸不被覆盖。
+        if station.metric == "gate":
+            for field, value in DEMO_GATE_GEOMETRY.items():
+                if getattr(station, field) is None:
+                    setattr(station, field, value)
     for station in created:
         has_rows = db.scalars(
             select(Measurement.id).where(Measurement.station_id == station.id).limit(1)
@@ -522,6 +681,7 @@ def _seed(db: Session) -> None:
         total_capacity=1200.0,
         normal_level=185.0,
         flood_limit_level=185.0,
+        flood_high_level=186.0,
         design_flood_level=187.0,
         check_flood_level=188.0,
         dam_type="粘土心墙土石坝",
@@ -1276,6 +1436,7 @@ def _seed_operations(
     db.flush()
     _seed_video_gauge(db, site)
     _ensure_gate_stations(db, site)
+    _ensure_weir(db, site)
     _seed_gate_operations(db, site)
     _seed_gate_maintenance(db, site)
     _seed_dispatch(db, site)

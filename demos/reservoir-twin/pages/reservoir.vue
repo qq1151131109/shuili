@@ -25,6 +25,7 @@
                     :level="liveLevel"
                     :tailwater="hydro.tailwater"
                     :gate="scenario.gate"
+                    :gate-openings="gateOpenings"
                     :stations="allStations"
                     :selected-id="selectedId"
                     :focus="focus"
@@ -111,6 +112,7 @@
             :reference="levelReference"
             :phreatic="phreaticPayload"
             :gate="gatePayload"
+            :weir="weirPayload"
             @view-scene="showScene"
             @close="clearSelection"
         />
@@ -245,6 +247,7 @@ import CameraPanel from '../components/hud/CameraPanel.vue'
 import FusionPanel from '../components/hud/FusionPanel.vue'
 import DispatchPanel from '../components/hud/DispatchPanel.vue'
 import FloodPanel from '../components/hud/FloodPanel.vue'
+import WeirPanel from '../components/hud/WeirPanel.vue'
 import SandboxPanel from '../components/hud/SandboxPanel.vue'
 import ToolsPanel from '../components/hud/ToolsPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
@@ -254,7 +257,7 @@ import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_ANCHORS, STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
-import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinScenarios, mergeSnapshot } from '../common/platformAdapter'
+import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinScenarios, loadTwinWeir, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
@@ -387,6 +390,7 @@ const twinModels = ref(null)
 const twinMetadata = ref(null)
 const twinAssets = ref([])
 const scenarioData = ref(null)
+const weirData = ref(null)
 const scenarioLoading = ref(false)
 const accessSites = ref([])
 const historyHours = ref(48)
@@ -515,35 +519,66 @@ const phreaticPayload = computed(() => {
 })
 // 闸门站下钻：开度标尺量程取测站配置（米或百分比都支持），全孔列表按孔号排序，
 // 合计流量用出库流量站现值——没有流量站就如实标「未接入」，不做折算。
+/** 各孔开度：三维闸叶按孔号独立驱动，缺孔号时回退到全局开度。 */
+const gateOpenings = computed(() => {
+    const result = {}
+    for (const station of [...stations.value, ...extraStations.value]) {
+        if (station.metric !== 'gate' && station.id !== 'gate') continue
+        const gateNo = station.platform?.gate_no
+        const value = Number(String(station.text).replace(/[^0-9.\-]/g, ''))
+        if (gateNo && Number.isFinite(value)) result[String(gateNo)] = value
+    }
+    return result
+})
 const gatePayload = computed(() => {
     const station = selectedStation.value
     if (!platformMode.value || !station) return null
     if (station.id !== 'gate' && station.metric !== 'gate') return null
     const all = [...stations.value, ...extraStations.value]
-    const platform = station.platform || {}
-    const gates = all
-        .filter((item) => item.id === 'gate' || item.metric === 'gate')
-        .map((item) => ({
+    const toNumber = (value) => {
+        const number = Number(value)
+        return Number.isFinite(number) ? number : null
+    }
+    const toGate = (item) => {
+        const platform = item.platform || {}
+        const opening = toNumber(String(item.text).replace(/[^0-9.\-]/g, ''))
+        const openingMax = toNumber(platform.opening_max_m)
+        const sill = toNumber(platform.sill_elevation)
+        const openHeight = opening !== null && openingMax !== null ? (opening / 100) * openingMax : null
+        return {
             key: item.id,
-            label: `${item.platform?.gate_no ? `${item.platform.gate_no} 号孔 · ` : ''}${item.name}`,
+            gateNo: platform.gate_no || '',
+            label: `${platform.gate_no ? `${platform.gate_no} 号孔 · ` : ''}${item.name}`,
             text: item.text,
             unit: item.unit || '%',
+            opening,
+            openingMax,
+            openHeight,
+            sillElevation: sill,
+            gateHeight: toNumber(platform.gate_height_m),
+            gateWidth: toNumber(platform.gate_width_m),
+            openElevation: openHeight !== null && sill !== null ? sill + openHeight : null,
+            maxElevation: openingMax !== null && sill !== null ? sill + openingMax : null,
             isCurrent: item.id === station.id,
-        }))
-        .sort((a, b) => String(a.label).localeCompare(String(b.label), 'zh-CN', { numeric: true }))
+        }
+    }
+    const gates = all
+        .filter((item) => item.id === 'gate' || item.metric === 'gate')
+        .map(toGate)
+        .sort((a, b) => Number(a.gateNo || 0) - Number(b.gateNo || 0))
     const flow = all.find((item) => item.id === 'out' || item.metric === 'flow')
+    const currentGate = gates.find((item) => item.isCurrent) || toGate(station)
     return {
-        current: {
-            name: station.name,
-            text: station.text,
-            unit: station.unit || '%',
-            rangeMin: platform.range_min ?? 0,
-            rangeMax: platform.range_max ?? 100,
-            gateNo: platform.gate_no || '',
-        },
+        current: { ...currentGate, name: station.name, rangeMin: station.platform?.range_min ?? 0, rangeMax: station.platform?.range_max ?? 100 },
         gates,
         flow: flow && flow.text ? { text: flow.text, unit: flow.unit || 'm³/s' } : null,
     }
+})
+const weirPayload = computed(() => {
+    const station = selectedStation.value
+    if (!platformMode.value || !station) return null
+    const isWeir = station.id === 'seepage' || station.metric === 'seepage_flow' || station.metric === 'weir_head'
+    return isWeir ? weirData.value : null
 })
 const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
 const videoChannels = computed(() => (platformContext.value?.objects || []).filter((item) => item.kind === 'video'))
@@ -860,13 +895,20 @@ function applyTwinContext(context) {
 }
 
 let platformRefreshing = false
+async function refreshWeir() {
+    try {
+        weirData.value = await loadTwinWeir()
+    } catch (error) {
+        weirData.value = { configured: false, available: false, reason: `量水堰数据加载失败：${error?.message || error}` }
+    }
+}
 async function refreshPlatform() {
     // 推演期间暂停平台覆盖，否则每 10 秒会把推演水位改回实时值。
     if (rehearsal.active || sandboxState.active) return
     if (!isPlatformReady() || platformRefreshing) return
     platformRefreshing = true
     try {
-        const context = await loadTwinContext({ hours: historyHours.value, points: 240 })
+        const [context] = await Promise.all([loadTwinContext({ hours: historyHours.value, points: 240 }), refreshWeir()])
         applyTwinContext(context)
     } catch (err) {
         platformError.value = err.message || '平台取数失败'

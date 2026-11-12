@@ -240,12 +240,32 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
     { key: 'dead', label: '死水位', level: site?.dead_level ?? null, reference: null as number | null },
     { key: 'normal', label: '正常蓄水位', level: site?.normal_level ?? null, reference: site?.total_capacity ?? null },
     { key: 'flood', label: '汛限水位', level: site?.flood_limit_level ?? null, reference: null as number | null },
+    { key: 'flood_high', label: '防洪高水位', level: site?.flood_high_level ?? null, reference: null as number | null },
     { key: 'crest', label: '坝顶高程', level: site?.crest_elevation ?? null, reference: null as number | null },
   ].filter((row) => row.level != null).map((row) => {
     const storage = storageAtLevel(points, row.level as number);
     const diffPct = storage != null && row.reference ? ((storage - row.reference) / row.reference) * 100 : null;
     return { ...row, storage, diffPct };
   });
+
+  // 区间库容：两端都有曲线值才算，缺特征水位或曲线时显示"—"，不按经验估算。
+  const layerVolume = (low: number | null | undefined, high: number | null | undefined) => {
+    if (low == null || high == null) return null;
+    const lowStorage = storageAtLevel(points, low);
+    const highStorage = storageAtLevel(points, high);
+    if (lowStorage == null || highStorage == null) return null;
+    return highStorage - lowStorage;
+  };
+  const layerRows = [
+    { key: 'dead', label: '死库容', value: site?.dead_level != null ? storageAtLevel(points, site.dead_level) : null },
+    { key: 'utilization', label: '兴利库容', value: layerVolume(site?.dead_level, site?.normal_level) },
+    { key: 'flood', label: '防洪库容', value: layerVolume(site?.flood_limit_level, site?.flood_high_level) },
+    { key: 'regulation', label: '调洪库容', value: layerVolume(site?.flood_limit_level, site?.check_flood_level) },
+  ];
+  const normalStorage = site?.normal_level != null ? storageAtLevel(points, site.normal_level) : null;
+  const currentVsNormal = rain?.current_storage_wan_m3 != null && normalStorage != null
+    ? rain.current_storage_wan_m3 - normalStorage
+    : null;
   const dischargeLevels = [
     { label: '正常蓄水位', level: site?.normal_level ?? null },
     { label: '汛限水位', level: site?.flood_limit_level ?? null },
@@ -307,6 +327,23 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
             <Col xs={12} xl={5}><Card size="small"><Statistic title="剩余可用库容" value={rain?.remaining_storage_wan_m3 != null ? formatValue(rain.remaining_storage_wan_m3, 1, '万m³') : '—'} /></Card></Col>
             <Col xs={12} xl={4}><Card size="small"><Statistic title="曲线点" value={points.length} suffix="个" /></Card></Col>
           </Row>
+          <Card size="small" title="特征水位与区间库容" className="section-row">
+            <Row gutter={[12, 12]}>
+              {layerRows.map((row) => (
+                <Col xs={12} xl={6} key={row.key}>
+                  <Statistic
+                    title={row.label}
+                    value={row.value != null ? formatValue(row.value, 1, '万m³') : '未配置'}
+                    valueStyle={row.value == null ? { fontSize: 18, color: '#8c8c8c' } : undefined}
+                  />
+                </Col>
+              ))}
+            </Row>
+            <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
+              区间库容按库容曲线内插/外推；缺特征水位或曲线点时不估算。
+              {currentVsNormal != null && ` 当前蓄量与正常蓄水位库容差 ${currentVsNormal >= 0 ? '+' : '−'}${Math.abs(currentVsNormal).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万m³。`}
+            </Typography.Paragraph>
+          </Card>
           <Card
             size="small"
             title={curve.name}

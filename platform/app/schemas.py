@@ -43,6 +43,7 @@ class SiteCreate(BaseModel):
     total_capacity: float | None = None
     normal_level: float | None = None
     flood_limit_level: float | None = None
+    flood_high_level: float | None = None
     design_flood_level: float | None = None
     check_flood_level: float | None = None
     dam_type: str = ""
@@ -69,6 +70,7 @@ class SiteOut(ORMModel):
     total_capacity: float | None
     normal_level: float | None
     flood_limit_level: float | None
+    flood_high_level: float | None
     design_flood_level: float | None
     check_flood_level: float | None
     dam_type: str

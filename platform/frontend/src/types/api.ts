@@ -18,6 +18,7 @@ export interface Site {
   lon?: number | null;
   normal_level?: number | null;
   flood_limit_level?: number | null;
+  flood_high_level?: number | null;
   design_flood_level?: number | null;
   check_flood_level?: number | null;
   crest_elevation?: number | null;
