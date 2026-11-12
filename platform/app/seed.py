@@ -58,6 +58,7 @@ from .security import hash_password
 from .services.capacity import seed_demo_capacity_curve
 from .services.ingest import ingest_one
 from .services.rainfall_forecast import seed_demo_forecast
+from .services.snapshot import capture as capture_snapshot
 
 random.seed(20261026)
 
@@ -148,6 +149,7 @@ def seed_if_empty(db: Session) -> bool:
             _seed_supply(db, site)
             seed_demo_capacity_curve(db, site)
             seed_demo_forecast(db, site)
+            capture_snapshot(db, site)
             db.commit()
         return False
     if not settings.seed_demo:
@@ -160,6 +162,7 @@ def seed_if_empty(db: Session) -> bool:
         _seed_forecast_parameters(db, site)
         seed_demo_capacity_curve(db, site)
         seed_demo_forecast(db, site)
+        capture_snapshot(db, site)
         db.commit()
     return True
 
@@ -193,33 +196,111 @@ def _seed_forecast_parameters(db: Session, site: Site) -> None:
     db.flush()
 
 
-DEMO_DAM_SECTION = {
-    "code": "DM-0+120",
-    "name": "主坝 0+120 断面",
-    "chainage_m": 120.0,
-    "crest_elevation": 188.0,
-    # 演示设计浸润线：只作对比基准，不是设计图纸成果。
-    "design_phreatic": [
-        {"offset_m": 0.0, "elevation": 184.4},
-        {"offset_m": 8.0, "elevation": 182.6},
-        {"offset_m": 16.0, "elevation": 180.9},
-        {"offset_m": 24.0, "elevation": 178.6},
-        {"offset_m": 32.0, "elevation": 175.2},
-    ],
-    "note": "演示断面：高程、沿断面位置与设计浸润线均为演示值，不是测绘或设计成果。",
-}
+DEMO_DAM_SECTIONS = [
+    {
+        "code": "DM-0+120",
+        "name": "主坝 0+120 断面",
+        "chainage_m": 120.0,
+        "crest_elevation": 188.0,
+        # 演示设计浸润线：只作对比基准，不是设计图纸成果。
+        "design_phreatic": [
+            {"offset_m": 0.0, "elevation": 184.4},
+            {"offset_m": 8.0, "elevation": 182.6},
+            {"offset_m": 16.0, "elevation": 180.9},
+            {"offset_m": 24.0, "elevation": 178.6},
+            {"offset_m": 32.0, "elevation": 175.2},
+        ],
+        "note": "演示断面：高程、沿断面位置与设计浸润线均为演示值，不是测绘或设计成果。",
+        "stations": [
+            ("QS-PZ-01", "3120010004", "渗压计1", 173.0, 8.0, 188.5, 168.0, 0.0),
+            ("QS-PZ-02", "3120010005", "渗压计2", 172.0, 16.0, 188.5, 168.0, 1.3),
+            ("QS-PZ-03", "3120010012", "渗压计3", 171.0, 24.0, 188.5, 168.0, 2.4),
+        ],
+    },
+    {
+        "code": "DM-0+240",
+        "name": "主坝 0+240 断面",
+        "chainage_m": 240.0,
+        "crest_elevation": 188.0,
+        "design_phreatic": [
+            {"offset_m": 0.0, "elevation": 184.0},
+            {"offset_m": 8.0, "elevation": 182.2},
+            {"offset_m": 16.0, "elevation": 180.4},
+            {"offset_m": 24.0, "elevation": 178.0},
+            {"offset_m": 32.0, "elevation": 174.6},
+        ],
+        "note": "演示断面：用于验证多断面浸润线切换，不是测绘或设计成果。",
+        "stations": [
+            ("QS-PZ-04", "3120010024", "渗压计4", 174.0, 8.0, 188.5, 168.0, 2.9),
+            ("QS-PZ-05", "3120010025", "渗压计5", 173.0, 16.0, 188.5, 168.0, 3.7),
+            ("QS-PZ-06", "3120010026", "渗压计6", 172.0, 24.0, 188.5, 168.0, 4.5),
+        ],
+    },
+]
 
-# 演示断面测点：高程与沿断面位置决定浸润线位置（测压管水位 = 高程 + 压力水头）。
-# 管口/管底高程用于测压管剖面：管口高出坝顶便于保护装置，管底伸到坝基附近。
+# 兼容旧引用：默认断面/测点仍指第一个断面
+DEMO_DAM_SECTION = DEMO_DAM_SECTIONS[0]
 DEMO_SECTION_STATIONS = [
-    ("QS-PZ-01", 173.0, 8.0, 188.5, 168.0),
-    ("QS-PZ-02", 172.0, 16.0, 188.5, 168.0),
-    ("QS-PZ-03", 171.0, 24.0, 188.5, 168.0),
+    (code, elevation, offset, top, bottom)
+    for code, _telemetry, _name, elevation, offset, top, bottom, _shift in DEMO_DAM_SECTION["stations"]
 ]
 
 
+def _ensure_demo_piezometer(
+    db: Session,
+    site: Site,
+    existing: dict[str, Station],
+    definition: tuple[str, str, str, float, float, float, float, float],
+    now,
+) -> Station:
+    """按断面定义补齐渗压测站；新建时回填 7 天观测。"""
+    code, telemetry, name, _elevation, _offset, _top, _bottom, shift = definition
+    station = existing.get(code)
+    if station is not None:
+        return station
+    offset_lon, offset_lat = DEMO_STATION_OFFSETS.get(code, (0.0012, -0.0016))
+    station = Station(
+        site_id=site.id,
+        code=code,
+        telemetry_code=telemetry,
+        name=name,
+        type="piezometer",
+        metric="pore_pressure",
+        unit="kPa",
+        model="振弦式渗压计",
+        manufacturer="演示厂商",
+        range_min=0.0,
+        range_max=350.0,
+        accuracy="±0.5%FS",
+        status="online",
+        last_seen_at=now,
+        install_date=date(2024, 3, 1),
+        lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
+        lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
+    )
+    db.add(station)
+    db.flush()
+    existing[code] = station
+    for hour_offset in range(7 * 24, 0, -1):
+        ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+        phase = 2 * math.pi * (ts.hour / 24)
+        value = round(max(0.0, 96.0 + 5.0 * math.sin(phase / 3 + shift) + random.uniform(-0.6, 0.6)), 3)
+        db.add(
+            Measurement(
+                site_id=site.id,
+                station_id=station.id,
+                metric="pore_pressure",
+                ts=ts,
+                value=value,
+                quality="ok",
+                source="seed",
+            )
+        )
+    return station
+
+
 def _seed_dam_section(db: Session, site: Site) -> None:
-    """旧演示库补齐主坝断面与第三个渗压计，让浸润线有 3 个测点可连。"""
+    """补齐演示断面与渗压测点（每个断面 3 根测压管），支持多断面浸润线。"""
     now = platform_now()
     if site.code == "QS001" and site.flood_high_level is None:
         # 旧演示库补防洪高水位；新库在 _seed 里已写入。
@@ -227,104 +308,61 @@ def _seed_dam_section(db: Session, site: Site) -> None:
     existing = {
         station.code: station for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
     }
-    offset_lon, offset_lat = DEMO_STATION_OFFSETS.get("QS-PZ-03", (0.0012, -0.0016))
-    if "QS-PZ-03" not in existing:
-        station = Station(
-            site_id=site.id,
-            code="QS-PZ-03",
-            telemetry_code="3120010012",
-            name="渗压计3",
-            type="piezometer",
-            metric="pore_pressure",
-            unit="kPa",
-            model="振弦式渗压计",
-            manufacturer="演示厂商",
-            range_min=0.0,
-            range_max=350.0,
-            accuracy="±0.5%FS",
-            status="online",
-            last_seen_at=now,
-            install_date=date(2024, 3, 1),
-            lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
-            lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
-        )
-        db.add(station)
-        db.flush()
-        existing["QS-PZ-03"] = station
-        for hour_offset in range(7 * 24, 0, -1):
-            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
-            phase = 2 * math.pi * (ts.hour / 24)
-            value = round(max(0.0, 85.0 + 4.5 * math.sin(phase / 3 + 0.9) + random.uniform(-0.6, 0.6)), 3)
+    for section_def in DEMO_DAM_SECTIONS:
+        section = db.scalars(
+            select(DamSection).where(DamSection.site_id == site.id, DamSection.code == section_def["code"])
+        ).first()
+        if section is None:
+            section = DamSection(
+                site_id=site.id,
+                code=section_def["code"],
+                name=section_def["name"],
+                chainage_m=section_def["chainage_m"],
+                crest_elevation=section_def["crest_elevation"],
+                design_phreatic=section_def["design_phreatic"],
+                note=section_def["note"],
+            )
+            db.add(section)
+            db.flush()
+        for definition in section_def["stations"]:
+            code, _telemetry, _name, elevation, offset_m, pipe_top, pipe_bottom, _shift = definition
+            station = _ensure_demo_piezometer(db, site, existing, definition, now)
+            # 只在未配置时写入，避免覆盖现场调整过的断面归属。
+            if station.section_id is None:
+                station.section_id = section.id
+            if station.section_offset_m is None:
+                station.section_offset_m = offset_m
+            if station.elevation is None:
+                station.elevation = elevation
+            if station.pipe_top_elevation is None:
+                station.pipe_top_elevation = pipe_top
+            if station.pipe_bottom_elevation is None:
+                station.pipe_bottom_elevation = pipe_bottom
+            # 每根测压管都要有绝对阈值规则，详情卡才能给出“预警高程”。
+            has_rule = db.scalars(
+                select(AlarmRule.id).where(
+                    AlarmRule.site_id == site.id,
+                    AlarmRule.station_id == station.id,
+                    AlarmRule.metric == "pore_pressure",
+                    AlarmRule.rule_type == "threshold",
+                ).limit(1)
+            ).first()
+            if has_rule:
+                continue
             db.add(
-                Measurement(
+                AlarmRule(
                     site_id=site.id,
                     station_id=station.id,
                     metric="pore_pressure",
-                    ts=ts,
-                    value=value,
-                    quality="ok",
-                    source="seed",
+                    operator="ge",
+                    threshold_a=120.0,
+                    level=2,
+                    name=f"{station.name}渗压超限",
+                    message_template="{station} 渗压 {value}kPa 超过 {threshold}kPa，请核查",
+                    cooldown_minutes=60,
+                    rule_type="threshold",
                 )
             )
-    section = db.scalars(
-        select(DamSection).where(DamSection.site_id == site.id, DamSection.code == DEMO_DAM_SECTION["code"])
-    ).first()
-    if section is None:
-        section = DamSection(
-            site_id=site.id,
-            code=DEMO_DAM_SECTION["code"],
-            name=DEMO_DAM_SECTION["name"],
-            chainage_m=DEMO_DAM_SECTION["chainage_m"],
-            crest_elevation=DEMO_DAM_SECTION["crest_elevation"],
-            design_phreatic=DEMO_DAM_SECTION["design_phreatic"],
-            note=DEMO_DAM_SECTION["note"],
-        )
-        db.add(section)
-        db.flush()
-    for code, elevation, offset_m, pipe_top, pipe_bottom in DEMO_SECTION_STATIONS:
-        station = existing.get(code)
-        if station is None:
-            continue
-        # 只在未配置时写入，避免覆盖现场调整过的断面归属。
-        if station.section_id is None:
-            station.section_id = section.id
-        if station.section_offset_m is None:
-            station.section_offset_m = offset_m
-        if station.elevation is None:
-            station.elevation = elevation
-        if station.pipe_top_elevation is None:
-            station.pipe_top_elevation = pipe_top
-        if station.pipe_bottom_elevation is None:
-            station.pipe_bottom_elevation = pipe_bottom
-    # 每根测压管都要有绝对阈值规则，详情卡才能给出“预警高程”。
-    for code, _elevation, _offset, _top, _bottom in DEMO_SECTION_STATIONS:
-        station = existing.get(code)
-        if station is None:
-            continue
-        has_rule = db.scalars(
-            select(AlarmRule.id).where(
-                AlarmRule.site_id == site.id,
-                AlarmRule.station_id == station.id,
-                AlarmRule.metric == "pore_pressure",
-                AlarmRule.rule_type == "threshold",
-            ).limit(1)
-        ).first()
-        if has_rule:
-            continue
-        db.add(
-            AlarmRule(
-                site_id=site.id,
-                station_id=station.id,
-                metric="pore_pressure",
-                operator="ge",
-                threshold_a=120.0,
-                level=2,
-                name=f"{station.name}渗压超限",
-                message_template="{station} 渗压 {value}kPa 超过 {threshold}kPa，请核查",
-                cooldown_minutes=60,
-                rule_type="threshold",
-            )
-        )
     db.flush()
 
 

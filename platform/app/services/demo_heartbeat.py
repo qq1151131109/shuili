@@ -21,6 +21,7 @@ from ..config import platform_now, settings
 from ..models import Measurement, RainfallForecast, Site, Station
 from .demo_values import gnss_components, gnss_resultant, is_demo_site, value_for
 from .rainfall_forecast import seed_demo_forecast
+from .snapshot import capture as capture_snapshot
 
 MAX_BACKFILL_HOURS = 6
 FORECAST_REFRESH_HOURS = 2
@@ -114,6 +115,9 @@ def tick(db: Session) -> int:
             # 不能把 last_seen_at 往回调：取已有最新观测与本次补齐时段的较大者
             station.status = "online"
             station.last_seen_at = max(item for item in (newest, cutoff) if item is not None)
+
+        # 每小时固化一次派生量，历史回放与报表不随曲线修改漂移。
+        capture_snapshot(db, site)
 
         latest_demo = db.scalar(
             select(func.max(RainfallForecast.issued_at)).where(

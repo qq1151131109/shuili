@@ -76,6 +76,12 @@ def gnss_resultant(components: dict[str, float]) -> float:
     )
 
 
+def weir_head_m(ts) -> float:
+    """演示量水堰堰上水头（m）：确定性函数，水位站与流量站口径一致。"""
+    phase = 2 * math.pi * (ts.hour + ts.minute / 60) / 24
+    return max(0.03, round(0.068 + 0.018 * math.sin(phase / 3 + 0.6), 4))
+
+
 def value_for(code: str, ts, last: bool, history: bool = False) -> float | None:
     phase = 2 * math.pi * (ts.hour + ts.minute / 60) / 24
     # 30 天窗口里叠加一个缓变分量，避免历史水位只有日周期、看起来像复制粘贴
@@ -107,6 +113,10 @@ def value_for(code: str, ts, last: bool, history: bool = False) -> float | None:
     if code in GNSS_MONITOR_CODES:
         components = gnss_components(code, ts)
         return gnss_resultant(components) if components else None
+    if code == "QS-SP-WL-01":
+        return round(166.0 + weir_head_m(ts), 3)
+    if code == "QS-SP-01":
+        return round(1.4 * weir_head_m(ts) ** 2.5 * 1000, 2)
     if code == "QS-GATE-01":
         return round(32.0 + 8.0 * math.sin(phase / 4) + random.uniform(-1.0, 1.0), 3)
     if code == "QS-GATE-02":

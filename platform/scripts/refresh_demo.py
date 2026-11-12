@@ -36,6 +36,7 @@ from app.services.alarm_engine import reconcile_with_current
 from app.services.capacity import seed_demo_capacity_curve  # noqa: E402
 from app.services.demo_values import OFFSETS, is_demo_site, storm_intensity, value_for  # noqa: E402
 from app.services.rainfall_forecast import seed_demo_forecast  # noqa: E402
+from app.services import snapshot as snapshot_service  # noqa: E402
 
 
 def seed_operational_history(db, site: Site, days: int, now) -> dict:
@@ -257,6 +258,9 @@ def _refresh_site(db, site: Site, args, now, stamps: list, start, recent_from) -
     forecast_points = seed_demo_forecast(db, site, force=True)
     # 观测被重写后，按最新实测复核未闭环阈值预警，避免出现“水位已回落、Ⅰ级预警还挂着”。
     closed_alarms = reconcile_with_current(db, site.id)
+    # 观测重写后按小时回填派生量快照，历史蓄量/库容与当时水位对应。
+    snapshot_rows = snapshot_service.backfill(db, site, args.days)
+    snapshot_service.capture(db, site)
     db.commit()
     print(
         f"已刷新 {site.name}：{len(stations)} 个测站，{len(rows)} 条观测，"

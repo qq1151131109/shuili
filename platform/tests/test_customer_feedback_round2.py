@@ -23,9 +23,10 @@ def test_reference_levels_and_capacity_layers(client, admin_headers, site_id):
 def test_phreatic_points_carry_pipe_geometry_and_warn_elevation(client, admin_headers, site_id):
     safety = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()["safety"]
     sections = safety["sections"]
-    assert sections, "演示库应带主坝断面"
+    assert len(sections) >= 2, "演示库应带两个断面，用于多面浸润线"
+    for section in sections:
+        assert len(section["points"]) >= 3, f"{section['section']['name']} 测点不足"
     points = sections[0]["points"]
-    assert len(points) >= 3
     for point in points:
         assert point["pipe_top_elevation"] is not None
         assert point["pipe_bottom_elevation"] is not None
@@ -154,3 +155,39 @@ def test_combined_report_rejects_foreign_station(client, admin_headers, site_id)
         headers=admin_headers,
     )
     assert res.status_code == 404
+
+
+def test_derived_snapshots_are_stored_and_queryable(client, admin_headers, site_id):
+    from datetime import timedelta
+
+    from app.config import platform_now
+
+    now = platform_now()
+    start = (now - timedelta(days=1)).isoformat()
+    end = (now + timedelta(hours=1)).isoformat()
+    body = client.get(f"/api/derived/history?site_id={site_id}&start={start}&end={end}", headers=admin_headers).json()
+    assert body["available"] is True
+    snapshot = body["snapshots"][-1]
+    assert snapshot["level"] is not None
+    assert snapshot["storage_wan_m3"] is not None
+    keys = {row["key"] for row in snapshot["capacity_layers"]}
+    assert {"dead", "utilization", "flood", "regulation"} <= keys
+    assert {row["key"] for row in snapshot["reference_levels"]} >= {"dead_level", "normal_level"}
+
+    at = client.get(f"/api/derived/at?site_id={site_id}&at={now.isoformat()}", headers=admin_headers).json()
+    assert at["available"] is True
+    assert at["snapshot"]["level"] == snapshot["level"]
+
+
+def test_snapshot_capture_is_idempotent_per_hour(client, admin_headers, site_id):
+    from app.db import SessionLocal
+    from app.models import Site
+    from app.services import snapshot
+
+    with SessionLocal() as db:
+        site = db.get(Site, site_id)
+        first = snapshot.capture(db, site)
+        second = snapshot.capture(db, site)
+        db.commit()
+        assert first is not None and second is not None
+        assert first.id == second.id

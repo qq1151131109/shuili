@@ -14,7 +14,7 @@
              过程线和元数据其次；卡片可滚动，但首屏必须已经能看到柱状图。 -->
         <LevelReference v-if="reference" :reference="reference" />
         <!-- 渗压站下钻：所在断面的浸润线（设计线对比+逐测点差值），客户 2026-11-04 反馈第 2 条 -->
-        <PhreaticPanel v-if="phreatic" :payload="phreatic" />
+        <PhreaticPanel v-if="phreatic" :payload="phreatic" :sections="phreaticSections" :selected-section-id="phreaticSectionId" @select-section="$emit('select-section', $event)" />
         <!-- 闸门站下钻：开度标尺（0 点/最大开度）+ 全孔列表 + 出库合计流量，反馈第 4 条 -->
         <GatePanel v-if="gate" :payload="gate" />
         <!-- 渗流站下钻：量水堰示意 + 堰上水位/计算流量/阈值 -->
@@ -65,12 +65,15 @@ const props = defineProps({
     reference: { type: Object, default: null },
     /** 所在断面浸润线数据（platformMode + 选中渗压站时由页面传入），null 不渲染 */
     phreatic: { type: Object, default: null },
+    /** 可选断面列表与当前选择（多断面切换） */
+    phreaticSections: { type: Array, default: () => [] },
+    phreaticSectionId: { type: Number, default: null },
     /** 闸门开度面板数据（platformMode + 选中闸门站时由页面传入），null 不渲染 */
     gate: { type: Object, default: null },
     /** 量水堰数据（platformMode + 选中渗流站时由页面传入），null 不渲染 */
     weir: { type: Object, default: null },
 })
-defineEmits(['close', 'view-scene'])
+defineEmits(['close', 'view-scene', 'select-section'])
 const toneColor = computed(() => props.station.tone === 'danger' ? '#e9a49a' : props.station.tone === 'warn' ? '#ddbc86' : props.station.tone === 'stale' ? '#9fb0b8' : '#83bfae')
 const staleText = computed(() => {
     const age = props.station.dataAgeMinutes

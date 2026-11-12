@@ -103,7 +103,8 @@ export function createInstruments() {
   box(seepage, 'seepage-collection-channel-floor', [3.2, 0.28, 10], [0, 1.84 - sa.y, 0])
   for (const dx of [-1.55, 1.55]) box(seepage, 'seepage-collection-channel-wall', [0.24, 1.7, 10], [dx, 2.55 - sa.y, 0])
   box(seepage, 'seepage-upstream-end-wall', [3.2, 1.7, 0.24], [0, 2.55 - sa.y, -4.9])
-  box(seepage, 'seepage-contained-water-illustrative', [2.8, 0.035, 4.6], [0, 2.65 - sa.y, -2.45], water)
+  const weirWater = box(seepage, 'seepage-contained-water-illustrative', [2.8, 0.035, 4.6], [0, 2.65 - sa.y, -2.45], water)
+  weirWater.userData.baseY = 2.65
   // 金属薄板顶部开 V 形缺口，锚点为缺口顶平面中央；不是整块实心挡板冒充量水堰。
   const weirShape = new THREE.Shape()
   weirShape.moveTo(-1.42, -1.15)
@@ -119,7 +120,7 @@ export function createInstruments() {
   pipe(group, 'seepage-contained-outlet-pipe', [70, 2.1, 108], [70, 1.25, 111], 0.22)
   box(seepage, 'seepage-flow-logger', [0.8, 0.8, 0.5], [2.25, 3.55 - sa.y, 0], green)
   pipe(seepage, 'seepage-logger-post', [2.25, platformTop - sa.y, 0], [2.25, 3.15 - sa.y, 0], 0.08)
-  Object.assign(byId.seepage, { weir, collectionPipe: outlet, platformTop, description: '独立渗流量 L/s 示意设施，不能用出库流量或渗压替代。' })
+  Object.assign(byId.seepage, { weir, weirWater, collectionPipe: outlet, platformTop, description: '独立渗流量 L/s 示意设施，不能用出库流量或渗压替代。' })
 
   return { group, byId }
 }

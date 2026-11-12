@@ -762,6 +762,33 @@ class Weir(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 
 
+class DerivedSnapshot(Base):
+    """派生量小时快照：蓄量、特征水位库容与区间库容。
+
+    派生量在请求时按当前库容曲线计算，曲线或参数一改，历史数字就会漂移；
+    小时快照把当时的计算结果固化下来，报表和历史回放优先用快照。
+    """
+
+    __tablename__ = "derived_snapshots"
+    __table_args__ = (UniqueConstraint("site_id", "ts", name="uq_derived_snapshot_site_ts"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    level: Mapped[float | None] = mapped_column(Float)
+    storage_wan_m3: Mapped[float | None] = mapped_column(Float)
+    total_capacity_wan_m3: Mapped[float | None] = mapped_column(Float)
+    storage_ratio: Mapped[float | None] = mapped_column(Float)
+    flood_limit_margin_m: Mapped[float | None] = mapped_column(Float)
+    remaining_storage_wan_m3: Mapped[float | None] = mapped_column(Float)
+    rain_capacity_mm: Mapped[float | None] = mapped_column(Float)
+    rain_capacity_pa_mm: Mapped[float | None] = mapped_column(Float)
+    reference_levels: Mapped[list | None] = mapped_column(JSON)
+    capacity_layers: Mapped[list | None] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
 class SafetyAppraisal(Base):
     """注册登记、安全鉴定、除险加固等工程档案。"""
 

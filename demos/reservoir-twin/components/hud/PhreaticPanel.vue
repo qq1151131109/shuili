@@ -3,6 +3,9 @@
         <div class="rt-phreatic-head">
             <h3>断面浸润线</h3>
             <span class="rt-phreatic-name">{{ title }}</span>
+            <select v-if="sections.length > 1" class="rt-phreatic-select" aria-label="切换断面" :value="selectedSectionId ?? payload.section.id" @change="$emit('select-section', Number($event.target.value))">
+                <option v-for="item in sections" :key="item.section.id" :value="item.section.id">{{ item.section.name }}</option>
+            </select>
         </div>
         <template v-if="payload.available">
             <svg class="rt-phreatic-chart" :viewBox="`0 0 ${W} ${H}`" role="img" :aria-label="chartAria">
@@ -48,7 +51,11 @@ import { computed } from 'vue'
 const props = defineProps({
     /** twin context.safety.sections 里该测点所在断面的 payload */
     payload: { type: Object, default: null },
+    /** 可选断面列表（多断面时在卡片内切换） */
+    sections: { type: Array, default: () => [] },
+    selectedSectionId: { type: Number, default: null },
 })
+defineEmits(['select-section'])
 
 const W = 232
 const H = 132
@@ -159,6 +166,7 @@ const chartAria = computed(() => {
 .rt-phreatic-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .rt-phreatic-head h3 { margin: 0; flex: none; font-size: 11px; letter-spacing: .05em; color: #a3b6bb; font-weight: 600; }
 .rt-phreatic-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #7e9199; font-size: 10px; }
+.rt-phreatic-select { margin-left: auto; max-width: 116px; min-height: 24px; padding: 1px 4px; color: #d7e6ea; background: #152c3a; border: 1px solid rgba(179, 206, 207, .25); border-radius: 5px; font-size: 10px; }
 .rt-phreatic-chart { display: block; width: 100%; margin-top: 3px; color: #6f838a; overflow: visible; }
 .rt-phreatic-tick { font-size: 9px; fill: #8fa5ad; }
 .rt-phreatic-rows { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }

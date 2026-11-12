@@ -43,7 +43,7 @@ from ..models import (
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff, safety, weir as weir_service
+from ..services import capacity, control_sandbox, derived as derived_service, flood as flood_service, forecast as forecast_service, rating, runoff, safety, weir as weir_service
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -492,128 +492,7 @@ def _forecast(db: Session, site: Site) -> dict:
 
 def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
     level = next((item["value"] for item in station_payloads if item["metric"] == "water_level"), None)
-    flood = site.flood_limit_level
-    curve = capacity.curve_for_site(db, site.id)
-    storage = capacity.storage_at(curve, level) if (curve is not None and level is not None) else None
-    flood_storage = (
-        capacity.storage_at(curve, flood)
-        if (curve is not None and flood is not None)
-        else None
-    )
-    remaining = (
-        flood_storage - storage
-        if (flood_storage is not None and storage is not None)
-        else None
-    )
-    params = runoff.parameters_for(db, site.id)
-    pa_mm = None
-    rain_mm = None
-    if remaining is not None and remaining >= 0:
-        try:
-            pa_mm = runoff.antecedent_precipitation(db, site, params)["pa_mm"]
-            rain_mm = runoff.rain_capacity_mm(remaining, site, params, pa_mm)
-        except Exception:  # noqa: BLE001 - 派生量失败不应影响场景取数
-            pa_mm = None
-            rain_mm = None
-    ratio = None
-    if storage is not None and site.total_capacity:
-        ratio = round(storage / float(site.total_capacity) * 100, 1)
-    # 特征水位逐级库容：三维水位弹窗的柱状图数据源。库容按曲线内插/外推，
-    # 与派生量同一口径；storage_diff 为正表示当前蓄量已超过该特征水位对应的库容。
-    reference_levels = []
-    for key, label in (
-        ("dead_level", "死水位"),
-        ("flood_limit_level", "汛限水位"),
-        ("normal_level", "正常蓄水位"),
-        ("flood_high_level", "防洪高水位"),
-        ("design_flood_level", "设计洪水位"),
-        ("check_flood_level", "校核洪水位"),
-    ):
-        level_value = getattr(site, key, None)
-        if level_value is None:
-            continue
-        level_storage = capacity.storage_at(curve, level_value) if curve is not None else None
-        reference_levels.append({
-            "key": key,
-            "label": label,
-            "level": level_value,
-            "storage_wan_m3": round(level_storage, 2) if level_storage is not None else None,
-            "storage_diff_wan_m3": (
-                round(storage - level_storage, 2)
-                if (level_storage is not None and storage is not None)
-                else None
-            ),
-        })
-    reference_levels.sort(key=lambda row: row["level"])
-
-    def _storage_at(value: float | None) -> float | None:
-        if curve is None or value is None:
-            return None
-        return capacity.storage_at(curve, value)
-
-    def _layer(key: str, label: str, low: float | None, high: float | None) -> dict:
-        """区间库容：两端都有曲线值才算配置，缺任一特征水位不估算。"""
-        low_storage = _storage_at(low)
-        high_storage = _storage_at(high)
-        volume = (
-            high_storage - low_storage
-            if (low_storage is not None and high_storage is not None)
-            else None
-        )
-        return {
-            "key": key,
-            "label": label,
-            "from_level": low,
-            "to_level": high,
-            "volume_wan_m3": round(volume, 2) if volume is not None else None,
-            "configured": volume is not None,
-        }
-
-    dead_storage = _storage_at(site.dead_level)
-    capacity_layers = [
-        {
-            "key": "dead",
-            "label": "死库容",
-            "from_level": None,
-            "to_level": site.dead_level,
-            "volume_wan_m3": round(dead_storage, 2) if dead_storage is not None else None,
-            "configured": dead_storage is not None,
-        },
-        _layer("utilization", "兴利库容", site.dead_level, site.normal_level),
-        _layer("flood", "防洪库容", site.flood_limit_level, site.flood_high_level),
-        _layer("regulation", "调洪库容", site.flood_limit_level, site.check_flood_level),
-    ]
-    normal_storage = _storage_at(site.normal_level)
-    current_vs_normal = (
-        storage - normal_storage
-        if (storage is not None and normal_storage is not None)
-        else None
-    )
-
-    return {
-        "level": level,
-        "storage_wan_m3": round(storage, 2) if storage is not None else None,
-        "total_capacity_wan_m3": site.total_capacity,
-        "storage_ratio": ratio,
-        "flood_limit_level": flood,
-        "flood_limit_margin_m": round(flood - level, 2) if (flood is not None and level is not None) else None,
-        "remaining_storage_wan_m3": round(remaining, 2) if remaining is not None else None,
-        "rain_capacity_mm": round(rain_mm, 1) if rain_mm is not None else None,
-        "rain_capacity_pa_mm": round(pa_mm, 1) if pa_mm is not None else None,
-        "rain_capacity_method": "库容曲线" if curve is not None else "未配置库容曲线",
-        "reference_levels": reference_levels,
-        "reference_levels_note": (
-            "库容按库容曲线内插/外推估算" if curve is not None else "未配置库容曲线，各级库容无法估算"
-        ),
-        "capacity_layers": capacity_layers,
-        "current_vs_normal_storage_wan_m3": (
-            round(current_vs_normal, 2) if current_vs_normal is not None else None
-        ),
-        "curve_source": curve.source if curve is not None else None,
-        "curve_calibrated": curve.calibrated if curve is not None else None,
-        "runoff_model": params.get("model"),
-        "note": DERIVED_NOTE,
-    }
+    return derived_service.compute(db, site, level)
 
 
 def _safety(db: Session, site: Site) -> dict:

@@ -42,6 +42,7 @@
                     :base-layer="baseLayerConfig"
                     :dem="SITE_CONFIG.dem"
                     :flood="floodProp"
+                    :weir="weirData"
                     :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl, corners: SITE_CONFIG.videoFusion?.corners ?? [] }"
                     :compact="embedded"
                     @select="selectStation"
@@ -112,7 +113,10 @@
             :mode="platformMode ? 'platform' : 'demo'"
             :reference="levelReference"
             :phreatic="phreaticPayload"
+            :phreatic-sections="phreaticSections"
+            :phreatic-section-id="phreaticSectionChoice"
             :gate="gatePayload"
+            @select-section="phreaticSectionChoice = $event"
             :weir="weirPayload"
             @view-scene="showScene"
             @close="clearSelection"
@@ -506,19 +510,31 @@ const levelReference = computed(() => {
 })
 // 浸润线挂在渗压站上：优先取该测点归属的断面，测点没进断面时退回第一个可用断面。
 // 主站 seep 的 demo 对象不带 metric，得按 id 识别；补充渗压计（extraStations）有 metric。
+const phreaticSectionChoice = ref(null)
+const phreaticSections = computed(() => {
+    const safety = platformContext.value?.safety
+    return Array.isArray(safety?.sections) ? safety.sections : []
+})
 const phreaticPayload = computed(() => {
     const station = selectedStation.value
     if (!platformMode.value || !station) return null
     if (station.id !== 'seep' && station.metric !== 'pore_pressure') return null
     const safety = platformContext.value?.safety
     if (!safety) return null
-    const sections = Array.isArray(safety.sections) ? safety.sections : []
+    const sections = phreaticSections.value
     if (!sections.length) return { available: false, reason: safety.reason, note: safety.note }
+    const chosen = phreaticSectionChoice.value
+    if (chosen !== null) {
+        const match = sections.find((item) => item.section.id === chosen)
+        if (match) return match
+    }
     const pid = station.platformId
     return sections.find((item) => (item.points || []).some((point) => point.station_id === pid))
         || sections.find((item) => (item.skipped || []).some((point) => point.station_id === pid))
         || sections[0]
 })
+// 切到别的渗压站时回到该站所在断面，避免手动选择跨站残留。
+watch(selectedId, () => { phreaticSectionChoice.value = null })
 // 闸门站下钻：开度标尺量程取测站配置（米或百分比都支持），全孔列表按孔号排序，
 // 合计流量用出库流量站现值——没有流量站就如实标「未接入」，不做折算。
 /** 各孔开度：三维闸叶按孔号独立驱动，缺孔号时回退到全局开度。 */
