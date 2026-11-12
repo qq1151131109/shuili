@@ -150,6 +150,17 @@ def get_phreatic(
     return payload
 
 
+@router.get("/deformation")
+def get_deformation(
+    site_id: int,
+    hours: int = Query(default=168, ge=1, le=720),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    site = _site(db, user, site_id)
+    return safety.deformation(db, site, hours=hours)
+
+
 @router.get("/correlation")
 def get_correlation(
     site_id: int,

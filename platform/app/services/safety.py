@@ -90,6 +90,112 @@ def design_elevation_at(points: list[dict] | None, offset_m: float) -> float | N
     return None
 
 
+
+def _latest_metric(db: Session, station: Station, metric: str, cutoff) -> Measurement | None:
+    return db.scalars(
+        select(Measurement)
+        .where(
+            Measurement.station_id == station.id,
+            Measurement.metric == metric,
+            Measurement.quality == "ok",
+            Measurement.ts >= cutoff,
+        )
+        .order_by(Measurement.ts.desc(), Measurement.id.desc())
+        .limit(1)
+    ).first()
+
+
+def deformation(db: Session, site: Site, hours: float = 168.0) -> dict:
+    """GNSS 变形监测网：基点/监测点、东/北/垂三分量与合位移、阈值。
+
+    分量口径：正值分别为向东、向北、向上（mm）；合位移取同期 displacement。
+    基点只表示稳定基准，没有位移分量时不报“0 mm”，而是明确没有观测。
+    """
+    now = platform_now()
+    cutoff = now - timedelta(hours=max(1.0, hours))
+    stations = db.scalars(
+        select(Station)
+        .where(Station.site_id == site.id, Station.metric == "displacement")
+        .order_by(Station.id)
+    ).all()
+    rules = db.scalars(
+        select(AlarmRule).where(
+            AlarmRule.site_id == site.id,
+            AlarmRule.metric == "displacement",
+            AlarmRule.enabled.is_(True),
+            AlarmRule.rule_type == "threshold",
+        )
+    ).all()
+    thresholds: dict[int, float] = {}
+    for rule in rules:
+        if rule.station_id is None or rule.threshold_a is None:
+            continue
+        if rule.operator not in ("ge", "gt", ">=", ">"):
+            continue
+        current = thresholds.get(rule.station_id)
+        if current is None or float(rule.threshold_a) < current:
+            thresholds[rule.station_id] = float(rule.threshold_a)
+    points = []
+    for station in stations:
+        role = station.gnss_role or ""
+        east = _latest_metric(db, station, "displacement_e", cutoff)
+        north = _latest_metric(db, station, "displacement_n", cutoff)
+        up = _latest_metric(db, station, "displacement_u", cutoff)
+        resultant = _latest_metric(db, station, "displacement", cutoff)
+        latest_ts = max((row.ts for row in (east, north, up, resultant) if row is not None), default=None)
+        values = {
+            "east_mm": round(float(east.value), 2) if east else None,
+            "north_mm": round(float(north.value), 2) if north else None,
+            "up_mm": round(float(up.value), 2) if up else None,
+            "resultant_mm": round(float(resultant.value), 2) if resultant else None,
+        }
+        # 合位移以三分量为准；历史单标量只作兜底，避免与分量对不上。
+        if all(values[key] is not None for key in ("east_mm", "north_mm", "up_mm")):
+            values["resultant_mm"] = round(
+                math.sqrt(values["east_mm"] ** 2 + values["north_mm"] ** 2 + values["up_mm"] ** 2),
+                2,
+            )
+        threshold = thresholds.get(station.id)
+        exceeded = (
+            threshold is not None
+            and values["resultant_mm"] is not None
+            and values["resultant_mm"] >= threshold
+        )
+        if role == "base":
+            status = "base"
+        elif latest_ts is None:
+            status = "no-data"
+        elif exceeded:
+            status = "exceeded"
+        else:
+            status = "normal"
+        points.append(
+            {
+                "station_id": station.id,
+                "code": station.code,
+                "name": station.name,
+                "role": role,
+                "base_code": station.gnss_base_code or "",
+                "antenna_height_m": station.antenna_height_m,
+                "elevation": station.elevation,
+                "accuracy": station.accuracy or "",
+                **values,
+                "threshold_mm": threshold,
+                "status": status,
+                "ts": latest_ts.isoformat() if latest_ts else None,
+            }
+        )
+    monitor_count = sum(1 for item in points if item["role"] == "monitor")
+    base_count = sum(1 for item in points if item["role"] == "base")
+    return {
+        "available": bool(points),
+        "points": points,
+        "base_count": base_count,
+        "monitor_count": monitor_count,
+        "hours": hours,
+        "note": "GNSS 变形监测网按东/北/垂三分量输出；基点为稳定基准，监测点给出合位移与阈值对比。",
+    }
+
 def phreatic(db: Session, site: Site, section: DamSection, hours: float = 24.0, *, at=None) -> dict:
     reference = at or platform_now()
     cutoff = reference - timedelta(hours=max(1.0, hours))

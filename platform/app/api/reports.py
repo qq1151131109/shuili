@@ -216,3 +216,67 @@ def hydrology_briefing_docx(
         media_type=DOCX,
         headers={"Content-Disposition": 'attachment; filename="duty-briefing.docx"'},
     )
+
+
+@router.get("/object.docx")
+def object_report(
+    site_id: int,
+    station_id: int,
+    start: datetime = Query(description="统计开始时间（平台本地时间）"),
+    end: datetime = Query(description="统计结束时间（平台本地时间）"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """单对象观测资料报告：基本信息、统计、过程线、预警、质量与签署。"""
+    site = _get_site(db, user, site_id)
+    station = _get_station(db, site, station_id)
+    start_local = to_platform_naive(start)
+    end_local = to_platform_naive(end)
+    if end_local <= start_local:
+        raise HTTPException(status_code=422, detail="结束时间必须晚于开始时间")
+    buffer = reports.object_report_docx(db, site, station, start_local, end_local)
+    return StreamingResponse(
+        buffer,
+        media_type=DOCX,
+        headers={"Content-Disposition": f'attachment; filename="object_{station.code}.docx"'},
+    )
+
+
+@router.get("/combined.docx")
+def combined_report(
+    site_id: int,
+    station_ids: str = Query(description="逗号分隔的测站 ID，最多 12 个"),
+    start: datetime = Query(description="统计开始时间（平台本地时间）"),
+    end: datetime = Query(description="统计结束时间（平台本地时间）"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """多对象时间轴报告：对象清单、统一时间轴采样表与逐对象章节。"""
+    site = _get_site(db, user, site_id)
+    ids: list[int] = []
+    for token in station_ids.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            ids.append(int(token))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="station_ids 必须是逗号分隔的整数") from exc
+    ids = list(dict.fromkeys(ids))
+    if not ids:
+        raise HTTPException(status_code=422, detail="至少选择 1 个测站")
+    if len(ids) > 12:
+        raise HTTPException(status_code=422, detail="一次最多组合 12 个测站")
+    stations = db.scalars(select(Station).where(Station.site_id == site.id, Station.id.in_(ids))).all()
+    if len(stations) != len(ids):
+        raise HTTPException(status_code=404, detail="测站不存在或不属于该水库")
+    start_local = to_platform_naive(start)
+    end_local = to_platform_naive(end)
+    if end_local <= start_local:
+        raise HTTPException(status_code=422, detail="结束时间必须晚于开始时间")
+    buffer = reports.combined_report_docx(db, site, list(stations), start_local, end_local)
+    return StreamingResponse(
+        buffer,
+        media_type=DOCX,
+        headers={"Content-Disposition": 'attachment; filename="combined.docx"'},
+    )

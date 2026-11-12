@@ -72,3 +72,85 @@ def test_weir_flow_formula_and_unconfigured_branches():
     assert flow_m3s(Weir(weir_type="trapezoid"), 0.1) is None
     # 矩形堰缺堰宽同样不能算
     assert flow_m3s(Weir(weir_type="rect"), 0.1) is None
+
+
+def test_gnss_network_has_bases_monitors_and_components(client, admin_headers, site_id):
+    body = client.get(f"/api/safety/deformation?site_id={site_id}", headers=admin_headers).json()
+    assert body["available"] is True
+    assert body["base_count"] == 2
+    assert body["monitor_count"] >= 3
+    points = {item["role"]: [] for item in body["points"]}
+    for item in body["points"]:
+        points.setdefault(item["role"], []).append(item)
+    for base in points.get("base", []):
+        assert base["status"] == "base"
+        assert base["resultant_mm"] is None
+    for monitor in points.get("monitor", []):
+        assert monitor["east_mm"] is not None
+        assert monitor["north_mm"] is not None
+        assert monitor["up_mm"] is not None
+        assert monitor["resultant_mm"] is not None
+        expected = (monitor["east_mm"] ** 2 + monitor["north_mm"] ** 2 + monitor["up_mm"] ** 2) ** 0.5
+        assert abs(monitor["resultant_mm"] - expected) < 0.05, "合位移必须与三分量自洽"
+        assert monitor["base_code"]
+        assert monitor["threshold_mm"] == 10.0
+
+
+def test_twin_station_payload_exposes_gnss_components(client, admin_headers, site_id):
+    stations = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()["stations"]
+    gnss = [item for item in stations if item["metric"] == "displacement"]
+    assert len(gnss) >= 5
+    monitors = [item for item in gnss if item["gnss_role"] == "monitor"]
+    assert monitors
+    for item in monitors:
+        assert set(item["components"]) == {"e", "n", "u"}
+        assert item["gnss_base_code"]
+
+
+def test_single_object_and_combined_reports(client, admin_headers, site_id):
+    from datetime import timedelta
+
+    from app.config import platform_now
+
+    stations = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()["stations"]
+    water = next(item for item in stations if item["metric"] == "water_level")
+    pore = next(item for item in stations if item["metric"] == "pore_pressure")
+    end = platform_now()
+    start = end - timedelta(days=2)
+    params = f"site_id={site_id}&station_id={water['id']}&start={start.isoformat()}&end={end.isoformat()}"
+    single = client.get(f"/api/reports/object.docx?{params}", headers=admin_headers)
+    assert single.status_code == 200, single.text
+    assert single.content[:2] == b"PK"
+    assert "wordprocessingml" in single.headers["content-type"]
+
+    combined = client.get(
+        f"/api/reports/combined.docx?site_id={site_id}&station_ids={water['id']},{pore['id']}&start={start.isoformat()}&end={end.isoformat()}",
+        headers=admin_headers,
+    )
+    assert combined.status_code == 200, combined.text
+    assert combined.content[:2] == b"PK"
+    assert len(combined.content) > 10000, "组合报告应包含表格与过程线图"
+    import io
+
+    from docx import Document
+
+    single_text = "\n".join(paragraph.text for paragraph in Document(io.BytesIO(single.content)).paragraphs)
+    assert water["name"] in single_text
+    assert "测站基本信息" in single_text
+    combined_text = "\n".join(paragraph.text for paragraph in Document(io.BytesIO(combined.content)).paragraphs)
+    assert "统一时间轴" in combined_text
+    assert pore["name"] in combined_text
+
+
+def test_combined_report_rejects_foreign_station(client, admin_headers, site_id):
+    from datetime import timedelta
+
+    from app.config import platform_now
+
+    end = platform_now()
+    start = end - timedelta(days=1)
+    res = client.get(
+        f"/api/reports/combined.docx?site_id={site_id}&station_ids=999999&start={start.isoformat()}&end={end.isoformat()}",
+        headers=admin_headers,
+    )
+    assert res.status_code == 404

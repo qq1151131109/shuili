@@ -99,6 +99,7 @@
             @switch-real-scene="toggleSceneLayer"
             @open-assistant="openAssistant"
         />
+        <Compass />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="allStations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
@@ -247,6 +248,7 @@ import CameraPanel from '../components/hud/CameraPanel.vue'
 import FusionPanel from '../components/hud/FusionPanel.vue'
 import DispatchPanel from '../components/hud/DispatchPanel.vue'
 import FloodPanel from '../components/hud/FloodPanel.vue'
+import Compass from '../components/hud/Compass.vue'
 import WeirPanel from '../components/hud/WeirPanel.vue'
 import SandboxPanel from '../components/hud/SandboxPanel.vue'
 import ToolsPanel from '../components/hud/ToolsPanel.vue'

@@ -8,7 +8,7 @@ import random
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from .config import settings, platform_now
@@ -392,6 +392,154 @@ def _seed_hydrology_stations(db: Session, site: Site) -> None:
         db.flush()
     _ensure_gate_stations(db, site)
     _ensure_weir(db, site)
+    _ensure_gnss_network(db, site)
+
+
+DEMO_GNSS_STATIONS = [
+    # 行业做法：至少 2 个稳定基点 + 3 个监测点；基准点选两岸稳定基岩，监测点布在坝顶与马道。
+    ("QS-GNSS-B1", "3120010020", "GNSS 基点1（左岸）", "base", "", 25.5, (-0.0042, 0.0016)),
+    ("QS-GNSS-B2", "3120010021", "GNSS 基点2（右岸）", "base", "", 12.0, (0.0048, -0.0018)),
+    ("QS-GNSS-01", "3120010006", "坝顶 GNSS 监测点1", "monitor", "QS-GNSS-B1", 3.2, (0.0012, 0.0015)),
+    ("QS-GNSS-02", "3120010022", "坝顶 GNSS 监测点2", "monitor", "QS-GNSS-B1", 3.2, (-0.0012, -0.0014)),
+    ("QS-GNSS-03", "3120010023", "马道 GNSS 监测点", "monitor", "QS-GNSS-B2", 2.6, (0.0026, -0.0020)),
+]
+
+
+def _ensure_gnss_network(db: Session, site: Site) -> None:
+    """补齐 GNSS 变形监测网（2 基点 + 3 监测点）与三分量观测。
+
+    分量口径按行业习惯用东/北/垂（E/N/U，mm，正值向东/北/向上），
+    合位移仍写 displacement，分量写 displacement_e/n/u。
+    """
+    if site.code != "QS001":
+        return
+    now = platform_now()
+    existing = {
+        station.code: station
+        for station in db.scalars(select(Station).where(Station.site_id == site.id)).all()
+    }
+    created: list[Station] = []
+    for code, telemetry, name, role, base_code, antenna, (offset_lon, offset_lat) in DEMO_GNSS_STATIONS:
+        station = existing.get(code)
+        if station is None:
+            station = Station(
+                site_id=site.id,
+                code=code,
+                telemetry_code=telemetry,
+                name=name,
+                type="gnss",
+                metric="displacement",
+                unit="mm",
+                model="GNSS 接收机",
+                manufacturer="演示厂商",
+                range_min=-50.0,
+                range_max=50.0,
+                accuracy="±3mm",
+                status="online",
+                last_seen_at=now,
+                install_date=date(2024, 5, 1),
+                elevation=188.2 if role == "monitor" else None,
+                gnss_role=role,
+                gnss_base_code=base_code,
+                antenna_height_m=antenna,
+                lon=round((site.lon or DEMO_SITE_LON) + offset_lon, 6),
+                lat=round((site.lat or DEMO_SITE_LAT) + offset_lat, 6),
+            )
+            db.add(station)
+            db.flush()
+            existing[code] = station
+            created.append(station)
+        else:
+            if not (station.gnss_role or "").strip():
+                station.gnss_role = role
+            if not (station.gnss_base_code or "").strip():
+                station.gnss_base_code = base_code
+            if station.antenna_height_m is None:
+                station.antenna_height_m = antenna
+    for station in existing.values():
+        if station.metric != "displacement" or (station.gnss_role or "") != "monitor":
+            continue
+        has_component = db.scalars(
+            select(Measurement.id).where(
+                Measurement.station_id == station.id,
+                Measurement.metric == "displacement_e",
+            ).limit(1)
+        ).first()
+        if has_component:
+            continue
+        # 演示库原有的单标量位移序列会与三分量冲突：只在来源仍是 seed 时重建，
+        # 现场数据不删，改为只补分量（合位移以现场值为准）。
+        existing_resultant = db.scalars(
+            select(Measurement)
+            .where(Measurement.station_id == station.id, Measurement.metric == "displacement")
+            .order_by(Measurement.id)
+            .limit(1)
+        ).first()
+        rebuild_resultant = existing_resultant is None or (existing_resultant.source or "seed") == "seed"
+        if rebuild_resultant:
+            db.execute(
+                delete(Measurement).where(
+                    Measurement.station_id == station.id,
+                    Measurement.metric == "displacement",
+                )
+            )
+        seed = station.code[-1]
+        for hour_offset in range(7 * 24, 0, -1):
+            ts = (now - timedelta(hours=hour_offset)).replace(minute=0, second=0, microsecond=0)
+            phase = 2 * math.pi * (ts.hour / 24)
+            shift = {"1": 0.0, "2": 1.1, "3": 2.0}.get(seed, 0.4)
+            east = round(1.6 + 0.8 * math.sin(phase / 3 + shift) + random.uniform(-0.15, 0.15), 3)
+            north = round(-0.9 + 0.5 * math.sin(phase / 4 + shift + 0.6) + random.uniform(-0.12, 0.12), 3)
+            up = round(-1.2 + 0.6 * math.sin(phase / 5 + shift + 1.2) + random.uniform(-0.12, 0.12), 3)
+            resultant = round(math.sqrt(east ** 2 + north ** 2 + up ** 2), 3)
+            series_rows = [
+                ("displacement_e", east),
+                ("displacement_n", north),
+                ("displacement_u", up),
+            ]
+            if rebuild_resultant:
+                series_rows.insert(0, ("displacement", resultant))
+            for metric, value in series_rows:
+                db.add(
+                    Measurement(
+                        site_id=site.id,
+                        station_id=station.id,
+                        metric=metric,
+                        ts=ts,
+                        value=value,
+                        quality="ok",
+                        source="seed",
+                    )
+                )
+    # 每个监测点一条绝对位移阈值规则（合位移 10 mm）；基点不设阈值。
+    for station in existing.values():
+        if station.metric != "displacement" or (station.gnss_role or "") != "monitor":
+            continue
+        has_rule = db.scalars(
+            select(AlarmRule.id).where(
+                AlarmRule.site_id == site.id,
+                AlarmRule.station_id == station.id,
+                AlarmRule.metric == "displacement",
+                AlarmRule.rule_type == "threshold",
+            ).limit(1)
+        ).first()
+        if has_rule:
+            continue
+        db.add(
+            AlarmRule(
+                site_id=site.id,
+                station_id=station.id,
+                metric="displacement",
+                operator="ge",
+                threshold_a=10.0,
+                level=2,
+                name=f"{station.name}位移超限",
+                message_template="{station} 合位移 {value}mm 超过 {threshold}mm，请核查",
+                cooldown_minutes=120,
+                rule_type="threshold",
+            )
+        )
+    db.flush()
 
 
 def _ensure_weir(db: Session, site: Site) -> None:
@@ -1437,6 +1585,7 @@ def _seed_operations(
     _seed_video_gauge(db, site)
     _ensure_gate_stations(db, site)
     _ensure_weir(db, site)
+    _ensure_gnss_network(db, site)
     _seed_gate_operations(db, site)
     _seed_gate_maintenance(db, site)
     _seed_dispatch(db, site)

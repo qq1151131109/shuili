@@ -96,6 +96,10 @@ class Station(Base):
     gate_height_m: Mapped[float | None] = mapped_column(Float)
     gate_width_m: Mapped[float | None] = mapped_column(Float)
     opening_max_m: Mapped[float | None] = mapped_column(Float)
+    # GNSS 变形监测网：基点（base）/监测点（monitor），监测点记录所属基点站码与天线高
+    gnss_role: Mapped[str] = mapped_column(String(16), default="")
+    gnss_base_code: Mapped[str] = mapped_column(String(64), default="")
+    antenna_height_m: Mapped[float | None] = mapped_column(Float)
     install_date: Mapped[date | None] = mapped_column(Date)
     manufacturer: Mapped[str] = mapped_column(String(128), default="")
     model: Mapped[str] = mapped_column(String(128), default="")

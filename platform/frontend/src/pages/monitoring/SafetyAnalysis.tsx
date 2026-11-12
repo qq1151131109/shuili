@@ -31,6 +31,29 @@ type PhreaticPoint = {
   delta_m: number | null;
   ts: string;
 };
+type DeformationPoint = {
+  station_id: number;
+  code: string;
+  name: string;
+  role: string;
+  base_code: string;
+  antenna_height_m: number | null;
+  east_mm: number | null;
+  north_mm: number | null;
+  up_mm: number | null;
+  resultant_mm: number | null;
+  threshold_mm: number | null;
+  status: string;
+  ts: string | null;
+};
+type Deformation = {
+  available: boolean;
+  points: DeformationPoint[];
+  base_count: number;
+  monitor_count: number;
+  reason?: string;
+  note: string;
+};
 type Phreatic = {
   available: boolean;
   sections: Array<{ id: number; name: string; code: string }>;
@@ -234,6 +257,12 @@ export function SafetyAnalysis({ siteId, stations, canEdit }: { siteId: number |
     queryFn: ({ signal }) => api<Correlation>(`/api/safety/correlation?site_id=${siteId}&station_id=${activeStation}&days=${correlationDays}`, { signal }),
   });
 
+  const deformation = useQuery({
+    queryKey: ['safety-deformation', siteId],
+    enabled: Boolean(siteId),
+    queryFn: ({ signal }) => api<Deformation>(`/api/safety/deformation?site_id=${siteId}`, { signal }),
+  });
+
   const data = phreatic.data;
   const crest = data?.section.crest_elevation ?? null;
   const designLine = (data?.section.design_phreatic || []).slice().sort((a, b) => a.offset_m - b.offset_m);
@@ -416,6 +445,34 @@ export function SafetyAnalysis({ siteId, stations, canEdit }: { siteId: number |
               <ReactECharts option={correlationOption} style={{ height: 'clamp(240px, 34vh, 320px)', width: '100%' }} notMerge lazyUpdate opts={{ renderer: 'canvas' }} />
             </div>
             <Typography.Paragraph type="secondary" className="boundary-note">{correlation.data.note}</Typography.Paragraph>
+          </>
+        )}
+      </Card>
+
+      <Card className="section-row" title="变形监测（GNSS）" extra={<Typography.Text type="secondary">{deformation.data ? `基点 ${deformation.data.base_count} · 监测点 ${deformation.data.monitor_count}` : ''}</Typography.Text>}>
+        {deformation.isError ? <Alert type="error" showIcon message="变形监测加载失败" description={deformation.error instanceof Error ? deformation.error.message : '请求失败'} /> : deformation.isLoading ? <Card loading /> : !deformation.data?.available ? (
+          <Empty description={deformation.data?.reason || '尚未接入 GNSS 变形监测网'} />
+        ) : (
+          <>
+            <Table<DeformationPoint>
+              rowKey="station_id"
+              size="small"
+              pagination={false}
+              dataSource={deformation.data.points}
+              columns={[
+                { title: '点号', dataIndex: 'code', width: 130 },
+                { title: '名称', dataIndex: 'name', ellipsis: true },
+                { title: '类型', dataIndex: 'role', width: 90, render: (value: string) => <Tag color={value === 'base' ? 'blue' : 'geekblue'}>{value === 'base' ? '基点' : value === 'monitor' ? '监测点' : '未分类'}</Tag> },
+                { title: '所属基点', dataIndex: 'base_code', width: 120, render: (value: string) => value || '—' },
+                { title: '东向 mm', dataIndex: 'east_mm', width: 90, render: (value: number | null) => formatValue(value, 2) },
+                { title: '北向 mm', dataIndex: 'north_mm', width: 90, render: (value: number | null) => formatValue(value, 2) },
+                { title: '垂向 mm', dataIndex: 'up_mm', width: 90, render: (value: number | null) => formatValue(value, 2) },
+                { title: '合位移 mm', dataIndex: 'resultant_mm', width: 100, render: (value: number | null) => value == null ? '—' : <b>{formatValue(value, 2)}</b> },
+                { title: '阈值 mm', dataIndex: 'threshold_mm', width: 90, render: (value: number | null) => value == null ? '—' : formatValue(value, 1) },
+                { title: '状态', dataIndex: 'status', width: 100, render: (value: string) => <Tag color={value === 'exceeded' ? 'red' : value === 'no-data' ? 'default' : value === 'base' ? 'blue' : 'green'}>{value === 'exceeded' ? '超阈值' : value === 'no-data' ? '无数据' : value === 'base' ? '基准' : '正常'}</Tag> },
+              ]}
+            />
+            <Typography.Paragraph type="secondary" className="boundary-note">{deformation.data.note}</Typography.Paragraph>
           </>
         )}
       </Card>

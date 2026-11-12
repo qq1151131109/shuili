@@ -115,6 +115,10 @@ const thresholdText = computed(() => {
     if (point && point.warn_elevation != null) {
         return `${formatNum(point.warn_elevation)} m（渗压 ${formatNum(point.warn_pressure_kpa)} kPa）`
     }
+    const threshold = props.station.platform?.threshold
+    if (threshold != null) {
+        return `${formatNum(threshold)} ${props.station.unit || ''}`.trim()
+    }
     return '见平台预警规则'
 })
 

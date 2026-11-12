@@ -85,6 +85,9 @@ const hitMeshes = []
 const piezoEntries = new Map() // id -> { tube, water, collar, x, z, bottomY, topY, waterY, offset }
 let piezoGroup = null
 let piezoLine = null
+// GNSS 变形监测网：基准墩 + 监测点位移矢量（东=+X，北=-Z，垂=+Y，mm 按比例放大）
+let gnssGroup = null
+const gnssEntries = new Map()
 const objectHitMeshes = []
 const objectMarkers = new Map() // key -> marker
 let objectGroup = null
@@ -532,6 +535,92 @@ function syncStations() {
         else buildStation(def)
     }
     syncPiezometers()
+    syncGnssNetwork()
+}
+
+function disposeGnssEntry(entry) {
+    if (!entry) return
+    entry.group?.traverse?.((child) => {
+        child.geometry?.dispose?.()
+        child.material?.dispose?.()
+    })
+    gnssGroup?.remove(entry.group)
+}
+
+/**
+ * GNSS 网：基点画成观测墩（不能画成会晃动的测点），监测点从点位画位移矢量。
+ * 分量来自平台 displacement_e/n/u（mm），矢量长度按 1 mm = 1.2 场景单位放大。
+ */
+function syncGnssNetwork() {
+    if (!gnssGroup) return
+    const wanted = new Set()
+    for (const station of props.stations) {
+        const role = station.platform?.gnss_role || ''
+        if (!role) continue
+        const anchor = station.layout || STATION_ANCHORS[station.id]
+        if (!anchor) continue
+        wanted.add(station.id)
+        const baseY = role === 'base' ? terrainHeight(anchor.x, anchor.z) + 1.5 : anchor.y
+        let entry = gnssEntries.get(station.id)
+        if (!entry) {
+            const group = new THREE.Group()
+            group.position.set(anchor.x, baseY, anchor.z)
+            if (role === 'base') {
+                const pier = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.6, 2.6, 2.6),
+                    new THREE.MeshBasicMaterial({ color: '#9fb4c7', transparent: true, opacity: 0.85, depthTest: false }),
+                )
+                pier.position.y = 1.3
+                pier.renderOrder = 6
+                const dome = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.7, 12, 8),
+                    new THREE.MeshBasicMaterial({ color: '#e8f8ff', depthTest: false }),
+                )
+                dome.position.y = 3.2
+                dome.renderOrder = 6
+                group.add(pier, dome)
+            }
+            gnssGroup.add(group)
+            entry = { group, arrow: null, baseY }
+            gnssEntries.set(station.id, entry)
+        }
+        entry.group.position.set(anchor.x, baseY, anchor.z)
+        if (role === 'monitor') {
+            const comp = station.platform?.components || {}
+            const east = Number(comp.e)
+            const north = Number(comp.n)
+            const up = Number(comp.u)
+            if (Number.isFinite(east) && Number.isFinite(north) && Number.isFinite(up)) {
+                if (entry.arrow) {
+                    entry.group.remove(entry.arrow)
+                    entry.arrow.dispose?.()
+                }
+                const vector = new THREE.Vector3(east, up, -north)
+                const magnitude = vector.length()
+                if (magnitude > 0.05) {
+                    const arrow = new THREE.ArrowHelper(
+                        vector.clone().normalize(),
+                        new THREE.Vector3(0, 1.2, 0),
+                        Math.max(2.2, magnitude * 1.2),
+                        '#c3a6ff',
+                        1.6,
+                        0.9,
+                    )
+                    arrow.line.material.depthTest = false
+                    arrow.cone.material.depthTest = false
+                    arrow.line.renderOrder = 9
+                    arrow.cone.renderOrder = 9
+                    entry.group.add(arrow)
+                    entry.arrow = arrow
+                }
+            }
+        }
+    }
+    for (const [id, entry] of [...gnssEntries]) {
+        if (wanted.has(id)) continue
+        disposeGnssEntry(entry)
+        gnssEntries.delete(id)
+    }
 }
 
 function disposePiezoEntry(entry) {
@@ -1614,6 +1703,9 @@ onMounted(async () => {
     piezoGroup = new THREE.Group()
     piezoGroup.name = 'piezometer-tubes'
     root.add(piezoGroup)
+    gnssGroup = new THREE.Group()
+    gnssGroup.name = 'gnss-network'
+    root.add(gnssGroup)
     syncStations()
     buildLevelBands()
     buildObjects()

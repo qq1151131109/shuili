@@ -22,6 +22,7 @@ from ..config import platform_now
 from ..db import get_db
 from ..models import (
     Alarm,
+    AlarmRule,
     Asset,
     DikeSegment,
     DispatchOrder,
@@ -119,6 +120,23 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
         current = highest_level.get(alarm.station_id)
         if current is None or alarm.level < current:
             highest_level[alarm.station_id] = alarm.level
+    # 站点级绝对阈值：详情卡直接显示数值，不用再让用户去预警规则页找
+    absolute_rules = db.scalars(
+        select(AlarmRule).where(
+            AlarmRule.site_id == site.id,
+            AlarmRule.enabled.is_(True),
+            AlarmRule.rule_type == "threshold",
+        )
+    ).all()
+    thresholds: dict[int, float] = {}
+    for rule in absolute_rules:
+        if rule.station_id is None or rule.threshold_a is None:
+            continue
+        if rule.operator not in ("ge", "gt", ">=", ">"):
+            continue
+        current = thresholds.get(rule.station_id)
+        if current is None or float(rule.threshold_a) < current:
+            thresholds[rule.station_id] = float(rule.threshold_a)
 
     station_ids = [station.id for station in stations]
     instruments: dict[int, StationInstrument] = {}
@@ -188,6 +206,36 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
             for row in db.scalars(select(Measurement).where(Measurement.id.in_(latest_ids))).all():
                 latest_any[row.station_id] = row
 
+    # GNSS 三分量：东/北/垂各取最新一条有效观测，供三维位移矢量与变形网表使用。
+    components: dict[int, dict[str, float]] = {}
+    displacement_ids = [station.id for station in stations if station.metric == "displacement"]
+    if displacement_ids:
+        component_ranked = (
+            select(
+                Measurement.station_id.label("station_id"),
+                Measurement.metric.label("metric"),
+                Measurement.value.label("value"),
+                func.row_number()
+                .over(
+                    partition_by=(Measurement.station_id, Measurement.metric),
+                    order_by=(Measurement.ts.desc(), Measurement.id.desc()),
+                )
+                .label("rn"),
+            )
+            .where(
+                Measurement.site_id == site.id,
+                Measurement.station_id.in_(displacement_ids),
+                Measurement.metric.in_(("displacement_e", "displacement_n", "displacement_u")),
+                Measurement.quality == "ok",
+            )
+            .subquery()
+        )
+        for row in db.execute(
+            select(component_ranked.c.station_id, component_ranked.c.metric, component_ranked.c.value)
+            .where(component_ranked.c.rn == 1)
+        ).all():
+            components.setdefault(row.station_id, {})[row.metric.rsplit("_", 1)[-1]] = float(row.value)
+
     payload = []
     for station in stations:
         rows = by_station.get(station.id, [])
@@ -200,6 +248,15 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
         level = highest_level.get(station.id)
         tone = "danger" if level is not None and level <= 2 else "warn" if level is not None else "normal"
         instrument = instruments.get(station.id)
+        # GNSS 监测点的业务值是合位移：优先由东/北/垂三分量合成，
+        # 历史单标量（早期心跳写入）不参与展示，避免与分量对不上。
+        station_components = components.get(station.id)
+        display_value = latest.value if latest else None
+        if station.metric == "displacement" and station_components and len(station_components) == 3:
+            display_value = round(
+                math.sqrt(sum(float(value) ** 2 for value in station_components.values())),
+                3,
+            )
         value_ts = latest.ts.isoformat() if latest else None
         payload.append(
             {
@@ -213,7 +270,7 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "metric_label": label_for(station.metric),
                 "unit": unit_for(station.metric, station.unit),
                 "decimals": DECIMALS.get(station.unit, 2),
-                "value": latest.value if latest else None,
+                "value": display_value,
                 "ts": value_ts,
                 "data_age_minutes": (
                     max(0, int((now - latest.ts).total_seconds() // 60)) if latest else None
@@ -247,6 +304,12 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "gate_height_m": station.gate_height_m,
                 "gate_width_m": station.gate_width_m,
                 "opening_max_m": station.opening_max_m,
+                # GNSS 变形网：角色、所属基点与天线高；监测点附最新三分量
+                "gnss_role": station.gnss_role or "",
+                "gnss_base_code": station.gnss_base_code or "",
+                "antenna_height_m": station.antenna_height_m,
+                "components": components.get(station.id),
+                "threshold": thresholds.get(station.id),
                 "instrument": {
                     "name": instrument.name,
                     "model": instrument.model,

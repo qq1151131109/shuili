@@ -49,6 +49,33 @@ def storm_intensity(ts) -> float:
     return round(max(0.0, intensity), 1)
 
 
+GNSS_MONITOR_CODES = {"QS-GNSS-01": 0.0, "QS-GNSS-02": 1.1, "QS-GNSS-03": 2.0}
+
+
+def gnss_components(code: str, ts) -> dict[str, float] | None:
+    """GNSS 监测点三分量（东/北/垂，mm）：确定性函数，心跳与回填结果一致。"""
+    shift = GNSS_MONITOR_CODES.get(code)
+    if shift is None:
+        return None
+    phase = 2 * math.pi * ((ts.hour + ts.minute / 60) / 24)
+    return {
+        "displacement_e": round(1.6 + 0.8 * math.sin(phase / 3 + shift), 3),
+        "displacement_n": round(-0.9 + 0.5 * math.sin(phase / 4 + shift + 0.6), 3),
+        "displacement_u": round(-1.2 + 0.6 * math.sin(phase / 5 + shift + 1.2), 3),
+    }
+
+
+def gnss_resultant(components: dict[str, float]) -> float:
+    return round(
+        math.sqrt(
+            components["displacement_e"] ** 2
+            + components["displacement_n"] ** 2
+            + components["displacement_u"] ** 2
+        ),
+        3,
+    )
+
+
 def value_for(code: str, ts, last: bool, history: bool = False) -> float | None:
     phase = 2 * math.pi * (ts.hour + ts.minute / 60) / 24
     # 30 天窗口里叠加一个缓变分量，避免历史水位只有日周期、看起来像复制粘贴
@@ -77,8 +104,9 @@ def value_for(code: str, ts, last: bool, history: bool = False) -> float | None:
         return round(94.0 + 4.5 * math.sin(phase / 6) + random.uniform(-0.6, 0.6), 3)
     if code == "QS-PZ-03":
         return round(88.0 + 5.0 * math.sin(phase / 7) + random.uniform(-0.6, 0.6), 3)
-    if code == "QS-GNSS-01":
-        return round(3.5 + 1.0 * math.sin(phase / 8) + random.uniform(-0.2, 0.2), 3)
+    if code in GNSS_MONITOR_CODES:
+        components = gnss_components(code, ts)
+        return gnss_resultant(components) if components else None
     if code == "QS-GATE-01":
         return round(32.0 + 8.0 * math.sin(phase / 4) + random.uniform(-1.0, 1.0), 3)
     if code == "QS-GATE-02":
