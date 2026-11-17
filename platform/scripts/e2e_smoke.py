@@ -576,7 +576,26 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError(f"问数请求没有带上三维画面上下文：{payload.get('context')!r}")
         result["twin_assistant_context"] = True
         # 使用真实点击，Playwright 会等待动画稳定并检查遮挡；关闭失败必须使冒烟失败。
-        await drawer.locator(".ant-drawer-close").click(timeout=15000)
+        try:
+            await drawer.locator(".ant-drawer-close").click(timeout=15000)
+        except Exception:
+            print("drawer geometry:", await drawer.evaluate("""element => {
+              const describe = el => {
+                const rect = el.getBoundingClientRect();
+                const style = getComputedStyle(el);
+                return { class: el.className, x: rect.x, y: rect.y, width: rect.width, height: rect.height,
+                  position: style.position, transform: style.transform, overflow: style.overflow,
+                  scrollTop: el.scrollTop, scrollHeight: el.scrollHeight };
+              };
+              return { viewport: [innerWidth, innerHeight], scroll: [scrollX, scrollY],
+                elements: [document.documentElement, document.body, element,
+                  element.querySelector('.ant-drawer-content-wrapper'), element.querySelector('.ant-drawer-close')]
+                  .filter(Boolean).map(describe) };
+            }"""), flush=True)
+            artifacts = PLATFORM_DIR / 'test-results'
+            artifacts.mkdir(exist_ok=True)
+            await page.screenshot(path=str(artifacts / 'drawer-close-failure.png'))
+            raise
         await expect(drawer).to_be_hidden(timeout=10000)
         result["twin_assistant_closed"] = True
 

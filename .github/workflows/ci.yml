@@ -106,6 +106,13 @@ jobs:
       - name: Browser smoke
         working-directory: platform
         run: python scripts/e2e_smoke.py
+      - name: Browser failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-failure-screenshots
+          path: platform/test-results/
+          if-no-files-found: ignore
       # 断网巡检是卖点，单靠静态检查看不出离线冷启动是否真的能用：
       # 这条会断网刷新、从本机缓存填报、再联网同步。
       - name: Offline field inspection
