@@ -258,13 +258,29 @@ async def run_browser(base_url: str) -> dict:
 
         for view, marker in VIEWS.items():
             await page.goto(f"{base_url}/#{view}", wait_until="domcontentloaded")
+            # 同一文档的 hash 导航返回很快，但三维页卸载 + lazy chunk 在 CI 软件渲染下
+            # 可能超过 15 秒；先确认 hash 已切到目标路由，再给内容更宽的等待。
+            try:
+                await page.wait_for_function(
+                    # 兼容 #/twin?station= 查询串，以及个别路由去掉斜杠的写法。
+                    "expected => { const hash = location.hash; return hash === '#/' + expected"
+                    " || hash === '#' + expected || hash.startsWith('#/' + expected); }",
+                    arg=view,
+                    timeout=15000,
+                )
+            except Exception:
+                current_hash = await page.evaluate("location.hash")
+                raise AssertionError(f"页面 {view} 路由未切换：期望 #/{view}，实际 {current_hash}")
             # 等目标文案真正出现，不用固定延时：lazy chunk 慢一点就会误报（实测同一次跑
             # 会随机停在闸门页或视频通道页）。
             try:
-                await page.locator(".console-content", has_text=marker).first.wait_for(timeout=15000)
+                await page.locator(".console-content", has_text=marker).first.wait_for(timeout=30000)
             except Exception:
                 text = await page.locator(".console-content").inner_text()
-                raise AssertionError(f"页面 {view} 未出现预期内容：{marker}；实际前 300 字：{text[:300]}")
+                current_hash = await page.evaluate("location.hash")
+                raise AssertionError(
+                    f"页面 {view} 未出现预期内容：{marker}；当前 hash={current_hash}；实际前 300 字：{text[:300]}"
+                )
             result["views"].append(view)
 
         await page.goto(f"{base_url}/#/meeting", wait_until="domcontentloaded")
