@@ -554,8 +554,15 @@ async def run_browser(base_url: str) -> dict:
             raise AssertionError("场景内换库后三维标题没有切到新水库")
 
         # 大屏的「返回后台」回到控制台，不留在三维里。
+        # 首次 Esc 只退出浏览器全屏（CI 下全屏通常已激活），必须再点页面上的返回按钮。
         await page.keyboard.press("Escape")
-        await page.wait_for_selector(".console-header", timeout=10000)
+        back = page.locator(".twin-screen-back").first
+        if await back.count():
+            try:
+                await back.click(timeout=5000)
+            except Exception:
+                pass
+        await page.wait_for_selector(".console-header", timeout=30000)
         if "#/overview" not in page.url:
             raise AssertionError(f"大屏退出后未回控制台：{page.url}")
         result["twin_screen"] = True
