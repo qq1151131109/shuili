@@ -96,6 +96,8 @@ class Station(Base):
     gate_height_m: Mapped[float | None] = mapped_column(Float)
     gate_width_m: Mapped[float | None] = mapped_column(Float)
     opening_max_m: Mapped[float | None] = mapped_column(Float)
+    # 孔口流量系数：有宽度与系数时才计算单孔出流，不按开度硬拆总流量
+    gate_coefficient: Mapped[float | None] = mapped_column(Float)
     # GNSS 变形监测网：基点（base）/监测点（monitor），监测点记录所属基点站码与天线高
     gnss_role: Mapped[str] = mapped_column(String(16), default="")
     gnss_base_code: Mapped[str] = mapped_column(String(64), default="")

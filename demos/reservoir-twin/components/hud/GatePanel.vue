@@ -36,11 +36,18 @@
             <div><dt>当前开高</dt><dd data-testid="gate-open-height">{{ formatM(openHeight) }}</dd></div>
             <div><dt>开度高程</dt><dd data-testid="gate-open-elevation">{{ formatM(sill + openHeight) }}</dd></div>
             <div><dt>最大开度高程</dt><dd>{{ formatM(sill + maxOpen) }}</dd></div>
+            <div v-if="active.coefficient != null"><dt>流量系数</dt><dd>{{ Number(active.coefficient).toFixed(2) }}</dd></div>
+            <div v-if="active.head_m != null"><dt>作用水头</dt><dd>{{ formatM(active.head_m) }}</dd></div>
         </dl>
         <ul class="rt-gate-rows" data-testid="gate-rows">
             <li v-for="row in payload.gates" :key="row.key" :data-tone="row.key === activeKey ? 'current' : null">
                 <span>{{ row.gateNo ? `${row.gateNo} 号孔` : row.label }}</span>
                 <b>{{ row.text }} {{ row.unit }}</b>
+            </li>
+            <li data-testid="gate-single-flow" :data-tone="active.flow_m3s != null ? null : 'missing'">
+                <span>单孔流量{{ active.flowSource === 'allocate' ? '（按开度分摊）' : active.flowSource === 'orifice' ? '（孔口公式）' : '' }}</span>
+                <b v-if="active.flow_m3s != null">{{ Number(active.flow_m3s).toFixed(3) }} m³/s</b>
+                <b v-else class="is-muted">未配置孔口参数</b>
             </li>
             <li data-testid="gate-flow" :data-tone="payload.flow ? null : 'missing'">
                 <span>出库流量（合计）</span>

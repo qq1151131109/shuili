@@ -2,6 +2,7 @@
 
 from .briefing import briefing_html
 from .briefing_docx import briefing_docx
+from .deformation import deformation_report_docx
 from .docx import hydrology_report_docx, integrity_report_docx
 from .hydrology import hydrology_report_html
 from .integrity import integrity_report_html
@@ -14,6 +15,7 @@ __all__ = [
     "briefing_docx",
     "briefing_html",
     "combined_report_docx",
+    "deformation_report_docx",
     "hydrology_report_docx",
     "hydrology_report_html",
     "integrity_report_docx",

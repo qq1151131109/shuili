@@ -43,7 +43,7 @@ from ..models import (
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, control_sandbox, derived as derived_service, flood as flood_service, forecast as forecast_service, rating, runoff, safety, weir as weir_service
+from ..services import capacity, control_sandbox, derived as derived_service, flood as flood_service, forecast as forecast_service, gate_flow, rating, runoff, safety, weir as weir_service
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -304,6 +304,7 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "gate_height_m": station.gate_height_m,
                 "gate_width_m": station.gate_width_m,
                 "opening_max_m": station.opening_max_m,
+                "gate_coefficient": station.gate_coefficient,
                 # GNSS 变形网：角色、所属基点与天线高；监测点附最新三分量
                 "gnss_role": station.gnss_role or "",
                 "gnss_base_code": station.gnss_base_code or "",
@@ -1312,6 +1313,18 @@ def weir(
     """量水堰：堰上水位、按堰型公式计算的渗流量与阈值。"""
     site = _load_site(db, user, site_id, request)
     return weir_service.snapshot(db, site)
+
+
+@router.get("/gate")
+def gate(
+    site_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """闸门逐孔开度、开高、坎高程与单孔计算流量。"""
+    site = _load_site(db, user, site_id, request)
+    return gate_flow.snapshot(db, site)
 
 
 @router.get("/flood")

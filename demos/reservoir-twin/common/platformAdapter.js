@@ -93,6 +93,11 @@ export async function loadTwinScenarios(hours = 24) {
   return fetchTwin(`/api/twin/scenarios?site_id=${state.siteId}&hours=${hours}`)
 }
 
+/** 闸门逐孔：开度、开高、坎高程与单孔计算流量。 */
+export async function loadTwinGate() {
+  return fetchTwin(`/api/twin/gate?site_id=${state.siteId}`)
+}
+
 /** 量水堰：堰上水位、按堰型计算的渗流量与阈值。 */
 export async function loadTwinWeir() {
   return fetchTwin(`/api/twin/weir?site_id=${state.siteId}`)

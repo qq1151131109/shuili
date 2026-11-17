@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { CapacityProfile } from './CapacityProfile';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal, Site } from '../../types/api';
@@ -327,6 +328,16 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
             <Col xs={12} xl={5}><Card size="small"><Statistic title="剩余可用库容" value={rain?.remaining_storage_wan_m3 != null ? formatValue(rain.remaining_storage_wan_m3, 1, '万m³') : '—'} /></Card></Col>
             <Col xs={12} xl={4}><Card size="small"><Statistic title="曲线点" value={points.length} suffix="个" /></Card></Col>
           </Row>
+          <Card size="small" title="特征水位剖面（示意）" className="section-row">
+            <CapacityProfile
+              site={site}
+              current={current}
+              points={points}
+              layers={layerRows}
+              currentStorage={rain?.current_storage_wan_m3 ?? null}
+              normalStorage={normalStorage}
+            />
+          </Card>
           <Card size="small" title="特征水位与区间库容" className="section-row">
             <Row gutter={[12, 12]}>
               {layerRows.map((row) => (

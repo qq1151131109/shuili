@@ -104,6 +104,8 @@ DEMO_GATE_GEOMETRY = {
     "gate_height_m": 5.3,
     "gate_width_m": 10.5,
     "opening_max_m": 3.2,
+    # 平板闸孔常用流量系数，演示取 0.62；现场应标注定值
+    "gate_coefficient": 0.62,
 }
 DEMO_INSPECTION_OFFSETS = [
     (0.0002, 0.0010),

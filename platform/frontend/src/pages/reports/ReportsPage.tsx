@@ -164,9 +164,19 @@ export function ReportsPage() {
           >
             生成 Word
           </Button>
+          <Button
+            icon={<DownloadOutlined />}
+            onClick={() => {
+              const start = reportRange[0].format('YYYY-MM-DDTHH:mm:ss');
+              const end = reportRange[1].format('YYYY-MM-DDTHH:mm:ss');
+              void download(`/api/reports/deformation.docx?site_id=${siteId}&start=${start}&end=${end}`, 'GNSS变形监测报告.docx');
+            }}
+          >
+            GNSS 变形报表
+          </Button>
         </Space>
         <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
-          单对象报告含测站信息、观测统计、过程线、预警记录与签署；组合报告含对象清单、统一时间轴采样表与逐对象章节。
+          单对象报告含测站信息、观测统计、过程线、预警记录、蓄量快照与签署；组合报告含对象清单、统一时间轴采样表与逐对象章节；GNSS 变形报表按监测网出三分量与合位移统计。
         </Typography.Paragraph>
       </Card>
 

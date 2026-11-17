@@ -19,7 +19,7 @@ from docx.shared import Inches, Pt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...models import Alarm, Measurement, Site, Station
+from ...models import Alarm, DerivedSnapshot, Measurement, Site, Station
 from .common import _chart_png
 
 COMPONENT_LABELS = {
@@ -173,6 +173,58 @@ def _add_quality(document: Document, rows: list[Measurement], station: Station, 
     document.add_paragraph("本报告由水库管理平台按数据库落库观测生成，用于资料整编与内部复核。")
 
 
+def _snapshot_rows(db: Session, site: Site, start: datetime, end: datetime) -> list[DerivedSnapshot]:
+    return list(
+        db.scalars(
+            select(DerivedSnapshot)
+            .where(
+                DerivedSnapshot.site_id == site.id,
+                DerivedSnapshot.ts >= start,
+                DerivedSnapshot.ts <= end,
+            )
+            .order_by(DerivedSnapshot.ts)
+        ).all()
+    )
+
+
+def _add_snapshot_section(
+    document: Document,
+    db: Session,
+    site: Site,
+    start: datetime,
+    end: datetime,
+    title: str,
+    *,
+    include_chart: bool = True,
+) -> bool:
+    """派生量快照章节：蓄量/蓄满率/剩余调蓄按小时固化，不随曲线修改重算。"""
+    document.add_heading(title, level=1)
+    rows = _snapshot_rows(db, site, start, end)
+    if not rows:
+        document.add_paragraph("统计区间内没有派生量小时快照。")
+        return False
+    table = document.add_table(rows=1, cols=5)
+    table.style = "Table Grid"
+    for cell, heading in zip(table.rows[0].cells, ("时间", "水位（m）", "蓄量（万m³）", "蓄满率（%）", "剩余调蓄（万m³）")):
+        cell.text = heading
+    step = max(1, len(rows) // 120)
+    for row in rows[::step]:
+        cells = table.add_row().cells
+        cells[0].text = row.ts.strftime("%Y-%m-%d %H:%M")
+        cells[1].text = f"{row.level:.2f}" if row.level is not None else "-"
+        cells[2].text = f"{row.storage_wan_m3:.1f}" if row.storage_wan_m3 is not None else "-"
+        cells[3].text = f"{row.storage_ratio:.1f}" if row.storage_ratio is not None else "-"
+        cells[4].text = f"{row.remaining_storage_wan_m3:.1f}" if row.remaining_storage_wan_m3 is not None else "-"
+    if include_chart:
+        points = [(row.ts.strftime("%m-%d %H:%M"), row.storage_wan_m3) for row in rows if row.storage_wan_m3 is not None]
+        if len(points) > 240:
+            points = points[:: max(1, len(points) // 240)]
+        if points:
+            document.add_picture(BytesIO(_chart_png(points, "万m3")), width=Inches(6.2))
+    document.add_paragraph("快照按小时取当时水位与当时库容曲线计算，用于历史复核；曲线修改不回溯改写已保存的快照。")
+    return True
+
+
 def _add_signature(document: Document, title: str = "六、签署") -> None:
     document.add_heading(title, level=1)
     document.add_paragraph("编制：____________　　审核：____________　　日期：____年__月__日")
@@ -241,7 +293,11 @@ def object_report_docx(db: Session, site: Site, station: Station, start: datetim
     document.core_properties.title = f"{site.name} {station.name}观测资料报告"
     document.core_properties.author = "水库管理平台"
     _build_station_section(document, db, site, station, start, end)
-    _add_signature(document)
+    if station.metric == "water_level":
+        _add_snapshot_section(document, db, site, start, end, "六、蓄量与特征库容（小时快照）")
+        _add_signature(document, "七、签署")
+    else:
+        _add_signature(document)
     buffer = BytesIO()
     document.save(buffer)
     buffer.seek(0)
@@ -309,8 +365,10 @@ def combined_report_docx(db: Session, site: Site, stations: list[Station], start
             cell.text = value
     document.add_paragraph("时间轴按小时抽样，取每个对象在该时刻及之前最近一条有效观测；无观测记为“-”。")
 
+    has_snapshot = _add_snapshot_section(document, db, site, start, end, "三、水库蓄量时间轴（小时快照）")
+    base_index = 4 if has_snapshot else 3
     for index, station in enumerate(stations, start=1):
-        _build_station_section(document, db, site, station, start, end, include_info=False, section_index=index + 2)
+        _build_station_section(document, db, site, station, start, end, include_info=False, section_index=base_index + index - 1)
 
     _add_signature(document, "签署")
     buffer = BytesIO()

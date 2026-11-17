@@ -263,7 +263,7 @@ import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_ANCHORS, STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
-import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinScenarios, loadTwinWeir, mergeSnapshot } from '../common/platformAdapter'
+import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinGate, loadTwinScenarios, loadTwinWeir, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
@@ -397,6 +397,7 @@ const twinMetadata = ref(null)
 const twinAssets = ref([])
 const scenarioData = ref(null)
 const weirData = ref(null)
+const gateDetail = ref(null)
 const scenarioLoading = ref(false)
 const accessSites = ref([])
 const historyHours = ref(48)
@@ -559,6 +560,7 @@ const gatePayload = computed(() => {
     }
     const toGate = (item) => {
         const platform = item.platform || {}
+        const detail = (gateDetail.value?.gates || []).find((row) => row.station_id === item.platformId)
         const opening = toNumber(String(item.text).replace(/[^0-9.\-]/g, ''))
         const openingMax = toNumber(platform.opening_max_m)
         const sill = toNumber(platform.sill_elevation)
@@ -577,6 +579,12 @@ const gatePayload = computed(() => {
             gateWidth: toNumber(platform.gate_width_m),
             openElevation: openHeight !== null && sill !== null ? sill + openHeight : null,
             maxElevation: openingMax !== null && sill !== null ? sill + openingMax : null,
+            flow_m3s: detail?.flow_m3s ?? null,
+            flowSource: detail?.flow_source ?? null,
+            flowConfigured: detail?.configured ?? false,
+            missing: detail?.missing || [],
+            coefficient: detail?.coefficient ?? platform.gate_coefficient ?? null,
+            head_m: detail?.head_m ?? null,
             isCurrent: item.id === station.id,
         }
     }
@@ -920,13 +928,20 @@ async function refreshWeir() {
         weirData.value = { configured: false, available: false, reason: `量水堰数据加载失败：${error?.message || error}` }
     }
 }
+async function refreshGateDetail() {
+    try {
+        gateDetail.value = await loadTwinGate()
+    } catch (error) {
+        gateDetail.value = { available: false, reason: `闸门数据加载失败：${error?.message || error}`, gates: [] }
+    }
+}
 async function refreshPlatform() {
     // 推演期间暂停平台覆盖，否则每 10 秒会把推演水位改回实时值。
     if (rehearsal.active || sandboxState.active) return
     if (!isPlatformReady() || platformRefreshing) return
     platformRefreshing = true
     try {
-        const [context] = await Promise.all([loadTwinContext({ hours: historyHours.value, points: 240 }), refreshWeir()])
+        const [context] = await Promise.all([loadTwinContext({ hours: historyHours.value, points: 240 }), refreshWeir(), refreshGateDetail()])
         applyTwinContext(context)
     } catch (err) {
         platformError.value = err.message || '平台取数失败'

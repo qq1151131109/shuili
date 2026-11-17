@@ -280,3 +280,25 @@ def combined_report(
         media_type=DOCX,
         headers={"Content-Disposition": 'attachment; filename="combined.docx"'},
     )
+
+
+@router.get("/deformation.docx")
+def deformation_report(
+    site_id: int,
+    start: datetime = Query(description="统计开始时间（平台本地时间）"),
+    end: datetime = Query(description="统计结束时间（平台本地时间）"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """GNSS 变形监测报表：网点、三分量统计、合位移过程线与阈值判定。"""
+    site = _get_site(db, user, site_id)
+    start_local = to_platform_naive(start)
+    end_local = to_platform_naive(end)
+    if end_local <= start_local:
+        raise HTTPException(status_code=422, detail="结束时间必须晚于开始时间")
+    buffer = reports.deformation_report_docx(db, site, start_local, end_local)
+    return StreamingResponse(
+        buffer,
+        media_type=DOCX,
+        headers={"Content-Disposition": 'attachment; filename="deformation.docx"'},
+    )

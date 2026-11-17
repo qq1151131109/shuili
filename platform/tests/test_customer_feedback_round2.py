@@ -108,6 +108,20 @@ def test_twin_station_payload_exposes_gnss_components(client, admin_headers, sit
         assert item["gnss_base_code"]
 
 
+def _docx_text(content: bytes) -> str:
+    import io
+
+    from docx import Document
+
+    document = Document(io.BytesIO(content))
+    parts = [paragraph.text for paragraph in document.paragraphs]
+    for table in document.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                parts.append(cell.text)
+    return "\n".join(parts)
+
+
 def test_single_object_and_combined_reports(client, admin_headers, site_id):
     from datetime import timedelta
 
@@ -131,14 +145,12 @@ def test_single_object_and_combined_reports(client, admin_headers, site_id):
     assert combined.status_code == 200, combined.text
     assert combined.content[:2] == b"PK"
     assert len(combined.content) > 10000, "组合报告应包含表格与过程线图"
-    import io
-
-    from docx import Document
-
-    single_text = "\n".join(paragraph.text for paragraph in Document(io.BytesIO(single.content)).paragraphs)
+    single_text = _docx_text(single.content)
     assert water["name"] in single_text
     assert "测站基本信息" in single_text
-    combined_text = "\n".join(paragraph.text for paragraph in Document(io.BytesIO(combined.content)).paragraphs)
+    assert "蓄量与特征库容" in single_text, "水位站报告应引用派生量快照"
+    assert "剩余调蓄" in single_text
+    combined_text = _docx_text(combined.content)
     assert "统一时间轴" in combined_text
     assert pore["name"] in combined_text
 
@@ -191,3 +203,46 @@ def test_snapshot_capture_is_idempotent_per_hour(client, admin_headers, site_id)
         db.commit()
         assert first is not None and second is not None
         assert first.id == second.id
+
+
+def test_gate_single_hole_flow(client, admin_headers, site_id):
+    from app.services.gate_flow import orifice_flow
+
+    # Q = μ·b·a·√(2gH)
+    expected = 0.62 * 10.5 * 1.2 * (2 * 9.80665 * 1.1) ** 0.5
+    assert abs(orifice_flow(10.5, 1.2, 1.1, 0.62) - expected) < 1e-9
+    assert orifice_flow(None, 1.2, 1.1, 0.62) is None
+    assert orifice_flow(10.5, 1.2, 1.1, None) is None
+    assert orifice_flow(10.5, 0, 1.1, 0.62) is None
+
+    body = client.get(f"/api/twin/gate?site_id={site_id}", headers=admin_headers).json()
+    assert body["available"] is True
+    assert body["upstream_level_m"] is not None
+    gates = body["gates"]
+    assert len(gates) >= 4
+    for gate in gates:
+        assert gate["opening_pct"] is not None
+        assert gate["open_height_m"] is not None
+        assert gate["flow_m3s"] is not None, f"{gate['gate_no']} 孔有完整孔口参数时应计算流量"
+        assert gate["open_elevation"] == round(gate["sill_elevation"] + gate["open_height_m"], 3)
+    assert body["computed_total_m3s"] > 0
+
+
+def test_deformation_report_docx(client, admin_headers, site_id):
+    from datetime import timedelta
+
+    from app.config import platform_now
+
+    end = platform_now()
+    start = end - timedelta(days=7)
+    res = client.get(
+        f"/api/reports/deformation.docx?site_id={site_id}&start={start.isoformat()}&end={end.isoformat()}",
+        headers=admin_headers,
+    )
+    assert res.status_code == 200, res.text
+    assert res.content[:2] == b"PK"
+    text = _docx_text(res.content)
+    assert "GNSS 变形监测报告" in text
+    assert "监测网概况" in text
+    assert "东向位移" in text and "垂向位移" in text
+    assert "QS-GNSS-01" in text
