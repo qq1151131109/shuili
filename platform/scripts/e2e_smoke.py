@@ -269,7 +269,7 @@ async def run_browser(base_url: str) -> dict:
     ]
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True, args=launch_args)
+            browser = await playwright.chromium.launch(headless=True, channel="chromium", args=launch_args)
         except Exception:
             # 本地未下载 Playwright 浏览器时，退回系统 Chrome；CI 仍用自带 Chromium
             browser = await playwright.chromium.launch(headless=True, channel="chrome", args=launch_args)
