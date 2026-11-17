@@ -550,9 +550,13 @@ async def run_browser(base_url: str) -> dict:
         if not str(payload.get("context") or "").startswith("水库："):
             raise AssertionError(f"问数请求没有带上三维画面上下文：{payload.get('context')!r}")
         result["twin_assistant_context"] = True
-        # 先关抽屉，否则后面的 Esc 会被抽屉吃掉，退不出大屏。
-        await page.locator(".ant-drawer-close").first.click()
-        await page.wait_for_timeout(600)
+        # 先关抽屉：CI 下抽屉动画未稳定时 Playwright 点击会判“outside viewport”，
+        # 用 JS 点击并等关闭动画结束。
+        await page.locator(".ant-drawer-close").first.evaluate("element => element.click()")
+        try:
+            await page.locator(".ant-drawer").first.wait_for(state="hidden", timeout=10000)
+        except Exception:
+            await page.wait_for_timeout(600)
 
         # 换库：场景内选中另一座水库 → 父窗口换 siteId → iframe 按新库重新授权。
         frame = await wait_twin_frame(page)
