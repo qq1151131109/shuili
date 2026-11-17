@@ -84,8 +84,16 @@ async def run(base: str) -> None:
         except Exception:
             keys = await page.evaluate("() => Object.keys(localStorage)")
             site = await page.evaluate("() => localStorage.getItem('ros_site_id')")
-            body = (await page.inner_text("body"))[:200].replace("\n", " / ")
-            check("断网重开后仍能填报", False, f"任务来自本机缓存，这里应该有填报入口；site={site} keys={keys} body={body}")
+            body = (await page.locator('.console-content').inner_text())[:4000].replace("\n", " / ")
+            cache_summary = await page.evaluate("""() => {
+              const key = Object.keys(localStorage).find(key => key.startsWith('ros_inspection_cache_v2'));
+              const cache = JSON.parse(localStorage.getItem(key) || 'null');
+              return { online: navigator.onLine, cache: cache && {
+                tasks: cache.tasks, routes: cache.routes, points: cache.points?.length,
+                records: Object.keys(cache.recordsByTask || {})
+              }};
+            }""")
+            check("断网重开后仍能填报", False, f"site={site} keys={keys} cache={cache_summary} body={body}")
             await browser.close()
             return
         await fill.click()
