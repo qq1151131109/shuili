@@ -181,9 +181,18 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def server_log_tail(database: Path) -> str:
+    log_path = database.with_suffix(".server.log")
+    with log_path.open("rb") as log:
+        log.seek(0, os.SEEK_END)
+        log.seek(max(0, log.tell() - 8000))
+        return log.read().decode("utf-8", errors="replace")
+
+
 def start_server(port: int, database: Path) -> subprocess.Popen:
     env = {
         **os.environ,
+        "PLATFORM_ENV_FILE": "",
         "DATABASE_URL": f"sqlite:///{database}",
         "SEED_DEMO": "1",
         "USE_ALEMBIC": "0",
@@ -196,28 +205,38 @@ def start_server(port: int, database: Path) -> subprocess.Popen:
         "WEATHER_AUTO_FETCH": "0",
         "FORECAST_JOB_ENABLED": "0",
     }
-    process = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=PLATFORM_DIR,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    deadline = time.time() + 60
-    while time.time() < deadline:
+    # 离线脚本也复用这个入口：不能把长期运行的访问日志留在无人读取的 PIPE 中，
+    # 否则缓冲区写满后 uvicorn 会阻塞，连健康检查/API 都不再响应。
+    log_path = database.with_suffix(".server.log")
+    with log_path.open("wb") as log:
+        process = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=PLATFORM_DIR,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+    print(f"临时服务 pid={process.pid}，地址=http://127.0.0.1:{port}，日志={log_path}", file=sys.stderr, flush=True)
+    deadline = time.monotonic() + 60
+    last_health = "尚未请求"
+    while time.monotonic() < deadline:
         if process.poll() is not None:
-            output = process.stdout.read() if process.stdout else ""
-            raise RuntimeError(f"服务启动失败：{output[-2000:]}")
+            raise RuntimeError(f"服务启动失败（exit={process.returncode}）：\n{server_log_tail(database)}")
         try:
             response = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=1.0)
             if response.status_code == 200:
                 return process
-        except Exception:
-            pass
+            last_health = f"HTTP {response.status_code}: {response.text[:300]}"
+        except httpx.HTTPError as exc:
+            last_health = repr(exc)
         time.sleep(0.5)
     process.terminate()
-    raise RuntimeError("服务启动超时")
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=10)
+    raise RuntimeError(f"服务启动超时；最后健康检查：{last_health}；服务日志：\n{server_log_tail(database)}")
 
 
 async def wait_twin_frame(page, wait_loaded: bool = True, attempts: int = 40):
@@ -237,7 +256,7 @@ async def wait_twin_frame(page, wait_loaded: bool = True, attempts: int = 40):
 
 
 async def run_browser(base_url: str) -> dict:
-    from playwright.async_api import async_playwright
+    from playwright.async_api import async_playwright, expect
 
     result = {"views": [], "console_errors": []}
     # 无头 Chromium 默认可能拿不到 WebGL 上下文，三维 HUD 会整块不渲染。
@@ -277,8 +296,7 @@ async def run_browser(base_url: str) -> dict:
 
         for view, marker in VIEWS.items():
             await page.goto(f"{base_url}/#/{view}", wait_until="domcontentloaded")
-            # 同一文档的 hash 导航返回很快，但三维页卸载 + lazy chunk 在 CI 软件渲染下
-            # 可能超过 15 秒；先确认 hash 已切到目标路由，再给内容更宽的等待。
+            # Hash 导航先返回，再等待目标路由的异步模块与业务内容渲染。
             try:
                 await page.wait_for_function(
                     # 兼容 #/twin?station= 查询串，以及个别路由去掉斜杠的写法。
@@ -391,7 +409,9 @@ async def run_browser(base_url: str) -> dict:
                 raise AssertionError(f"三维场景缺少 {testid}")
 
         # 面板是折叠的 <details>，按钮要先展开才可点。
-        await frame.evaluate("document.querySelector('[data-testid=tools-panel]').open = true")
+        tools_panel = frame.locator('[data-testid="tools-panel"]')
+        if await tools_panel.get_attribute("open") is None:
+            await tools_panel.locator(":scope > summary").click()
         slice_button = frame.locator('[data-testid="tool-slice"]')
         await slice_button.click()
         if await slice_button.get_attribute("aria-pressed") != "true":
@@ -405,7 +425,9 @@ async def run_browser(base_url: str) -> dict:
             if not await frame.locator(f'[data-testid="{testid}"]').count():
                 raise AssertionError(f"三维场景缺少 {testid}")
 
-        await frame.evaluate("document.querySelector('[data-testid=flood-panel]').open = true")
+        flood_panel = frame.locator('[data-testid="flood-panel"]')
+        if await flood_panel.get_attribute("open") is None:
+            await flood_panel.locator(":scope > summary").click()
         await frame.locator('[data-testid="flood-start"]').click()
         flood_state = None
         for _ in range(30):
@@ -425,7 +447,9 @@ async def run_browser(base_url: str) -> dict:
         await frame.locator('[data-testid="flood-stop"]').click()
         await page.wait_for_timeout(400)
 
-        await frame.evaluate("document.querySelector('[data-testid=sandbox-panel]').open = true")
+        sandbox_panel = frame.locator('[data-testid="sandbox-panel"]')
+        if await sandbox_panel.get_attribute("open") is None:
+            await sandbox_panel.locator(":scope > summary").click()
         await frame.locator('[data-testid="sandbox-start"]').click()
         sandbox_state = None
         for _ in range(30):
@@ -533,12 +557,12 @@ async def run_browser(base_url: str) -> dict:
 
         await page.route("**/api/assistant/chat", on_chat)
         await frame.locator('[data-testid="open-assistant"]').click()
-        drawer = page.locator(".ant-drawer")
+        drawer = page.locator(".ant-drawer", has_text="Agent 助手")
         try:
             await drawer.first.wait_for(timeout=10000)
         except Exception:
             raise AssertionError("三维场景的「问数」没有打开控制台助手抽屉")
-        await page.locator(".ant-drawer textarea").first.fill("当前水位多少")
+        await drawer.locator("textarea").fill("当前水位多少")
         await page.keyboard.press("Enter")
         for _ in range(20):
             if captured.get("body"):
@@ -551,13 +575,10 @@ async def run_browser(base_url: str) -> dict:
         if not str(payload.get("context") or "").startswith("水库："):
             raise AssertionError(f"问数请求没有带上三维画面上下文：{payload.get('context')!r}")
         result["twin_assistant_context"] = True
-        # 先关抽屉：CI 下抽屉动画未稳定时 Playwright 点击会判“outside viewport”，
-        # 用 JS 点击并等关闭动画结束。
-        await page.locator(".ant-drawer-close").first.evaluate("element => element.click()")
-        try:
-            await page.locator(".ant-drawer").first.wait_for(state="hidden", timeout=10000)
-        except Exception:
-            await page.wait_for_timeout(600)
+        # 使用真实点击，Playwright 会等待动画稳定并检查遮挡；关闭失败必须使冒烟失败。
+        await drawer.locator(".ant-drawer-close").click(timeout=15000)
+        await expect(drawer).to_be_hidden(timeout=10000)
+        result["twin_assistant_closed"] = True
 
         # 换库：场景内选中另一座水库 → 父窗口换 siteId → iframe 按新库重新授权。
         frame = await wait_twin_frame(page)
@@ -578,11 +599,15 @@ async def run_browser(base_url: str) -> dict:
         else:
             raise AssertionError(f"场景内换库后三维标题没有切到新水库（当前：{last_title!r}）")
 
-        # 全屏三维在大屏模式下是独立入口；「返回后台」按钮必须存在。
-        # 不在同一页面做全屏退出跳转：CI 软件渲染下 WebGL 卸载可能长时间占住
-        # 主线程，导致后续导航超时（返回后台本身的交互由控制台路由覆盖）。
-        # 全屏大屏本身在前面的 #/twin-screen 检查里已经验证；换库会重挂载全屏页，
-        # 这里不再重复检查返回按钮，避免 CI 软件渲染下与重连竞态误报。
+        # 正常大屏的返回按钮在 iframe HUD 内，父页面的按钮只用于加载失败等状态。
+        # 换库后重新取 frame，真实点击并验证消息通道、目标路由与控制台恢复。
+        frame = await wait_twin_frame(page)
+        await frame.locator('[data-testid="back-to-console"]').click(timeout=30000)
+        await expect(page).to_have_url(f"{base_url}/#/overview", timeout=30000)
+        await expect(page.locator(".console-header")).to_be_visible(timeout=30000)
+        await expect(page.locator(".console-content")).to_contain_text("当前水位", timeout=30000)
+        await expect(page.locator(".twin-screen, .twin-screen-frame")).to_have_count(0, timeout=10000)
+        result["twin_back_to_console"] = True
         result["twin_screen"] = True
 
         metrics = await page.request.get(f"{base_url}/api/metrics")
@@ -612,6 +637,9 @@ def main() -> None:
                 raise SystemExit("指标接口校验失败")
             if summary["layout_issues"]:
                 raise SystemExit("布局回归：" + "\n".join(summary["layout_issues"]))
+        except (Exception, SystemExit):
+            print(f"冒烟失败，服务日志尾部：\n{server_log_tail(database)}", file=sys.stderr, flush=True)
+            raise
         finally:
             if not args.keep_server:
                 process.terminate()
@@ -619,6 +647,7 @@ def main() -> None:
                     process.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     process.kill()
+                    process.wait(timeout=10)
 
 
 if __name__ == "__main__":

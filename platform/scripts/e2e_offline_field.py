@@ -50,17 +50,24 @@ async def run(base: str) -> None:
         await page.evaluate("() => navigator.serviceWorker.ready")
         await page.goto(f"{base}/#/inspection", wait_until="domcontentloaded")
         await page.wait_for_selector(".console-content", timeout=20000)
-        await page.wait_for_timeout(2000)
-        check("在线时能拿到巡检任务", await page.locator("button", has_text="填报").count() > 0)
-        # 断网前必须确认巡检缓存与当前水库已落盘，否则 CI 较慢时会拿着空缓存重启。
+        # 在线填报入口可用意味着任务、路线、点位与记录均已取到；同时确认同一用户/水库缓存完整。
+        await page.locator('button', has_text='填报').first.wait_for(state='visible', timeout=20000)
+        check("在线时能拿到巡检任务", True)
         await page.wait_for_function(
-            "() => !!localStorage.getItem('ros_site_id')"
-            " && Object.keys(localStorage).some((key) => key.startsWith('ros_inspection_cache_v2'))",
+            """() => {
+              const user = JSON.parse(localStorage.getItem('ros_offline_user_v1') || 'null')?.user;
+              const site = localStorage.getItem('ros_site_id');
+              const cache = JSON.parse(localStorage.getItem(`ros_inspection_cache_v2:${user?.id}:${site}`) || 'null');
+              return cache?.tasks?.length && cache?.routes?.length && cache?.points?.length
+                && cache.tasks.some(task => Array.isArray(cache.recordsByTask?.[task.id]));
+            }""",
             timeout=20000,
         )
 
         await context.set_offline(True)
         await block_api_offline(context)
+        # 冷启动时显式送达离线事件，覆盖查询库已经感知断网的情况；不能碰巧靠默认在线态取缓存。
+        await page.add_init_script("window.addEventListener('load', () => window.dispatchEvent(new Event('offline')), { once: true })")
         try:
             await page.reload(wait_until="domcontentloaded", timeout=20000)
         except Exception as exc:  # noqa: BLE001 - 断网刷新本身就允许失败，后面用 DOM 判断

@@ -121,7 +121,10 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     }
   }
 
+  // queryFn 自己负责网络失败后的本机缓存回退；断网时也必须先执行一次，不能被默认 online 模式暂停。
+  const cacheQueryOptions = { networkMode: 'offlineFirst' as const };
   const tasksQuery = useInfiniteQuery({
+    ...cacheQueryOptions,
     queryKey: ['inspection-tasks', ...scopeKey, statusesKey, mine], initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam, signal: querySignal }) => cached(
       () => api<InspectionTask[]>(`/api/inspection/tasks?${taskListParams(scope.siteId, statuses, mine, pageParam)}`, { signal: querySignal }),
@@ -137,6 +140,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   const tasks = useMemo(() => uniqueTasks(tasksQuery.data?.pages.map((page) => page.value) || []), [tasksQuery.data]);
   const taskId = taskParam ? requestedId : tasks[0]?.id;
   const detailQuery = useQuery({
+    ...cacheQueryOptions,
     queryKey: ['inspection-task', ...scopeKey, taskId], enabled: Boolean(taskId),
     queryFn: ({ signal: querySignal }) => cached(async () => {
       const task = await api<InspectionTask>(`/api/inspection/tasks/${taskId}`, { signal: querySignal });
@@ -146,23 +150,23 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     (value) => ({ tasks: uniqueTasks([safeRead(() => readCache(scope), null).value?.tasks || [], [value]]) }), querySignal),
   });
   const selectedTask = detailQuery.data?.value;
-  const routesQuery = useQuery({ queryKey: ['inspection-routes', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
+  const routesQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-routes', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionRoute[]>(`/api/inspection/routes?site_id=${scope.siteId}`, { signal: querySignal }), (cache) => cache.routes,
     (routes) => ({ routes }), querySignal,
   ) });
-  const pointsQuery = useQuery({ queryKey: ['inspection-points', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
+  const pointsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-points', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionPoint[]>(`/api/inspection/points?site_id=${scope.siteId}`, { signal: querySignal }), (cache) => cache.points,
     (points) => ({ points }), querySignal,
   ) });
-  const hazardsQuery = useQuery({ queryKey: ['inspection-hazards', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
+  const hazardsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-hazards', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
     () => api<Hazard[]>(`/api/inspection/hazards?site_id=${scope.siteId}`, { signal: querySignal }), (cache) => cache.hazards,
     (hazards) => ({ hazards }), querySignal,
   ) });
-  const recordsQuery = useQuery({ queryKey: ['inspection-records', ...scopeKey, selectedTask?.id], enabled: Boolean(selectedTask), queryFn: ({ signal: querySignal }) => cached(
+  const recordsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-records', ...scopeKey, selectedTask?.id], enabled: Boolean(selectedTask), queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionRecord[]>(`/api/inspection/tasks/${selectedTask!.id}/records`, { signal: querySignal }), (cache) => cache.recordsByTask?.[String(selectedTask!.id)],
     (records) => ({ recordsByTask: { [selectedTask!.id]: records } }), querySignal,
   ) });
-  const hazardRecordsQuery = useQuery({ queryKey: ['inspection-records', ...scopeKey, hazard?.task_id], enabled: Boolean(hazard?.task_id), queryFn: ({ signal: querySignal }) => cached(
+  const hazardRecordsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-records', ...scopeKey, hazard?.task_id], enabled: Boolean(hazard?.task_id), queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionRecord[]>(`/api/inspection/tasks/${hazard!.task_id}/records`, { signal: querySignal }), (cache) => cache.recordsByTask?.[String(hazard!.task_id)],
     (records) => ({ recordsByTask: { [hazard!.task_id!]: records } }), querySignal,
   ) });
