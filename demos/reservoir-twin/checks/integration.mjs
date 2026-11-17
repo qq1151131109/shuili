@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile, readdir } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolve, dirname } from 'node:path'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const require = createRequire(new URL('../../../reference/04-frontend3d/three-vue-tres/package.json', import.meta.url))
 const compiler = require('@vue/compiler-sfc')
 const THREE = await import(pathToFileURL(require.resolve('three')).href)
 async function files(directory) {

@@ -1,10 +1,9 @@
 // 离线 UI 检查：node checks/hydro-ui.mjs；不构建、不启动服务器或浏览器。
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 
-const require = createRequire(new URL('../../../reference/04-frontend3d/three-vue-tres/package.json', import.meta.url))
 const compiler = require('@vue/compiler-sfc')
 const Vue = require('vue')
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')

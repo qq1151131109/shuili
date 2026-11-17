@@ -5,10 +5,9 @@
 // 大屏时钟每 250ms 刷新一次，于是点水尺/巡航后镜头被反复拉回远景，看起来像"点不动、切不过去"。
 // 相机落点必须绑定稳定引用（模块级常量），否则定向机位随时可能被下一次重渲染打断。
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 
-const require = createRequire(new URL('../../../reference/04-frontend3d/three-vue-tres/package.json', import.meta.url))
 const compiler = require('@vue/compiler-sfc')
 
 const filename = '../pages/reservoir.vue'

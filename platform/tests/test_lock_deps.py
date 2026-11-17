@@ -28,17 +28,19 @@ def test_lock_line_uninstalled_package_returns_none():
     assert lock_deps.lock_line("definitely-not-installed-xyz>=1.0") is None
 
 
-def test_generated_lock_matches_requirements_txt():
-    """lock 里的锁定行必须能由 requirements.txt 现行内容重新生成（extras 不丢）。"""
+def test_lock_matches_requirements_constraints():
+    """lock 必须覆盖 requirements 的全部直接依赖，且版本满足约束。
+
+    只比对两个文件，不读当前环境版本：CI 会安装满足范围的最新版，
+    和环境逐版本比对会让测试随上游发布随机变红。
+    """
     root = _lock_deps_path.parents[1]
-    requirements = [
-        line.strip()
-        for line in (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
-    locked = [
-        line
-        for line in (root / "requirements.lock").read_text(encoding="utf-8").splitlines()
-        if line and not line.startswith("#")
-    ]
-    assert locked == [lock_deps.lock_line(line) for line in requirements]
+    requirements = (root / "requirements.txt").read_text(encoding="utf-8")
+    locked = (root / "requirements.lock").read_text(encoding="utf-8")
+    assert lock_deps.verify_lock(requirements, locked) == []
+
+
+def test_lock_verification_catches_version_and_extras_drift():
+    assert lock_deps.verify_lock("fastapi>=0.115\n", "fastapi==0.1.0\n")
+    assert lock_deps.verify_lock("pydantic-ai-slim[openai,mcp]>=2.62,<3\n", "pydantic-ai-slim==2.62.0\n")
+    assert lock_deps.verify_lock("fastapi>=0.115\n", "fastapi==0.115.0\nextra-pkg==1.0\n")

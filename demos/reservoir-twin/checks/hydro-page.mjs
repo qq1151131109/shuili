@@ -1,10 +1,9 @@
 // node checks/hydro-page.mjs；执行真实页面 script setup，离线检查，不启动应用/天气请求。
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 
-const require = createRequire(new URL('../../../reference/04-frontend3d/three-vue-tres/package.json', import.meta.url))
 const Vue = require('vue')
 const compiler = require('@vue/compiler-sfc')
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')

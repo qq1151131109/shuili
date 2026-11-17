@@ -1,10 +1,9 @@
 // 离线检查：node checks/daylight-ui.mjs。不启动构建、服务器、浏览器或真实网络。
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 
-const require = createRequire(new URL('../../../reference/04-frontend3d/three-vue-tres/package.json', import.meta.url))
 const compiler = require('@vue/compiler-sfc')
 const { computed, ref, watch, nextTick, effectScope } = require('vue')
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
