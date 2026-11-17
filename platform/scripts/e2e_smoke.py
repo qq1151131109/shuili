@@ -293,12 +293,13 @@ async def run_browser(base_url: str) -> dict:
             # 等目标文案真正出现，不用固定延时：lazy chunk 慢一点就会误报（实测同一次跑
             # 会随机停在闸门页或视频通道页）。
             try:
-                await page.locator(".console-content", has_text=marker).first.wait_for(timeout=30000)
+                await page.locator(".console-content", has_text=marker).first.wait_for(timeout=45000)
             except Exception:
                 text = await page.locator(".console-content").inner_text()
                 current_hash = await page.evaluate("location.hash")
                 raise AssertionError(
-                    f"页面 {view} 未出现预期内容：{marker}；当前 hash={current_hash}；实际前 300 字：{text[:300]}"
+                    f"页面 {view} 未出现预期内容：{marker}；当前 hash={current_hash}；"
+                    f"实际前 300 字：{text[:300]}；控制台错误：{result['console_errors'][-3:]}"
                 )
             result["views"].append(view)
 
