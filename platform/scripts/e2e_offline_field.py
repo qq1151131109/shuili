@@ -65,7 +65,10 @@ async def run(base: str) -> None:
         check("断网重开显示离线标识", await page.locator('[data-offline="true"]').count() == 1)
 
         fill = page.locator("button", has_text="填报").first
-        if not await fill.count():
+        try:
+            # CI 冷启动要加载缓存壳 + lazy chunk，固定 3 秒不够；等按钮出现。
+            await fill.wait_for(timeout=20000)
+        except Exception:
             check("断网重开后仍能填报", False, "任务来自本机缓存，这里应该有填报入口")
             await browser.close()
             return
