@@ -52,6 +52,12 @@ async def run(base: str) -> None:
         await page.wait_for_selector(".console-content", timeout=20000)
         await page.wait_for_timeout(2000)
         check("在线时能拿到巡检任务", await page.locator("button", has_text="填报").count() > 0)
+        # 断网前必须确认巡检缓存与当前水库已落盘，否则 CI 较慢时会拿着空缓存重启。
+        await page.wait_for_function(
+            "() => !!localStorage.getItem('ros_site_id')"
+            " && Object.keys(localStorage).some((key) => key.startsWith('ros_inspection_cache_v2'))",
+            timeout=20000,
+        )
 
         await context.set_offline(True)
         await block_api_offline(context)
@@ -69,7 +75,10 @@ async def run(base: str) -> None:
             # CI 冷启动要加载缓存壳 + lazy chunk，固定 3 秒不够；等按钮出现。
             await fill.wait_for(timeout=20000)
         except Exception:
-            check("断网重开后仍能填报", False, "任务来自本机缓存，这里应该有填报入口")
+            keys = await page.evaluate("() => Object.keys(localStorage)")
+            site = await page.evaluate("() => localStorage.getItem('ros_site_id')")
+            body = (await page.inner_text("body"))[:200].replace("\n", " / ")
+            check("断网重开后仍能填报", False, f"任务来自本机缓存，这里应该有填报入口；site={site} keys={keys} body={body}")
             await browser.close()
             return
         await fill.click()
