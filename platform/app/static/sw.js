@@ -1,5 +1,5 @@
 /* 水库管理平台 PWA：缓存 React 控制台壳；API 始终走网络，避免展示过期预警。 */
-const CACHE = "ros-shell-v24";
+const CACHE = "ros-shell-v25";
 const CACHE_PREFIX = "ros-shell-";
 const CONSOLE_PREFIX = "/console/";
 const SHELL = [
@@ -44,8 +44,18 @@ async function precache() {
     const entry = new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
     await cache.put("/console/index.html", entry.clone());
     await cache.put("/console/", entry);
-    const assets = [...html.matchAll(/(?:src|href)="(\/console\/assets\/[^"]+)"/g)].map((match) => match[1]);
-    await Promise.all(assets.map((url) => cache.add(url).catch(() => null)));
+    const assets = new Set([...html.matchAll(/(?:src|href)="(\/console\/assets\/[^"]+)"/g)].map((match) => match[1]));
+    // 入口 HTML 不含懒加载页面。按构建清单缓存所有 JS/CSS，离线冷启动才能加载巡检及其依赖。
+    const manifestResponse = await fetch("/console/.vite/manifest.json", { cache: "no-store" });
+    if (manifestResponse.ok) {
+      const manifest = await manifestResponse.json();
+      for (const chunk of Object.values(manifest)) {
+        for (const file of [chunk.file, ...(chunk.css || []), ...(chunk.assets || [])]) {
+          if (typeof file === "string" && file.startsWith("assets/")) assets.add(`/console/${file}`);
+        }
+      }
+    }
+    await Promise.all([...assets].map((url) => cache.add(url)));
   } catch {
     // 首次安装网络失败时保留运行期缓存策略，不阻塞安装。
   }
@@ -90,11 +100,14 @@ self.addEventListener("fetch", (event) => {
       // 带 hash 的构建产物可以长缓存；新版本会使用新文件名。
       event.respondWith(
         matchCached(request).then((cached) => {
-          const network = fetch(request).then((response) => {
-            if (response.ok) void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
+          if (cached) return cached;
+          return fetch(request).then(async (response) => {
+            if (response.ok) {
+              const cache = await caches.open(CACHE);
+              await cache.put(request, response.clone());
+            }
             return response;
-          });
-          return cached || network.catch(() => new Response("离线状态下该控制台资源尚未缓存。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }));
+          }).catch(() => new Response("离线状态下该控制台资源尚未缓存。", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }));
         }),
       );
     } else if (url.pathname === "/console/" || url.pathname === "/console/index.html") {

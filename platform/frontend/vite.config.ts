@@ -5,6 +5,7 @@ export default defineConfig({
   base: '/console/',
   plugins: [react()],
   build: {
+    manifest: true,
     outDir: '../app/static/console',
     emptyOutDir: true,
     rollupOptions: {

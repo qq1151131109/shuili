@@ -40,6 +40,9 @@ async def run(base: str) -> None:
             browser = await playwright.chromium.launch(headless=True, channel="chrome")
         context = await browser.new_context(viewport={"width": 1440, "height": 900})
         page = await context.new_page()
+        resource_errors = []
+        page.on('pageerror', lambda error: resource_errors.append(str(error)))
+        page.on('requestfailed', lambda request: resource_errors.append(f'{request.url}: {request.failure}') if '/console/' in request.url else None)
         await page.goto(base, wait_until="domcontentloaded")
         await page.locator('input[type="text"]').first.fill("inspector")
         await page.locator('input[type="password"]').fill("inspector123")
@@ -93,7 +96,7 @@ async def run(base: str) -> None:
                 records: Object.keys(cache.recordsByTask || {})
               }};
             }""")
-            check("断网重开后仍能填报", False, f"site={site} keys={keys} cache={cache_summary} body={body}")
+            check("断网重开后仍能填报", False, f"site={site} keys={keys} cache={cache_summary} errors={resource_errors} body={body}")
             await browser.close()
             return
         await fill.click()
