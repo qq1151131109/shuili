@@ -291,7 +291,9 @@ async def run_browser(base_url: str) -> dict:
         if "#/twin-screen" not in page.url:
             raise AssertionError(f"登录后未默认进入大屏：{page.url}")
         result["default_landing"] = "twin-screen"
-        await page.goto(f"{base_url}/#/overview", wait_until="domcontentloaded")
+        landing_frame = await wait_twin_frame(page)
+        await landing_frame.locator('[data-testid="back-to-console"]').click(timeout=30000)
+        await expect(page).to_have_url(f"{base_url}/#/overview", timeout=30000)
         await page.wait_for_selector(".console-header", timeout=20000)
 
         for view, marker in VIEWS.items():
