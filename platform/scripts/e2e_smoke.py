@@ -190,6 +190,11 @@ def start_server(port: int, database: Path) -> subprocess.Popen:
         "JWT_SECRET": "e2e-secret-please-override-0123456789abcdef",
         "INGEST_API_KEY": "e2e-ingest-key",
         "UPLOAD_DIR": str(database.parent / "uploads"),
+        # 冒烟不依赖外网：显式关闭气象源与后台预报任务，避免 CI 无外网时
+        # /api/forecast/weather 返回 502 被当成控制台错误。
+        "WEATHER_PROVIDER": "none",
+        "WEATHER_AUTO_FETCH": "0",
+        "FORECAST_JOB_ENABLED": "0",
     }
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
