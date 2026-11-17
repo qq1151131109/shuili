@@ -273,7 +273,7 @@ async def run_browser(base_url: str) -> dict:
         except Exception:
             # 本地未下载 Playwright 浏览器时，退回系统 Chrome；CI 仍用自带 Chromium
             browser = await playwright.chromium.launch(headless=True, channel="chrome", args=launch_args)
-        page = await browser.new_page(viewport={"width": 1440, "height": 900})
+        page = await browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
         page.on(
             "console",
             lambda message: result["console_errors"].append(
@@ -552,10 +552,12 @@ async def run_browser(base_url: str) -> dict:
             await route.fulfill(
                 status=200,
                 headers={"content-type": "text/event-stream"},
-                body="event: done\ndata: {}\n\n",
+                body='event: text_delta\ndata: {"delta":"冒烟测试回答"}\n\nevent: message_end\ndata: {}\n\n',
             )
 
         await page.route("**/api/assistant/chat", on_chat)
+        # 交互冒烟不验收过渡动画；关闭抽屉动画，保留可见性、遮挡和真实点击检查。
+        await page.add_style_tag(content=".ant-drawer, .ant-drawer * { animation: none !important; transition: none !important; }")
         await frame.locator('[data-testid="open-assistant"]').click()
         drawer = page.locator(".ant-drawer", has_text="Agent 助手")
         try:
@@ -574,11 +576,13 @@ async def run_browser(base_url: str) -> dict:
         payload = json.loads(captured["body"])
         if not str(payload.get("context") or "").startswith("水库："):
             raise AssertionError(f"问数请求没有带上三维画面上下文：{payload.get('context')!r}")
+        await expect(drawer).to_contain_text("冒烟测试回答", timeout=10000)
         result["twin_assistant_context"] = True
         # 使用真实点击，Playwright 会等待动画稳定并检查遮挡；关闭失败必须使冒烟失败。
         try:
             await drawer.locator(".ant-drawer-close").click(timeout=15000)
-        except Exception:
+        except Exception as click_error:
+            print("drawer close click:", str(click_error), flush=True)
             print("drawer geometry:", await drawer.evaluate("""element => {
               const describe = el => {
                 const rect = el.getBoundingClientRect();
@@ -594,7 +598,10 @@ async def run_browser(base_url: str) -> dict:
             }"""), flush=True)
             artifacts = PLATFORM_DIR / 'test-results'
             artifacts.mkdir(exist_ok=True)
-            await page.screenshot(path=str(artifacts / 'drawer-close-failure.png'))
+            try:
+                await page.screenshot(path=str(artifacts / 'drawer-close-failure.png'), timeout=5000, animations='disabled')
+            except Exception as screenshot_error:
+                print("截图失败：", str(screenshot_error), flush=True)
             raise
         await expect(drawer).to_be_hidden(timeout=10000)
         result["twin_assistant_closed"] = True
