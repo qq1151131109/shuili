@@ -276,7 +276,7 @@ async def run_browser(base_url: str) -> dict:
         await page.wait_for_selector(".console-header", timeout=20000)
 
         for view, marker in VIEWS.items():
-            await page.goto(f"{base_url}/#{view}", wait_until="domcontentloaded")
+            await page.goto(f"{base_url}/#/{view}", wait_until="domcontentloaded")
             # 同一文档的 hash 导航返回很快，但三维页卸载 + lazy chunk 在 CI 软件渲染下
             # 可能超过 15 秒；先确认 hash 已切到目标路由，再给内容更宽的等待。
             try:
@@ -559,18 +559,19 @@ async def run_browser(base_url: str) -> dict:
         site_select = frame.locator('[data-testid="site-switch"]')
         await site_select.wait_for(timeout=10000)
         await site_select.select_option(label="冒烟第二水库")
-        for _ in range(30):
-            await page.wait_for_timeout(500)
+        last_title = ""
+        for _ in range(60):
+            await page.wait_for_timeout(1000)
             try:
                 frame = await wait_twin_frame(page, wait_loaded=False)
-                title = await frame.locator('[data-testid="hud-header"] h1').inner_text(timeout=1500)
+                last_title = await frame.locator('[data-testid="hud-header"] h1').inner_text(timeout=2000)
             except Exception:
                 continue
-            if "冒烟第二水库" in title:
+            if "冒烟第二水库" in last_title:
                 result["twin_site_switch"] = True
                 break
         else:
-            raise AssertionError("场景内换库后三维标题没有切到新水库")
+            raise AssertionError(f"场景内换库后三维标题没有切到新水库（当前：{last_title!r}）")
 
         # 大屏的「返回后台」回到控制台，不留在三维里。
         # 首次 Esc 只退出浏览器全屏（CI 下全屏通常已激活），必须再点页面上的返回按钮；
