@@ -294,7 +294,16 @@ async def run_browser(base_url: str) -> dict:
         landing_frame = await wait_twin_frame(page)
         await landing_frame.locator('[data-testid="back-to-console"]').click(timeout=30000)
         await expect(page).to_have_url(f"{base_url}/#/overview", timeout=30000)
-        await page.wait_for_selector(".console-header", timeout=20000)
+        try:
+            await page.wait_for_selector(".console-header", timeout=20000)
+        except Exception:
+            print("landing exit failure:", {
+                "url": page.url,
+                "body": (await page.locator('body').inner_text())[:4000],
+                "errors": result['console_errors'],
+                "frames": [frame.url for frame in page.frames],
+            }, flush=True)
+            raise
 
         for view, marker in VIEWS.items():
             await page.goto(f"{base_url}/#/{view}", wait_until="domcontentloaded")
