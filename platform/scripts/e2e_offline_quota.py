@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e2e_smoke import free_port, start_server  # noqa: E402
+from e2e_smoke import block_api_offline, free_port, start_server, unblock_api_offline  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -102,12 +102,13 @@ async def run(base: str) -> None:
 
         # 2) 断网打满后填报：保存被明确拒绝，内容保留，队列不被破坏
         await context.set_offline(True)
+        await block_api_offline(context)
         try:
             await page.reload(wait_until="domcontentloaded", timeout=20000)
         except Exception as exc:  # noqa: BLE001
             print("离线 reload 异常：", str(exc)[:120], flush=True)
         await page.wait_for_timeout(3000)
-        check("断网+存储满：离线会话仍可用", await page.locator('[data-testid="offline-badge"]').count() == 1)
+        check("断网+存储满：离线会话仍可用", await page.locator('[data-offline="true"]').count() == 1)
         before = await page.evaluate("() => localStorage.getItem('ros_inspection_queue_v1')")
 
         fill = page.locator("button", has_text="填报").first
@@ -147,6 +148,7 @@ async def run(base: str) -> None:
 
         # 4) 联网同步
         await context.set_offline(False)
+        await unblock_api_offline(context)
         for _ in range(30):
             await page.wait_for_timeout(500)
             raw = await page.evaluate("() => localStorage.getItem('ros_inspection_queue_v1')")

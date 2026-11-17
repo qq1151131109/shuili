@@ -161,6 +161,20 @@ async def check_layout(page, view: str, marker: str | None, label: str, issues: 
     return probe
 
 
+async def block_api_offline(context) -> None:
+    """Playwright 的 set_offline 不会拦住 Service Worker 发起的 fetch：
+
+    三维/控制台的 SW 会把 /api/ 透传成真实请求，断网模拟下仍可能打到服务端并
+    返回 401，触发前端按设计退出离线会话。真实断网是所有请求失败，所以测试里
+    显式 abort API 请求，模拟一致的网络条件。
+    """
+    await context.route("**/api/**", lambda route: route.abort())
+
+
+async def unblock_api_offline(context) -> None:
+    await context.unroute("**/api/**")
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))

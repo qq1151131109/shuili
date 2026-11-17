@@ -64,7 +64,7 @@ const groups: NavGroup[] = [
 ];
 
 export function AppLayout({ pathname, onNavigate, children }: { pathname: string; onNavigate: (path: string, options?: { state?: unknown }) => void; children: ReactNode }) {
-  const { user, logout } = useAuth();
+  const { user, logout, offline } = useAuth();
   const { sites, siteId, setSiteId, error: sitesError } = useSite();
   const meta = useQuery({ queryKey: ['app-meta'], queryFn: () => api<{ demo_data?: boolean; twin_app?: boolean }>('/api/meta'), staleTime: 300_000 });
   const [collapsed, setCollapsed] = useState(false);
@@ -174,7 +174,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
         />
       </Sider>
       <Layout>
-        <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}</Space><Space>
+        <div ref={headerRef} className="console-header" data-offline={offline ? 'true' : 'false'}><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}</Space><Space>
           {meta.isSuccess && meta.data?.twin_app !== false && (
             <Tooltip title={siteId ? '全屏三维大屏：Esc 或场景 HUD 头的「返回后台」退出' : '请先选择水库'}>
               <Button className="twin-entry-btn" icon={<DeploymentUnitOutlined />} disabled={!siteId} onClick={() => onNavigate('/twin-screen', { state: { back: pathname } })} data-testid="twin-entry">数字孪生</Button>

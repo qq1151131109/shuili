@@ -25,7 +25,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e2e_smoke import free_port, start_server  # noqa: E402
+from e2e_smoke import block_api_offline, free_port, start_server, unblock_api_offline  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -133,6 +133,7 @@ async def run(base: str) -> None:
         check("两个标签都进入巡检工作台", await tab_a.locator("button", has_text="填报").count() > 0 and await tab_b.locator("button", has_text="填报").count() > 0)
 
         await context.set_offline(True)
+        await block_api_offline(context)
         # 场景一：两个标签先后填报（共享队列，uuid 各自新铸）
         await open_editor(tab_a)
         await fill_result(tab_a, "多标签先后-标签页A的记录")
@@ -167,9 +168,10 @@ async def run(base: str) -> None:
 
         # 联网：两个标签同时收到 online，各自全量同步同一队列
         await context.set_offline(False)
+        await unblock_api_offline(context)
         left = await wait_queue_empty([tab_a, tab_b])
         check("联网后两个标签队列都清空", left == 0, f"remaining={left}")
-        check("两个标签都退出离线态", await tab_a.locator('[data-testid="offline-badge"]').count() == 0 and await tab_b.locator('[data-testid="offline-badge"]').count() == 0)
+        check("两个标签都退出离线态", await tab_a.locator('[data-offline="true"]').count() == 0 and await tab_b.locator('[data-offline="true"]').count() == 0)
 
         token = httpx.post(
             f"{base}/api/auth/login", json={"username": "inspector", "password": "inspector123"}, timeout=10

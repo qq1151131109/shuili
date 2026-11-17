@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e2e_smoke import free_port, start_server  # noqa: E402
+from e2e_smoke import block_api_offline, free_port, start_server, unblock_api_offline  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -54,6 +54,7 @@ async def run(base: str) -> None:
         check("在线时能拿到巡检任务", await page.locator("button", has_text="填报").count() > 0)
 
         await context.set_offline(True)
+        await block_api_offline(context)
         try:
             await page.reload(wait_until="domcontentloaded", timeout=20000)
         except Exception as exc:  # noqa: BLE001 - 断网刷新本身就允许失败，后面用 DOM 判断
@@ -61,7 +62,7 @@ async def run(base: str) -> None:
         await page.wait_for_timeout(3000)
         check("断网重开后控制台外壳仍在", await page.locator(".console-header").count() == 1)
         check("断网重开不是登录页", await page.locator('input[type="password"]').count() == 0)
-        check("断网重开显示离线标识", await page.locator('[data-testid="offline-badge"]').count() == 1)
+        check("断网重开显示离线标识", await page.locator('[data-offline="true"]').count() == 1)
 
         fill = page.locator("button", has_text="填报").first
         if not await fill.count():
@@ -93,8 +94,9 @@ async def run(base: str) -> None:
         )
 
         await context.set_offline(False)
+        await unblock_api_offline(context)
         await page.wait_for_timeout(4000)
-        if await page.locator('[data-testid="offline-badge"]').count():
+        if await page.locator('[data-offline="true"]').count():
             sync = page.get_by_role("button", name="同步我的记录").first
             if await sync.count() and await sync.is_enabled():
                 await sync.click()
@@ -102,7 +104,7 @@ async def run(base: str) -> None:
         raw_after = await page.evaluate("() => localStorage.getItem('ros_inspection_queue_v1')")
         left = json.loads(raw_after) if raw_after else []
         check("联网后队列清空", len(left) == 0, f"remaining={len(left)}")
-        check("联网后退出离线态", await page.locator('[data-testid="offline-badge"]').count() == 0)
+        check("联网后退出离线态", await page.locator('[data-offline="true"]').count() == 0)
 
         token = httpx.post(
             f"{base}/api/auth/login", json={"username": "inspector", "password": "inspector123"}, timeout=10
