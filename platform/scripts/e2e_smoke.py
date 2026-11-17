@@ -221,12 +221,20 @@ async def run_browser(base_url: str) -> dict:
     from playwright.async_api import async_playwright
 
     result = {"views": [], "console_errors": []}
+    # 无头 Chromium 默认可能拿不到 WebGL 上下文，三维 HUD 会整块不渲染。
+    # SwiftShader 软件渲染让 CI 与本地都能跑 Three.js 场景。
+    launch_args = [
+        "--use-gl=angle",
+        "--use-angle=swiftshader",
+        "--enable-unsafe-swiftshader",
+        "--ignore-gpu-blocklist",
+    ]
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True)
+            browser = await playwright.chromium.launch(headless=True, args=launch_args)
         except Exception:
             # 本地未下载 Playwright 浏览器时，退回系统 Chrome；CI 仍用自带 Chromium
-            browser = await playwright.chromium.launch(headless=True, channel="chrome")
+            browser = await playwright.chromium.launch(headless=True, channel="chrome", args=launch_args)
         page = await browser.new_page(viewport={"width": 1440, "height": 900})
         page.on(
             "console",
@@ -336,7 +344,12 @@ async def run_browser(base_url: str) -> dict:
 
         # 场景内的三块 HUD 面板、剖面开关、换库与问数这四个入口只有静态检查，
         # 静态检查自己写明「未执行浏览器验收」，这里补上真实点击。
-        frame = await wait_twin_frame(page)
+        try:
+            frame = await wait_twin_frame(page)
+        except AssertionError as exc:
+            print("twin frames:", [item.url for item in page.frames])
+            print("console errors:", result["console_errors"][-5:])
+            raise exc
         for testid in ("tools-panel", "dispatch-panel", "fusion-panel"):
             if not await frame.locator(f'[data-testid="{testid}"]').count():
                 raise AssertionError(f"三维场景缺少 {testid}")

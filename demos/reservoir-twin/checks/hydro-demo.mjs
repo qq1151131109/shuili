@@ -110,7 +110,13 @@ for (const mode of ['rain', 'release', 'full']) {
   const result = run(mode)
   const s = result.state
   stats[mode] = { start: 184.2, end: s.level, peak: s.peakLevel, tailwater: s.tailwater, peakTailwater: s.peakTailwater, seconds: s.realElapsed, rainMm: s.accumulatedRain, inflow: s.inflow, gate: s.gate }
-  assert.deepEqual([s.level, s.peakLevel, s.realElapsed, s.accumulatedRain, s.inflow, s.gate], upstreamBaseline[mode])
+  const actual = [s.level, s.peakLevel, s.realElapsed, s.accumulatedRain, s.inflow, s.gate]
+  const expected = upstreamBaseline[mode]
+  actual.forEach((value, index) => {
+    // 浮点结果随 V8 版本有 1e-13 级差异，用相对容差而不是逐位相等。
+    const tolerance = 1e-6 * Math.max(1, Math.abs(expected[index]))
+    assert(Math.abs(value - expected[index]) <= tolerance, `${mode} 第 ${index + 1} 项 ${value} ≠ ${expected[index]}`)
+  })
   assert.equal(s.completed, true)
   assert.equal(s.playing, false)
   assert.equal(s.progress, 1)
