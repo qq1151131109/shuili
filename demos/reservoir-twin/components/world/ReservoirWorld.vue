@@ -32,6 +32,8 @@ const props = defineProps({
     level: { type: Number, default: 184.2 },
     tailwater: { type: Number, default: 167.3125 },
     gate: { type: Number, default: 0 },
+    // 各孔开度（键为闸孔号）：三维闸叶按孔独立驱动，平台缺某孔时保持全关。
+    gateOpenings: { type: Object, default: () => ({}) },
     stations: { type: Array, default: () => [] },
     selectedId: { type: String, default: '' },
     focus: { type: Object, default: () => ({ id: '', nonce: 0 }) },
@@ -51,6 +53,8 @@ const props = defineProps({
     videoFusion: { type: Object, default: () => ({ enabled: false, url: '' }) },
     // 洪水演进：断面到达时间与峰值水深，由平台 /api/twin/flood 给出。
     flood: { type: Object, default: () => ({ visible: false, timeMin: 0, sections: [] }) },
+    // 量水堰：堰上水位/水头，用于坝后量水堰水面动画
+    weir: { type: Object, default: null },
 })
 const emit = defineEmits(['select', 'select-object', 'measure', 'elevation', 'base-layer', 'dem'])
 
@@ -79,6 +83,13 @@ let pointerNdc
 
 const markers = new Map() // id -> { marker, anchorGroup }
 const hitMeshes = []
+// 测压管：按平台管口/管底高程在坝体内画管体与水柱，同断面水位连成浸润线。
+const piezoEntries = new Map() // id -> { tube, water, collar, x, z, bottomY, topY, waterY, offset }
+let piezoGroup = null
+const piezoLines = new Map()
+// GNSS 变形监测网：基准墩 + 监测点位移矢量（东=+X，北=-Z，垂=+Y，mm 按比例放大）
+let gnssGroup = null
+const gnssEntries = new Map()
 const objectHitMeshes = []
 const objectMarkers = new Map() // key -> marker
 let objectGroup = null
@@ -93,6 +104,7 @@ const RESERVOIR_SPILL_CREST = 185.6
 let waterY = SCENE.elevationToY(props.level)
 let tailY = SCENE.elevationToY(props.tailwater)
 let gateVisual = props.gate / 100
+const gateVisuals = []
 let landscape
 let stopLoop
 let animationHeartbeat
@@ -521,8 +533,228 @@ function syncStations() {
     }
     for (const def of props.stations) {
         const entry = markers.get(def.id)
-        if (entry) entry.marker.update({ valueText: def.text, tone: def.tone })
+        if (entry) entry.marker.update({ valueText: def.text, tone: def.tone, unit: def.unit, name: def.name })
         else buildStation(def)
+    }
+    syncPiezometers()
+    syncGnssNetwork()
+}
+
+function disposeGnssEntry(entry) {
+    if (!entry) return
+    entry.group?.traverse?.((child) => {
+        child.geometry?.dispose?.()
+        child.material?.dispose?.()
+    })
+    gnssGroup?.remove(entry.group)
+}
+
+/**
+ * GNSS 网：基点画成观测墩（不能画成会晃动的测点），监测点从点位画位移矢量。
+ * 分量来自平台 displacement_e/n/u（mm），矢量长度按 1 mm = 1.2 场景单位放大。
+ */
+function syncGnssNetwork() {
+    if (!gnssGroup) return
+    const wanted = new Set()
+    for (const station of props.stations) {
+        const role = station.platform?.gnss_role || ''
+        if (!role) continue
+        const anchor = station.layout || STATION_ANCHORS[station.id]
+        if (!anchor) continue
+        wanted.add(station.id)
+        const baseY = role === 'base' ? terrainHeight(anchor.x, anchor.z) + 1.5 : anchor.y
+        let entry = gnssEntries.get(station.id)
+        if (!entry) {
+            const group = new THREE.Group()
+            group.position.set(anchor.x, baseY, anchor.z)
+            if (role === 'base') {
+                const pier = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.6, 2.6, 2.6),
+                    new THREE.MeshBasicMaterial({ color: '#9fb4c7', transparent: true, opacity: 0.85, depthTest: false }),
+                )
+                pier.position.y = 1.3
+                pier.renderOrder = 6
+                const dome = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.7, 12, 8),
+                    new THREE.MeshBasicMaterial({ color: '#e8f8ff', depthTest: false }),
+                )
+                dome.position.y = 3.2
+                dome.renderOrder = 6
+                group.add(pier, dome)
+            }
+            gnssGroup.add(group)
+            entry = { group, arrow: null, baseY }
+            gnssEntries.set(station.id, entry)
+        }
+        entry.group.position.set(anchor.x, baseY, anchor.z)
+        if (role === 'monitor') {
+            const comp = station.platform?.components || {}
+            const east = Number(comp.e)
+            const north = Number(comp.n)
+            const up = Number(comp.u)
+            if (Number.isFinite(east) && Number.isFinite(north) && Number.isFinite(up)) {
+                if (entry.arrow) {
+                    entry.group.remove(entry.arrow)
+                    entry.arrow.dispose?.()
+                }
+                const vector = new THREE.Vector3(east, up, -north)
+                const magnitude = vector.length()
+                if (magnitude > 0.05) {
+                    const arrow = new THREE.ArrowHelper(
+                        vector.clone().normalize(),
+                        new THREE.Vector3(0, 1.2, 0),
+                        Math.max(2.2, magnitude * 1.2),
+                        '#c3a6ff',
+                        1.6,
+                        0.9,
+                    )
+                    arrow.line.material.depthTest = false
+                    arrow.cone.material.depthTest = false
+                    arrow.line.renderOrder = 9
+                    arrow.cone.renderOrder = 9
+                    entry.group.add(arrow)
+                    entry.arrow = arrow
+                }
+            }
+        }
+    }
+    for (const [id, entry] of [...gnssEntries]) {
+        if (wanted.has(id)) continue
+        disposeGnssEntry(entry)
+        gnssEntries.delete(id)
+    }
+}
+
+function disposePiezoEntry(entry) {
+    for (const mesh of [entry.tube, entry.water, entry.collar]) {
+        if (!mesh) continue
+        piezoGroup?.remove(mesh)
+        mesh.geometry?.dispose?.()
+        mesh.material?.dispose?.()
+    }
+}
+
+/**
+ * 测压管几何：管口/管底高程来自平台台账，水位来自“测点高程 + 渗压/γw”。
+ * 管体半透明且不做深度测试，保证从坝体外也能看到管内水柱；缺几何字段的站不画。
+ */
+function syncPiezometers() {
+    if (!piezoGroup) return
+    const wanted = new Set()
+    // 断面沿坝轴线排开：第一个断面在 x=62，后续断面每 30 单位一档；
+    // 沿断面位置映射到下游方向的 z，使同一断面的 3 根管连成一条线。
+    const sectionIds = [...new Set(
+        props.stations
+            .map((station) => Number(station.platform?.section_id))
+            .filter((value) => Number.isFinite(value)),
+    )].sort((a, b) => a - b)
+    for (const station of props.stations) {
+        const platform = station.platform
+        const top = Number(platform?.pipe_top_elevation)
+        const bottom = Number(platform?.pipe_bottom_elevation)
+        if (!Number.isFinite(top) || !Number.isFinite(bottom) || top <= bottom) continue
+        const anchor = station.layout || STATION_ANCHORS[station.id]
+        if (!anchor) continue
+        const sectionId = Number(platform?.section_id)
+        const sectionIndex = sectionIds.indexOf(sectionId)
+        const offset = Number(platform?.section_offset_m)
+        const pipeX = 62 - Math.max(0, sectionIndex) * 30
+        const pipeZ = 79 + (Number.isFinite(offset) ? offset - 8 : 0)
+        wanted.add(station.id)
+        const bottomY = SCENE.elevationToY(bottom)
+        const topY = SCENE.elevationToY(top)
+        let entry = piezoEntries.get(station.id)
+        if (!entry) {
+            const tube = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.34, 0.34, topY - bottomY, 14, 1, true),
+                new THREE.MeshBasicMaterial({ color: '#b8d3da', transparent: true, opacity: 0.16, depthTest: false, side: THREE.DoubleSide }),
+            )
+            tube.position.set(pipeX, (topY + bottomY) / 2, pipeZ)
+            tube.renderOrder = 7
+            const water = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.24, 0.24, 1, 12),
+                new THREE.MeshBasicMaterial({ color: '#5fe3ff', transparent: true, opacity: 0.5, depthTest: false }),
+            )
+            water.renderOrder = 8
+            const collar = new THREE.Mesh(
+                new THREE.TorusGeometry(0.4, 0.06, 8, 18),
+                new THREE.MeshBasicMaterial({ color: '#9fb8c0', transparent: true, opacity: 0.8, depthTest: false }),
+            )
+            collar.rotation.x = Math.PI / 2
+            collar.position.set(pipeX, topY, pipeZ)
+            collar.renderOrder = 8
+            piezoGroup.add(tube, water, collar)
+            entry = { tube, water, collar, x: pipeX, z: pipeZ, bottomY, topY, waterY: bottomY, offset: 0, sectionId }
+            piezoEntries.set(station.id, entry)
+        }
+        entry.x = pipeX
+        entry.z = pipeZ
+        entry.offset = offset
+        entry.sectionId = sectionId
+        const sensorElevation = Number(platform?.elevation)
+        const pressure = Number(station.value)
+        const waterElevation = Number.isFinite(sensorElevation) && Number.isFinite(pressure)
+            ? sensorElevation + pressure / 9.80665
+            : null
+        entry.waterY = waterElevation === null
+            ? bottomY
+            : THREE.MathUtils.clamp(SCENE.elevationToY(waterElevation), bottomY + 0.3, topY)
+    }
+    for (const [id, entry] of [...piezoEntries]) {
+        if (wanted.has(id)) continue
+        disposePiezoEntry(entry)
+        piezoEntries.delete(id)
+    }
+    rebuildPiezometricLine()
+    updatePiezometerWater()
+}
+
+/** 每个断面单独连一条浸润线：按沿断面位置排序，绝不跨断面连线。 */
+function rebuildPiezometricLine() {
+    if (!piezoGroup) return
+    const groups = new Map()
+    for (const entry of piezoEntries.values()) {
+        if (!Number.isFinite(entry.offset) || !Number.isFinite(entry.sectionId)) continue
+        if (!groups.has(entry.sectionId)) groups.set(entry.sectionId, [])
+        groups.get(entry.sectionId).push(entry)
+    }
+    for (const [sectionId, entries] of groups) {
+        entries.sort((a, b) => a.offset - b.offset)
+        if (entries.length < 2) continue
+        const positions = new Float32Array(entries.length * 3)
+        entries.forEach((entry, index) => {
+            positions[index * 3] = entry.x
+            positions[index * 3 + 1] = entry.waterY
+            positions[index * 3 + 2] = entry.z
+        })
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        let line = piezoLines.get(sectionId)
+        if (line) {
+            line.geometry?.dispose?.()
+            line.geometry = geometry
+        } else {
+            line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: '#5fe3ff', transparent: true, opacity: 0.75, depthTest: false }))
+            line.renderOrder = 9
+            piezoGroup.add(line)
+            piezoLines.set(sectionId, line)
+        }
+    }
+    for (const [sectionId, line] of [...piezoLines]) {
+        if (groups.has(sectionId)) continue
+        piezoGroup.remove(line)
+        line.geometry?.dispose?.()
+        line.material?.dispose?.()
+        piezoLines.delete(sectionId)
+    }
+}
+
+/** 水柱高度按当前水位刷新；只在同步测站时调用，轮询频率足够。 */
+function updatePiezometerWater() {
+    for (const entry of piezoEntries.values()) {
+        const height = Math.max(0.2, entry.waterY - entry.bottomY)
+        entry.water.scale.y = height
+        entry.water.position.set(entry.x, entry.bottomY + height / 2, entry.z)
     }
 }
 
@@ -849,7 +1081,7 @@ async function syncDem() {
     const config = props.dem || {}
     const url = typeof config.url === 'string' ? config.url.trim() : ''
     if (!url) {
-        emit('dem', { loaded: false, reason: '未配置 DEM，高程与淹没范围为程序化示意地形' })
+        emit('dem', { loaded: false, reason: '未配置 DEM，使用程序化地形' })
         return
     }
     if (demState?.url === url) return
@@ -1039,7 +1271,7 @@ async function syncBaseLayer(distance = 0) {
     if (!entry) {
         if (baseLayerGroup) disposeBaseLayer()
         setTerrainReplaced(false)
-        emit('base-layer', { loaded: false, label: config.label || '', reason: '未选择实景底板，当前为程序化示意地形' })
+        emit('base-layer', { loaded: false, label: config.label || '', reason: '未选择实景底板，当前为程序化地形' })
         return
     }
     if (baseLayerGroup?.userData?.baseLayerUrl === entry.url) return
@@ -1497,6 +1729,12 @@ onMounted(async () => {
     root.add(landscape)
     buildWater()
     buildDam()
+    piezoGroup = new THREE.Group()
+    piezoGroup.name = 'piezometer-tubes'
+    root.add(piezoGroup)
+    gnssGroup = new THREE.Group()
+    gnssGroup.name = 'gnss-network'
+    root.add(gnssGroup)
     syncStations()
     buildLevelBands()
     buildObjects()
@@ -1581,10 +1819,21 @@ onMounted(async () => {
         lakeMaterial.uniforms.uLevel.value = waterY
         lakeMaterial.uniforms.uWarn.value = THREE.MathUtils.clamp((props.level - 185) / 2.2, 0, 1)
 
-        // 闸门与泄流
+        // 闸门与泄流：有分孔开度时按孔驱动闸叶，缺孔回退到全局开度
         gateVisual += (props.gate / 100 - gateVisual) * Math.min(1, dt * 3)
-        for (const leaf of damRefs.gateLeaves) {
-            leaf.position.y = leaf.userData.baseY + gateVisual * 5.2
+        for (let index = 0; index < damRefs.gateLeaves.length; index += 1) {
+            const leaf = damRefs.gateLeaves[index]
+            const opening = Number(props.gateOpenings?.[String(index + 1)])
+            const target = Number.isFinite(opening) ? opening / 100 : gateVisual
+            gateVisuals[index] = (gateVisuals[index] ?? target) + (target - (gateVisuals[index] ?? target)) * Math.min(1, dt * 3)
+            leaf.position.y = leaf.userData.baseY + gateVisuals[index] * 5.2
+        }
+        // 量水堰水面：按堰上水头抬升（1 m 水头 ≈ 10 场景单位），只表达水头变化
+        const weirWater = damRefs.instruments?.byId?.seepage?.weirWater
+        if (weirWater) {
+            const head = Number(props.weir?.head_m)
+            const target = (weirWater.userData.baseY || 2.65) + (Number.isFinite(head) ? Math.max(0, head) * 10 : 0)
+            weirWater.position.y += (target - weirWater.position.y) * Math.min(1, dt * 2)
         }
         const gateFlow = props.gate > 0.5 && props.level > 182
         const overflow = props.level > RESERVOIR_SPILL_CREST

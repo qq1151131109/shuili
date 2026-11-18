@@ -6,7 +6,7 @@
             </div>
             <div>
                 <h1 class="rt-title">{{ siteName }} <span>数字孪生</span></h1>
-                <p class="rt-subtitle">{{ mode === 'platform' ? 'PLATFORM LIVE / 平台实时数据 · 场景为示意' : 'QINGSHAN RESERVOIR / 三维环境演示 · 模拟数据' }}</p>
+                <p class="rt-subtitle">{{ mode === 'platform' ? 'PLATFORM LIVE / 平台实时数据' : 'QINGSHAN RESERVOIR / 三维环境' }}</p>
             </div>
             <label v-if="sites.length > 1" class="rt-site-switch">水库
                 <select :value="String(siteId ?? '')" data-testid="site-switch" aria-label="切换水库" @change="$emit('switch-site', Number($event.target.value))">

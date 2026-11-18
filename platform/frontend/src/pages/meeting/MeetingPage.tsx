@@ -138,7 +138,7 @@ export function MeetingPage() {
             ))}
           </div>
         </div>
-        <div className="meeting-footnote">数据来自平台接入测站；未接入设备不显示为 0。会商视图复用值班数据，不构成专业洪水预报或调度依据。</div>
+        <div className="meeting-footnote">数据来自平台接入测站；未接入设备不显示为 0。会商视图复用值班数据。</div>
       </div>
     </div>
   );

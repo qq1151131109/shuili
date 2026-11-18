@@ -380,7 +380,7 @@ export function GisMap({
           ? formatDistance(pathLengthKm(measurePoints.map(([lat, lon]) => ({ lat, lon }))))
           : formatArea(polygonAreaKm2(measurePoints.map(([lat, lon]) => ({ lat, lon }))))}
       </div>
-      <small>{measurePoints.length} 个点 · 示意测量，非测绘成果</small>
+      <small>{measurePoints.length} 个点 · 测量结果</small>
     </section>
   ) : null;
 

@@ -128,7 +128,7 @@ export function RainfallGrid({
         <span style={{ marginLeft: 'auto' }}>色块为插值雨量，白点为雨量站</span>
       </div>
       <Typography.Paragraph type="secondary" className="boundary-note">
-        {note || '按站点累计雨量反距离加权插值，仅示意站点间差异，不是雷达回波或等值线产品。'}
+        {note || '按站点累计雨量反距离加权插值。'}
       </Typography.Paragraph>
     </div>
   );

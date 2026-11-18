@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import delete, select
 
+from app.config import platform_now
 from app.db import SessionLocal
 from app.models import (
     DamBreakTarget,
@@ -78,7 +79,7 @@ def test_supervision_task_issue_workflow(client, admin_headers, viewer_headers, 
     assert task.status_code == 201, task.text
     task_id = task.json()["id"]
 
-    overdue_due = (date.today() - timedelta(days=5)).isoformat()
+    overdue_due = (platform_now().date() - timedelta(days=5)).isoformat()
     first = client.post(
         "/api/supervision/issues",
         headers=admin_headers,
@@ -185,7 +186,7 @@ def test_dam_defect_and_decommission(client, admin_headers, appendix_site):
         json={"status": "closed"},
     )
     assert closed.status_code == 200
-    assert closed.json()["closed_on"] == date.today().isoformat()
+    assert closed.json()["closed_on"] == platform_now().date().isoformat()
     summary_after = client.get(f"/api/dam-condition/summary?site_id={appendix_site}", headers=admin_headers).json()
     assert summary_after["is_defect"] is False
 
@@ -213,7 +214,7 @@ def test_dam_defect_and_decommission(client, admin_headers, appendix_site):
         f"/api/dam-condition/decommissions/{request_id}", headers=admin_headers, json={"status": "effective"}
     )
     assert effective.status_code == 200
-    assert effective.json()["effective_on"] == date.today().isoformat()
+    assert effective.json()["effective_on"] == platform_now().date().isoformat()
     summary_final = client.get(f"/api/dam-condition/summary?site_id={appendix_site}", headers=admin_headers).json()
     assert summary_final["decommission_total"] == 1
     assert summary_final["decommission_effective"] == 1
@@ -395,7 +396,7 @@ def test_editing_closed_defect_keeps_closure_date(client, admin_headers, appendi
     )
     assert created.status_code == 201, created.text
     record_id = created.json()["id"]
-    assert created.json()["closed_on"] == date.today().isoformat()
+    assert created.json()["closed_on"] == platform_now().date().isoformat()
 
     # 模拟前端只改备注（不发送 closed_on）：销号日期必须保持原值
     edited = client.patch(
@@ -418,7 +419,7 @@ def test_editing_closed_defect_keeps_closure_date(client, admin_headers, appendi
     reclosed = client.patch(
         f"/api/dam-condition/defects/{record_id}", headers=admin_headers, json={"status": "closed"}
     )
-    assert reclosed.json()["closed_on"] == date.today().isoformat()
+    assert reclosed.json()["closed_on"] == platform_now().date().isoformat()
 
 
 def test_closing_task_sets_end_date_and_reopening_clears_it(client, admin_headers, appendix_site):
@@ -434,12 +435,12 @@ def test_closing_task_sets_end_date_and_reopening_clears_it(client, admin_header
     closed = client.patch(
         f"/api/supervision/tasks/{task_id}", headers=admin_headers, json={"status": "closed"}
     )
-    assert closed.json()["ended_on"] == date.today().isoformat()
+    assert closed.json()["ended_on"] == platform_now().date().isoformat()
     # 编辑其它字段不改写结束日期
     touched = client.patch(
         f"/api/supervision/tasks/{task_id}", headers=admin_headers, json={"summary": "补充结论"}
     )
-    assert touched.json()["ended_on"] == date.today().isoformat()
+    assert touched.json()["ended_on"] == platform_now().date().isoformat()
     reopened = client.patch(
         f"/api/supervision/tasks/{task_id}", headers=admin_headers, json={"status": "in_progress"}
     )
@@ -461,7 +462,7 @@ def test_termite_check_requires_severity_and_keeps_offline_point(client, admin_h
         json={
             "site_id": appendix_site,
             "point_id": point_id,
-            "checked_on": date.today().isoformat(),
+            "checked_on": platform_now().date().isoformat(),
             "result": "termite",
             "severity": "none",
         },
@@ -476,7 +477,7 @@ def test_termite_check_requires_severity_and_keeps_offline_point(client, admin_h
         json={
             "site_id": appendix_site,
             "point_id": point_id,
-            "checked_on": date.today().isoformat(),
+            "checked_on": platform_now().date().isoformat(),
             "result": "normal",
             "severity": "none",
         },
@@ -502,7 +503,7 @@ def test_two_checks_same_day_produce_distinct_work_order_codes(client, admin_hea
             json={
                 "site_id": appendix_site,
                 "point_id": point_id,
-                "checked_on": date.today().isoformat(),
+                "checked_on": platform_now().date().isoformat(),
                 "result": "termite",
                 "severity": "light",
                 "action": f"第 {index + 1} 次投药",
@@ -536,7 +537,7 @@ def test_termite_damaged_device_and_normal_result_are_independent(client, admin_
         json={
             "site_id": appendix_site,
             "point_id": point_id,
-            "checked_on": date.today().isoformat(),
+            "checked_on": platform_now().date().isoformat(),
             "result": "damaged",
             "severity": "light",
         },
@@ -560,7 +561,7 @@ def test_termite_damaged_device_and_normal_result_are_independent(client, admin_
         json={
             "site_id": appendix_site,
             "point_id": point_id,
-            "checked_on": date.today().isoformat(),
+            "checked_on": platform_now().date().isoformat(),
             "result": "normal",
             "severity": "severe",
         },

@@ -139,14 +139,17 @@ export function createStationMarker(def) {
 
   let lastText = ''
 
-  const update = ({ valueText, tone }) => {
+  const update = ({ valueText, tone, unit, name }) => {
     const nextTone = tone || 'normal'
     const c = TONE_COLORS[nextTone]
     material.color.set(c)
     ringMat.color.set(c)
     pulse.material.color.set(c)
     nodeMat.color.set(c)
-    const key = `${valueText}|${nextTone}`
+    // 单位会随平台口径变化（如渗压计 kPa → 测压管水位 m），必须参与重绘判断。
+    if (unit !== undefined) def.unit = unit
+    if (name !== undefined) def.name = name
+    const key = `${valueText}|${nextTone}|${def.unit}|${def.name}`
     if (key !== lastText) {
       lastText = key
       drawLabel(canvas, def, valueText, nextTone)

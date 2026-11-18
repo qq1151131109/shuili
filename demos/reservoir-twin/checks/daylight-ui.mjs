@@ -1,10 +1,9 @@
 // 离线检查：node checks/daylight-ui.mjs。不启动构建、服务器、浏览器或真实网络。
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
 
-const require = createRequire(new URL('../../../reference/04-frontend3d/three-vue-tres/package.json', import.meta.url))
 const compiler = require('@vue/compiler-sfc')
 const { computed, ref, watch, nextTick, effectScope } = require('vue')
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
@@ -76,7 +75,7 @@ assert.equal(weatherConditionLabel('unknown'), '天气未知')
 // 与真实监测定义核对：不改变数组或读数对象，不遗失 source。
 const definitionSource = (await read('../data/stations.js')).replace(/^import .*$/gm, '')
 const definitions = runInNewContext(`${definitionSource.replace(/^export /gm, '')}\n;STATION_DEFS`, { SCENE: { elevationToY: (value) => value, water: { riverY: -1.1 } }, terrainHeight: () => 0 })
-const readings = Object.freeze(Array.from(definitions, (station) => Object.freeze({ ...station, text: '1.00', source: '本地情景模拟（非实测）', tone: station.id === 'rain' ? 'warn' : 'normal' })))
+const readings = Object.freeze(Array.from(definitions, (station) => Object.freeze({ ...station, text: '1.00', source: '本地情景', tone: station.id === 'rain' ? 'warn' : 'normal' })))
 const stationProps = { stations: readings, selectedId: ref('').value }
 const list = setup('../components/hud/StationList.vue', stationProps, ['group', 'keyStations', 'moreStations', 'visibleStations', 'moreAlarmCount'])
 const keyIds = Array.from(list.result.visibleStations.value, (station) => station.id)
@@ -89,7 +88,7 @@ assert.deepEqual(moreIds, ['rain', 'dispRight', 'dispBench', 'out'])
 assert.equal(new Set([...keyIds, ...moreIds]).size, readings.length)
 for (const station of [...list.result.keyStations.value, ...list.result.moreStations.value]) {
     assert.strictEqual(station, readings.find((reading) => reading.id === station.id))
-    assert.equal(station.source, '本地情景模拟（非实测）')
+    assert.equal(station.source, '本地情景')
 }
 list.stop()
 // 外部场景选中“更多”测点时自动切换分组。

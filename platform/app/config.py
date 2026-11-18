@@ -5,7 +5,47 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
+
+# .env 中的占位值（与 scripts/check_external_config.py 判定一致）按未配置处理，
+# 避免模板残留让语音、GB28181、LLM 看起来"已接入"。
+_ENV_PLACEHOLDERS = ("replace", "example", "change-me", "please", "your-", "xxx", "...", "<", ">")
+
+
+def _load_env_file() -> None:
+    """加载 platform/.env；真实环境变量优先，占位值跳过。
+
+    PLATFORM_ENV_FILE 可指定其他路径；显式设为空串则完全禁用（测试用）。
+    """
+    override = os.environ.get("PLATFORM_ENV_FILE")
+    if override is not None:
+        if not override.strip():
+            return
+        path = Path(override)
+    else:
+        path = Path(__file__).resolve().parent.parent / ".env"
+    if not path.is_file():
+        return
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].strip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if not key or key in os.environ or not value:
+            continue
+        if any(marker in value.lower() for marker in _ENV_PLACEHOLDERS):
+            continue
+        os.environ[key] = value
+
+
+_load_env_file()
 
 
 def _bool(name: str, default: bool) -> bool:

@@ -42,6 +42,7 @@ from .api import (
     core,
     dam_safety,
     dambreak,
+    derived as derived_api,
     dike,
     dispatch,
     duty,
@@ -378,6 +379,7 @@ def create_app() -> FastAPI:
         termite.router,
         intrusion.router,
         dambreak.router,
+        derived_api.router,
         manual.router,
     ):
         app.include_router(router)

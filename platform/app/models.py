@@ -45,6 +45,8 @@ class Site(Base):
     total_capacity: Mapped[float | None] = mapped_column(Float)
     normal_level: Mapped[float | None] = mapped_column(Float)
     flood_limit_level: Mapped[float | None] = mapped_column(Float)
+    # 防洪高水位：防洪库容上边界；未登记时不估算防洪库容
+    flood_high_level: Mapped[float | None] = mapped_column(Float)
     design_flood_level: Mapped[float | None] = mapped_column(Float)
     check_flood_level: Mapped[float | None] = mapped_column(Float)
     dam_type: Mapped[str] = mapped_column(String(64), default="")
@@ -86,6 +88,20 @@ class Station(Base):
     section_offset_m: Mapped[float | None] = mapped_column(Float)
     # 闸孔编号（同一座泄水建筑物多孔时用于启闭顺序与操作票归属）
     gate_no: Mapped[str] = mapped_column(String(16), default="")
+    # 测压管几何：管口/管底高程，用于把渗压换算成管内水位并画测压管剖面
+    pipe_top_elevation: Mapped[float | None] = mapped_column(Float)
+    pipe_bottom_elevation: Mapped[float | None] = mapped_column(Float)
+    # 闸门几何：坎高程、门高、单孔净宽、最大开高（100% 开度对应的提升高度）
+    sill_elevation: Mapped[float | None] = mapped_column(Float)
+    gate_height_m: Mapped[float | None] = mapped_column(Float)
+    gate_width_m: Mapped[float | None] = mapped_column(Float)
+    opening_max_m: Mapped[float | None] = mapped_column(Float)
+    # 孔口流量系数：有宽度与系数时才计算单孔出流，不按开度硬拆总流量
+    gate_coefficient: Mapped[float | None] = mapped_column(Float)
+    # GNSS 变形监测网：基点（base）/监测点（monitor），监测点记录所属基点站码与天线高
+    gnss_role: Mapped[str] = mapped_column(String(16), default="")
+    gnss_base_code: Mapped[str] = mapped_column(String(64), default="")
+    antenna_height_m: Mapped[float | None] = mapped_column(Float)
     install_date: Mapped[date | None] = mapped_column(Date)
     manufacturer: Mapped[str] = mapped_column(String(128), default="")
     model: Mapped[str] = mapped_column(String(128), default="")
@@ -719,6 +735,58 @@ class DamSection(Base):
     chainage_m: Mapped[float | None] = mapped_column(Float)
     crest_elevation: Mapped[float | None] = mapped_column(Float)
     design_phreatic: Mapped[list[dict] | None] = mapped_column(JSON)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class Weir(Base):
+    """量水堰：坝后渗流量的量水建筑物几何与率定参数。
+
+    堰上水位单独建测站（metric=weir_head），流量按堰型公式由水头计算；
+    calibrated=False 表示系数未现场率定，页面上要能看出这一点。
+    """
+
+    __tablename__ = "weirs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    station_id: Mapped[int | None] = mapped_column(ForeignKey("stations.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="坝后量水堰")
+    # v90=90°三角堰；rect=矩形堰；trapezoid=梯形堰（暂不计算，返回未配置）
+    weir_type: Mapped[str] = mapped_column(String(16), default="v90")
+    crest_elevation: Mapped[float | None] = mapped_column(Float)
+    notch_width_m: Mapped[float | None] = mapped_column(Float)
+    notch_angle_deg: Mapped[float | None] = mapped_column(Float)
+    # 流量系数：三角堰 m³/s 口径（Q = C·h^2.5），矩形堰 Q = C·b·h^1.5
+    coefficient: Mapped[float | None] = mapped_column(Float)
+    calibrated: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
+
+
+class DerivedSnapshot(Base):
+    """派生量小时快照：蓄量、特征水位库容与区间库容。
+
+    派生量在请求时按当前库容曲线计算，曲线或参数一改，历史数字就会漂移；
+    小时快照把当时的计算结果固化下来，报表和历史回放优先用快照。
+    """
+
+    __tablename__ = "derived_snapshots"
+    __table_args__ = (UniqueConstraint("site_id", "ts", name="uq_derived_snapshot_site_ts"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("sites.id"), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    level: Mapped[float | None] = mapped_column(Float)
+    storage_wan_m3: Mapped[float | None] = mapped_column(Float)
+    total_capacity_wan_m3: Mapped[float | None] = mapped_column(Float)
+    storage_ratio: Mapped[float | None] = mapped_column(Float)
+    flood_limit_margin_m: Mapped[float | None] = mapped_column(Float)
+    remaining_storage_wan_m3: Mapped[float | None] = mapped_column(Float)
+    rain_capacity_mm: Mapped[float | None] = mapped_column(Float)
+    rain_capacity_pa_mm: Mapped[float | None] = mapped_column(Float)
+    reference_levels: Mapped[list | None] = mapped_column(JSON)
+    capacity_layers: Mapped[list | None] = mapped_column(JSON)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=platform_now)
 

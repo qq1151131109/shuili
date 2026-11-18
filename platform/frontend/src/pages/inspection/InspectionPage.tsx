@@ -34,7 +34,7 @@ function safeRead<T>(read: () => T, fallback: T): { value: T; error?: string } {
 
 function QueryNotice({ error, cachedAt, retry }: { error?: unknown; cachedAt?: string; retry: () => unknown }) {
   if (error) return <Alert className="inspection-query-notice" type="error" showIcon message={errorText(error)} action={<Button size="small" onClick={() => void retry()}>重试</Button>} />;
-  if (cachedAt) return <Alert className="inspection-query-notice" type="warning" showIcon message={`本机缓存 · ${cachedAt === '时间未知' ? cachedAt : formatBusinessTime(cachedAt)}，非实时数据`} action={<Button size="small" onClick={() => void retry()}>重新联网获取</Button>} />;
+  if (cachedAt) return <Alert className="inspection-query-notice" type="info" showIcon message={`本机缓存 · ${cachedAt === '时间未知' ? cachedAt : formatBusinessTime(cachedAt)}`} action={<Button size="small" onClick={() => void retry()}>重新联网获取</Button>} />;
   return null;
 }
 
@@ -121,7 +121,10 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     }
   }
 
+  // queryFn 自己负责网络失败后的本机缓存回退；断网时也必须先执行一次，不能被默认 online 模式暂停。
+  const cacheQueryOptions = { networkMode: 'offlineFirst' as const };
   const tasksQuery = useInfiniteQuery({
+    ...cacheQueryOptions,
     queryKey: ['inspection-tasks', ...scopeKey, statusesKey, mine], initialPageParam: undefined as number | undefined,
     queryFn: ({ pageParam, signal: querySignal }) => cached(
       () => api<InspectionTask[]>(`/api/inspection/tasks?${taskListParams(scope.siteId, statuses, mine, pageParam)}`, { signal: querySignal }),
@@ -137,6 +140,7 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   const tasks = useMemo(() => uniqueTasks(tasksQuery.data?.pages.map((page) => page.value) || []), [tasksQuery.data]);
   const taskId = taskParam ? requestedId : tasks[0]?.id;
   const detailQuery = useQuery({
+    ...cacheQueryOptions,
     queryKey: ['inspection-task', ...scopeKey, taskId], enabled: Boolean(taskId),
     queryFn: ({ signal: querySignal }) => cached(async () => {
       const task = await api<InspectionTask>(`/api/inspection/tasks/${taskId}`, { signal: querySignal });
@@ -146,23 +150,23 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
     (value) => ({ tasks: uniqueTasks([safeRead(() => readCache(scope), null).value?.tasks || [], [value]]) }), querySignal),
   });
   const selectedTask = detailQuery.data?.value;
-  const routesQuery = useQuery({ queryKey: ['inspection-routes', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
+  const routesQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-routes', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionRoute[]>(`/api/inspection/routes?site_id=${scope.siteId}`, { signal: querySignal }), (cache) => cache.routes,
     (routes) => ({ routes }), querySignal,
   ) });
-  const pointsQuery = useQuery({ queryKey: ['inspection-points', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
+  const pointsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-points', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionPoint[]>(`/api/inspection/points?site_id=${scope.siteId}`, { signal: querySignal }), (cache) => cache.points,
     (points) => ({ points }), querySignal,
   ) });
-  const hazardsQuery = useQuery({ queryKey: ['inspection-hazards', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
+  const hazardsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-hazards', ...scopeKey], queryFn: ({ signal: querySignal }) => cached(
     () => api<Hazard[]>(`/api/inspection/hazards?site_id=${scope.siteId}`, { signal: querySignal }), (cache) => cache.hazards,
     (hazards) => ({ hazards }), querySignal,
   ) });
-  const recordsQuery = useQuery({ queryKey: ['inspection-records', ...scopeKey, selectedTask?.id], enabled: Boolean(selectedTask), queryFn: ({ signal: querySignal }) => cached(
+  const recordsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-records', ...scopeKey, selectedTask?.id], enabled: Boolean(selectedTask), queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionRecord[]>(`/api/inspection/tasks/${selectedTask!.id}/records`, { signal: querySignal }), (cache) => cache.recordsByTask?.[String(selectedTask!.id)],
     (records) => ({ recordsByTask: { [selectedTask!.id]: records } }), querySignal,
   ) });
-  const hazardRecordsQuery = useQuery({ queryKey: ['inspection-records', ...scopeKey, hazard?.task_id], enabled: Boolean(hazard?.task_id), queryFn: ({ signal: querySignal }) => cached(
+  const hazardRecordsQuery = useQuery({ ...cacheQueryOptions, queryKey: ['inspection-records', ...scopeKey, hazard?.task_id], enabled: Boolean(hazard?.task_id), queryFn: ({ signal: querySignal }) => cached(
     () => api<InspectionRecord[]>(`/api/inspection/tasks/${hazard!.task_id}/records`, { signal: querySignal }), (cache) => cache.recordsByTask?.[String(hazard!.task_id)],
     (records) => ({ recordsByTask: { [hazard!.task_id!]: records } }), querySignal,
   ) });
@@ -371,7 +375,6 @@ function InspectionWorkbench({ scope }: { scope: InspectionScope }) {
   return (
     <div className="page-wrap inspection-workbench inspection-density">
       <PageHeader title="巡检工作台" description="按任务巡查点位，记录照片与定位，跟进异常和隐患闭环" extra={<Space wrap><Tag color={online ? 'success' : 'warning'}>{online ? '在线' : '离线'}</Tag>{canManage && <Button onClick={() => navigate('/inspection/setup')}>巡检配置</Button>}<Button icon={<SyncOutlined />} loading={syncing} disabled={!canOperate || !queue.length || !online || Boolean(storageReadError)} onClick={() => void sync()}>同步我的记录（{queue.length}）</Button></Space>} />
-      {!online && <Alert className="section-row" type="warning" showIcon message="当前离线；仅展示当前账号、当前水库可确认归属的本机缓存。待同步不计入完成进度。" />}
       {(storageReadError || savedDraftRead.error) && <Alert className="section-row" type="error" showIcon message={`本机数据读取失败：${storageReadError || savedDraftRead.error}。原始数据已保留，未重置或覆盖。`} action={<Button size="small" onClick={bumpQueue}>重试读取</Button>} />}
       {draftWarning && <Alert type="warning" showIcon message={draftWarning} />}
       <div className="inspection-main-grid section-row">

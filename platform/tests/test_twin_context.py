@@ -35,7 +35,7 @@ def test_twin_context_returns_history_levels_and_derived(client, admin_headers, 
     assert derived["storage_wan_m3"] is not None
     assert derived["flood_limit_margin_m"] is not None
     assert derived["rain_capacity_method"] == "库容曲线"
-    assert "不得作为调度依据" in derived["note"]
+    assert "概化估算" in derived["note"]
 
     # 特征水位逐级库容：水位弹窗的数据源，按水位升序且含汛限
     refs = derived["reference_levels"]
@@ -104,7 +104,7 @@ def test_twin_context_carries_phreatic_sections(client, admin_headers, site_id):
         assert point["water_elevation"] is not None
         assert point["design_elevation"] is not None
         assert point["delta_m"] is not None
-    assert "不得作为安全评价依据" in safety["note"]
+    assert "浸润线由同一断面渗压计" in safety["note"]
 
 
 def test_twin_context_objects_are_located(client, admin_headers, site_id):
@@ -121,7 +121,7 @@ def test_twin_context_objects_are_located(client, admin_headers, site_id):
 def test_twin_context_forecast_is_explicit_when_missing(client, admin_headers, site_id):
     data = client.get(f"/api/twin/context?site_id={site_id}", headers=admin_headers).json()
     forecast = data["forecast"]
-    assert "不得作为调度依据" in forecast["note"]
+    assert "仅展示最近一次预报留痕" in forecast["note"]
     if not forecast["available"]:
         assert forecast["reason"]
         assert forecast["predicted"] == []
@@ -205,7 +205,7 @@ def test_twin_context_inspection_and_dispatch(client, admin_headers, site_id):
     assert isinstance(inspection["hazards"], list)
     assert isinstance(inspection["points"], list)
     assert isinstance(inspection["track"], list)
-    assert "示意配准" in inspection["note"]
+    assert "经纬度配准" in inspection["note"]
     for hazard in inspection["hazards"]:
         assert hazard["title"] and hazard["severity"] and hazard["status"]
         assert hazard["status"] in {"open", "rectifying"}
@@ -321,7 +321,7 @@ def test_twin_scenarios_endpoint(client, admin_headers, site_id):
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["generated_at"]
-    assert "不得作为调度依据" in body["note"]
+    assert "情景对比只改雨量总量" in body["note"]
     if body["available"]:
         assert [item["key"] for item in body["scenarios"]] == ["forecast", "wetter", "drier"]
         assert all(item["rain_multiplier"] > 0 for item in body["scenarios"])

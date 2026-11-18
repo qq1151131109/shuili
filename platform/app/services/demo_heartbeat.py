@@ -19,8 +19,9 @@ from sqlalchemy.orm import Session
 
 from ..config import platform_now, settings
 from ..models import Measurement, RainfallForecast, Site, Station
-from .demo_values import is_demo_site, value_for
+from .demo_values import gnss_components, gnss_resultant, is_demo_site, value_for
 from .rainfall_forecast import seed_demo_forecast
+from .snapshot import capture as capture_snapshot
 
 MAX_BACKFILL_HOURS = 6
 FORECAST_REFRESH_HOURS = 2
@@ -58,6 +59,39 @@ def tick(db: Session) -> int:
                 cursor = max(last_ts, cutoff - timedelta(hours=MAX_BACKFILL_HOURS))
             cursor += timedelta(minutes=interval)
             while cursor <= cutoff:
+                # GNSS 监测点按三分量补齐，合位移由分量合成，避免标量与分量不一致。
+                components = gnss_components(station.code, cursor) if (station.gnss_role or "") == "monitor" else None
+                if components is not None:
+                    for metric, component_value in components.items():
+                        db.add(
+                            Measurement(
+                                site_id=site.id,
+                                station_id=station.id,
+                                metric=metric,
+                                ts=cursor,
+                                value=component_value,
+                                quality="ok",
+                                source="demo-heartbeat",
+                                raw={"protocol": "demo-heartbeat", "note": "演示数据自动补齐，非现场原始帧"},
+                            )
+                        )
+                        written += 1
+                    db.add(
+                        Measurement(
+                            site_id=site.id,
+                            station_id=station.id,
+                            metric="displacement",
+                            ts=cursor,
+                            value=gnss_resultant(components),
+                            quality="ok",
+                            source="demo-heartbeat",
+                            raw={"protocol": "demo-heartbeat", "note": "演示数据自动补齐，非现场原始帧"},
+                        )
+                    )
+                    written += 1
+                    newest = cursor
+                    cursor += timedelta(minutes=interval)
+                    continue
                 value = value_for(station.code, cursor, last=False)
                 if value is not None:
                     db.add(
@@ -81,6 +115,9 @@ def tick(db: Session) -> int:
             # 不能把 last_seen_at 往回调：取已有最新观测与本次补齐时段的较大者
             station.status = "online"
             station.last_seen_at = max(item for item in (newest, cutoff) if item is not None)
+
+        # 每小时固化一次派生量，历史回放与报表不随曲线修改漂移。
+        capture_snapshot(db, site)
 
         latest_demo = db.scalar(
             select(func.max(RainfallForecast.issued_at)).where(

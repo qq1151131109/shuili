@@ -478,7 +478,6 @@ export function OperationsPage() {
                     { title: '率定', dataIndex: 'calibrated', render: (v: boolean) => <Tag color={v ? 'success' : 'warning'}>{v ? '已率定' : '未率定'}</Tag> },
                     { title: '说明', dataIndex: 'note', render: (v) => v || '—' },
                   ]} />
-                  <Alert className="boundary-note" type="warning" showIcon message="未率定曲线只能用于演示或趋势参考，不得用于水资源计量或调度决策。" />
                 </Card>
               </Space>,
             },

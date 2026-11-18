@@ -113,7 +113,7 @@ export function IntrusionPage() {
     <div className="page-wrap">
       <PageHeader
         title="入侵检测告警"
-        description="视频智能分析的人员闯入、越界与徘徊告警；未接入时只接收视频平台推送或现场人工上报，平台不生成模拟告警。"
+        description="视频智能分析的人员闯入、越界与徘徊告警；未接入时只接收视频平台推送或现场人工上报。"
         extra={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => { form.resetFields(); form.setFieldsValue({ event_type: 'intrusion', occurred_at: dayjs() }); setOpen(true); }} disabled={!canHandle}>
             人工上报
@@ -186,7 +186,7 @@ export function IntrusionPage() {
             },
           ]}
         />
-        <Typography.Paragraph type="secondary" className="intrusion-note">{body?.note || '平台不生成模拟告警。'}</Typography.Paragraph>
+        {body?.note ? <Typography.Paragraph type="secondary" className="intrusion-note">{body.note}</Typography.Paragraph> : null}
       </Card>
 
       <Modal open={open} title="人工上报入侵事件" okText="保存" cancelText="取消" confirmLoading={create.isPending}

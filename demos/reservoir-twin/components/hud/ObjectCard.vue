@@ -3,7 +3,7 @@
         <div class="rt-panel-head">
             <div>
                 <h2 id="rt-object-title">{{ kindLabel }}</h2>
-                <p>业务对象 · 三维位置按站址配准示意</p>
+                <p>业务对象</p>
             </div>
             <button type="button" class="rt-btn" aria-label="关闭业务对象" @click="$emit('close')">关闭</button>
         </div>
@@ -18,7 +18,6 @@
                 <div v-if="object.last_status"><dt>巡检结果</dt><dd>{{ object.last_status }}</dd></div>
                 <div><dt>坐标</dt><dd>{{ coords }}</dd></div>
             </dl>
-            <p class="rt-object-note">对象来自平台台账，坐标经站址配准后落到示意场景；不代表现场测绘位置。</p>
         </div>
     </section>
 </template>

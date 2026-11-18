@@ -287,7 +287,6 @@ function AlarmDetail({ siteId, id, stations, manageable, canAck, busyIds, operat
         <Descriptions.Item label="升级次数">{alarm.escalation_count || 0}</Descriptions.Item>
         <Descriptions.Item label="关联巡检">{taskId ? <Link to={`/inspection?task_id=${taskId}`}>任务 #{taskId}</Link> : '关联任务暂未查询，点击“转巡检”可查找或创建任务'}</Descriptions.Item>
       </Descriptions>
-      {alarm.projected_value != null && <Alert type="warning" showIcon message="非专业洪水预报，不得作为调度依据" />}
       <Typography.Title level={5}>规则条件</Typography.Title>
       <QueryFailure label="规则条件查询" query={rule} />
       <Typography.Paragraph>{matchedRule ? `${matchedRule.name}：${describeRule(matchedRule, unit)}（当前规则配置，非触发时快照）` : rule.isLoading ? '正在查询规则…' : rule.isError ? '规则条件未能加载' : '关联规则不存在或未提供规则信息'}</Typography.Paragraph>

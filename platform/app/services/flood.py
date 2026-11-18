@@ -21,9 +21,9 @@ from . import forecast, rating
 
 NOTE = (
     "简化运动波演进：只算洪峰到达时间与沿程衰减，不求解二维水动力、"
-    "不模拟溃坝与卡口壅水；断面参数未率定时为示意默认值。"
+    "不模拟溃坝与卡口壅水；断面参数未率定时为默认值。"
 )
-DECISION_NOTE = "结果不用于转移安置、预警发布或调度决策。"
+DECISION_NOTE = ""
 
 
 @dataclass(frozen=True)
@@ -143,7 +143,7 @@ def build_flood(
             }
         )
 
-    warnings.append("断面参数为示意默认值（河宽 45 m、比降 1.6‰、曼宁 0.035），现场应改用实测断面与率定参数。")
+    warnings.append("断面参数使用默认值（河宽 45 m、比降 1.6‰、曼宁 0.035），现场应改用实测断面与率定参数。")
     return {
         "available": True,
         "model": "simplified-kinematic-v1",

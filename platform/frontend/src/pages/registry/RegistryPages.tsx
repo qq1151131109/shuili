@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, jsonBody } from '../../api/client';
 import { PageHeader } from '../../components/PageChrome';
+import { CapacityProfile } from './CapacityProfile';
 import { useAuth } from '../../auth/AuthProvider';
 import { useSite } from '../../sites/SiteProvider';
 import type { SafetyAppraisal, Site } from '../../types/api';
@@ -209,7 +210,7 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
   const rain = capacity.data?.rain_capacity;
   const current = capacity.data?.current_level ?? null;
   const points = curve?.points || [];
-  const sourceLabel = curve?.source === 'demo' ? '演示概化曲线' : curve?.source === 'design' ? '设计成果' : '人工录入';
+  const sourceLabel = curve?.source === 'demo' ? '概化曲线' : curve?.source === 'design' ? '设计成果' : '人工录入';
 
   function openEditor() {
     form.setFieldsValue({
@@ -240,12 +241,32 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
     { key: 'dead', label: '死水位', level: site?.dead_level ?? null, reference: null as number | null },
     { key: 'normal', label: '正常蓄水位', level: site?.normal_level ?? null, reference: site?.total_capacity ?? null },
     { key: 'flood', label: '汛限水位', level: site?.flood_limit_level ?? null, reference: null as number | null },
+    { key: 'flood_high', label: '防洪高水位', level: site?.flood_high_level ?? null, reference: null as number | null },
     { key: 'crest', label: '坝顶高程', level: site?.crest_elevation ?? null, reference: null as number | null },
   ].filter((row) => row.level != null).map((row) => {
     const storage = storageAtLevel(points, row.level as number);
     const diffPct = storage != null && row.reference ? ((storage - row.reference) / row.reference) * 100 : null;
     return { ...row, storage, diffPct };
   });
+
+  // 区间库容：两端都有曲线值才算，缺特征水位或曲线时显示"—"，不按经验估算。
+  const layerVolume = (low: number | null | undefined, high: number | null | undefined) => {
+    if (low == null || high == null) return null;
+    const lowStorage = storageAtLevel(points, low);
+    const highStorage = storageAtLevel(points, high);
+    if (lowStorage == null || highStorage == null) return null;
+    return highStorage - lowStorage;
+  };
+  const layerRows = [
+    { key: 'dead', label: '死库容', value: site?.dead_level != null ? storageAtLevel(points, site.dead_level) : null },
+    { key: 'utilization', label: '兴利库容', value: layerVolume(site?.dead_level, site?.normal_level) },
+    { key: 'flood', label: '防洪库容', value: layerVolume(site?.flood_limit_level, site?.flood_high_level) },
+    { key: 'regulation', label: '调洪库容', value: layerVolume(site?.flood_limit_level, site?.check_flood_level) },
+  ];
+  const normalStorage = site?.normal_level != null ? storageAtLevel(points, site.normal_level) : null;
+  const currentVsNormal = rain?.current_storage_wan_m3 != null && normalStorage != null
+    ? rain.current_storage_wan_m3 - normalStorage
+    : null;
   const dischargeLevels = [
     { label: '正常蓄水位', level: site?.normal_level ?? null },
     { label: '汛限水位', level: site?.flood_limit_level ?? null },
@@ -280,12 +301,12 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
         <Space wrap style={{ marginBottom: 12 }}>
           <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
           {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
-          <Typography.Text type="secondary">水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。</Typography.Text>
+          <Typography.Text type="secondary">水位—面积—库容关系。</Typography.Text>
         </Space>
       ) : (
         <PageHeader
           title="库容曲线"
-          description="水位—面积—库容关系；未率定曲线只用于估算，不作为调度依据。"
+          description="水位—面积—库容关系。"
           extra={<Space wrap>
             <Button onClick={() => navigate('/forecast/capacity')}>纳雨能力</Button>
             {canEdit && <Button type="primary" icon={<EditOutlined />} onClick={openEditor}>{curve ? '编辑曲线' : '录入曲线'}</Button>}
@@ -307,6 +328,33 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
             <Col xs={12} xl={5}><Card size="small"><Statistic title="剩余可用库容" value={rain?.remaining_storage_wan_m3 != null ? formatValue(rain.remaining_storage_wan_m3, 1, '万m³') : '—'} /></Card></Col>
             <Col xs={12} xl={4}><Card size="small"><Statistic title="曲线点" value={points.length} suffix="个" /></Card></Col>
           </Row>
+          <Card size="small" title="特征水位剖面（示意）" className="section-row">
+            <CapacityProfile
+              site={site}
+              current={current}
+              points={points}
+              layers={layerRows}
+              currentStorage={rain?.current_storage_wan_m3 ?? null}
+              normalStorage={normalStorage}
+            />
+          </Card>
+          <Card size="small" title="特征水位与区间库容" className="section-row">
+            <Row gutter={[12, 12]}>
+              {layerRows.map((row) => (
+                <Col xs={12} xl={6} key={row.key}>
+                  <Statistic
+                    title={row.label}
+                    value={row.value != null ? formatValue(row.value, 1, '万m³') : '未配置'}
+                    valueStyle={row.value == null ? { fontSize: 18, color: '#8c8c8c' } : undefined}
+                  />
+                </Col>
+              ))}
+            </Row>
+            <Typography.Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
+              区间库容按库容曲线内插/外推；缺特征水位或曲线点时不估算。
+              {currentVsNormal != null && ` 当前蓄量与正常蓄水位库容差 ${currentVsNormal >= 0 ? '+' : '−'}${Math.abs(currentVsNormal).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万m³。`}
+            </Typography.Paragraph>
+          </Card>
           <Card
             size="small"
             title={curve.name}
@@ -376,7 +424,6 @@ export function CapacityPage({ embedded = false }: { embedded?: boolean } = {}) 
                         { title: '出库流量', dataIndex: 'outflow', render: (value) => value == null ? '不在适用范围内' : formatValue(value, 2, 'm³/s') },
                       ]}
                     />
-                    {!discharge.data.curve.calibrated && <Typography.Paragraph type="secondary" className="vg-note">未率定曲线只用于功能演示，不得用于计量或调度。</Typography.Paragraph>}
                   </>
                 )}
               </Card>

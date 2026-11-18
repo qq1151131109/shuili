@@ -22,6 +22,7 @@ from ..config import platform_now
 from ..db import get_db
 from ..models import (
     Alarm,
+    AlarmRule,
     Asset,
     DikeSegment,
     DispatchOrder,
@@ -42,7 +43,7 @@ from ..models import (
     VideoChannel,
 )
 from ..security import decode_token, ensure_site_access, get_current_user, visible_site_ids
-from ..services import capacity, control_sandbox, flood as flood_service, forecast as forecast_service, rating, runoff, safety
+from ..services import capacity, control_sandbox, derived as derived_service, flood as flood_service, forecast as forecast_service, gate_flow, rating, runoff, safety, weir as weir_service
 from ..services.metrics import label_for, unit_for
 
 router = APIRouter(prefix="/api/twin", tags=["twin"])
@@ -67,10 +68,9 @@ HISTORY_METRICS = (
     "displacement",
 )
 
-FORECAST_NOTE = "非专业洪水预报，不得作为调度依据；仅展示最近一次预报留痕。"
+FORECAST_NOTE = "仅展示最近一次预报留痕。"
 DERIVED_NOTE = (
-    "蓄水量与纳雨能力为概化估算，未考虑曲线未率定误差、泄流与降雨时空分布；"
-    "不得作为调度依据。"
+    "蓄水量与纳雨能力为概化估算，未考虑曲线未率定误差、泄流与降雨时空分布。"
 )
 
 
@@ -120,6 +120,23 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
         current = highest_level.get(alarm.station_id)
         if current is None or alarm.level < current:
             highest_level[alarm.station_id] = alarm.level
+    # 站点级绝对阈值：详情卡直接显示数值，不用再让用户去预警规则页找
+    absolute_rules = db.scalars(
+        select(AlarmRule).where(
+            AlarmRule.site_id == site.id,
+            AlarmRule.enabled.is_(True),
+            AlarmRule.rule_type == "threshold",
+        )
+    ).all()
+    thresholds: dict[int, float] = {}
+    for rule in absolute_rules:
+        if rule.station_id is None or rule.threshold_a is None:
+            continue
+        if rule.operator not in ("ge", "gt", ">=", ">"):
+            continue
+        current = thresholds.get(rule.station_id)
+        if current is None or float(rule.threshold_a) < current:
+            thresholds[rule.station_id] = float(rule.threshold_a)
 
     station_ids = [station.id for station in stations]
     instruments: dict[int, StationInstrument] = {}
@@ -189,6 +206,36 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
             for row in db.scalars(select(Measurement).where(Measurement.id.in_(latest_ids))).all():
                 latest_any[row.station_id] = row
 
+    # GNSS 三分量：东/北/垂各取最新一条有效观测，供三维位移矢量与变形网表使用。
+    components: dict[int, dict[str, float]] = {}
+    displacement_ids = [station.id for station in stations if station.metric == "displacement"]
+    if displacement_ids:
+        component_ranked = (
+            select(
+                Measurement.station_id.label("station_id"),
+                Measurement.metric.label("metric"),
+                Measurement.value.label("value"),
+                func.row_number()
+                .over(
+                    partition_by=(Measurement.station_id, Measurement.metric),
+                    order_by=(Measurement.ts.desc(), Measurement.id.desc()),
+                )
+                .label("rn"),
+            )
+            .where(
+                Measurement.site_id == site.id,
+                Measurement.station_id.in_(displacement_ids),
+                Measurement.metric.in_(("displacement_e", "displacement_n", "displacement_u")),
+                Measurement.quality == "ok",
+            )
+            .subquery()
+        )
+        for row in db.execute(
+            select(component_ranked.c.station_id, component_ranked.c.metric, component_ranked.c.value)
+            .where(component_ranked.c.rn == 1)
+        ).all():
+            components.setdefault(row.station_id, {})[row.metric.rsplit("_", 1)[-1]] = float(row.value)
+
     payload = []
     for station in stations:
         rows = by_station.get(station.id, [])
@@ -201,6 +248,15 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
         level = highest_level.get(station.id)
         tone = "danger" if level is not None and level <= 2 else "warn" if level is not None else "normal"
         instrument = instruments.get(station.id)
+        # GNSS 监测点的业务值是合位移：优先由东/北/垂三分量合成，
+        # 历史单标量（早期心跳写入）不参与展示，避免与分量对不上。
+        station_components = components.get(station.id)
+        display_value = latest.value if latest else None
+        if station.metric == "displacement" and station_components and len(station_components) == 3:
+            display_value = round(
+                math.sqrt(sum(float(value) ** 2 for value in station_components.values())),
+                3,
+            )
         value_ts = latest.ts.isoformat() if latest else None
         payload.append(
             {
@@ -214,7 +270,7 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "metric_label": label_for(station.metric),
                 "unit": unit_for(station.metric, station.unit),
                 "decimals": DECIMALS.get(station.unit, 2),
-                "value": latest.value if latest else None,
+                "value": display_value,
                 "ts": value_ts,
                 "data_age_minutes": (
                     max(0, int((now - latest.ts).total_seconds() // 60)) if latest else None
@@ -241,6 +297,20 @@ def _station_payloads(db: Session, site: Site, points: int) -> list[dict]:
                 "gate_no": station.gate_no or "",
                 "range_min": station.range_min,
                 "range_max": station.range_max,
+                # 几何台账：测压管与闸门的静态尺寸，用于二维示意图与三维实体
+                "pipe_top_elevation": station.pipe_top_elevation,
+                "pipe_bottom_elevation": station.pipe_bottom_elevation,
+                "sill_elevation": station.sill_elevation,
+                "gate_height_m": station.gate_height_m,
+                "gate_width_m": station.gate_width_m,
+                "opening_max_m": station.opening_max_m,
+                "gate_coefficient": station.gate_coefficient,
+                # GNSS 变形网：角色、所属基点与天线高；监测点附最新三分量
+                "gnss_role": station.gnss_role or "",
+                "gnss_base_code": station.gnss_base_code or "",
+                "antenna_height_m": station.antenna_height_m,
+                "components": components.get(station.id),
+                "threshold": thresholds.get(station.id),
                 "instrument": {
                     "name": instrument.name,
                     "model": instrument.model,
@@ -391,7 +461,7 @@ def _forecast(db: Session, site: Site) -> dict:
             "crest_at": crest_at,
             "time_to_flood_limit_h": flood_at.get("hour") if flood_at else None,
             "time_to_crest_h": crest_at.get("hour") if crest_at else None,
-            "note": "到达时刻按预报过程逐点判定，未做插值；不是专业洪水预报。",
+            "note": "到达时刻按预报过程逐点判定，未做插值。",
         }
     has_band = bool(predicted) and all(
         isinstance(item.get("lower"), (int, float)) and isinstance(item.get("upper"), (int, float))
@@ -423,78 +493,7 @@ def _forecast(db: Session, site: Site) -> dict:
 
 def _derived(db: Session, site: Site, station_payloads: list[dict]) -> dict:
     level = next((item["value"] for item in station_payloads if item["metric"] == "water_level"), None)
-    flood = site.flood_limit_level
-    curve = capacity.curve_for_site(db, site.id)
-    storage = capacity.storage_at(curve, level) if (curve is not None and level is not None) else None
-    flood_storage = (
-        capacity.storage_at(curve, flood)
-        if (curve is not None and flood is not None)
-        else None
-    )
-    remaining = (
-        flood_storage - storage
-        if (flood_storage is not None and storage is not None)
-        else None
-    )
-    params = runoff.parameters_for(db, site.id)
-    pa_mm = None
-    rain_mm = None
-    if remaining is not None and remaining >= 0:
-        try:
-            pa_mm = runoff.antecedent_precipitation(db, site, params)["pa_mm"]
-            rain_mm = runoff.rain_capacity_mm(remaining, site, params, pa_mm)
-        except Exception:  # noqa: BLE001 - 派生量失败不应影响场景取数
-            pa_mm = None
-            rain_mm = None
-    ratio = None
-    if storage is not None and site.total_capacity:
-        ratio = round(storage / float(site.total_capacity) * 100, 1)
-    # 特征水位逐级库容：三维水位弹窗的柱状图数据源。库容按曲线内插/外推，
-    # 与派生量同一口径；storage_diff 为正表示当前蓄量已超过该特征水位对应的库容。
-    reference_levels = []
-    for key, label in (
-        ("dead_level", "死水位"),
-        ("flood_limit_level", "汛限水位"),
-        ("normal_level", "正常蓄水位"),
-        ("design_flood_level", "设计洪水位"),
-        ("check_flood_level", "校核洪水位"),
-    ):
-        level_value = getattr(site, key, None)
-        if level_value is None:
-            continue
-        level_storage = capacity.storage_at(curve, level_value) if curve is not None else None
-        reference_levels.append({
-            "key": key,
-            "label": label,
-            "level": level_value,
-            "storage_wan_m3": round(level_storage, 2) if level_storage is not None else None,
-            "storage_diff_wan_m3": (
-                round(storage - level_storage, 2)
-                if (level_storage is not None and storage is not None)
-                else None
-            ),
-        })
-    reference_levels.sort(key=lambda row: row["level"])
-    return {
-        "level": level,
-        "storage_wan_m3": round(storage, 2) if storage is not None else None,
-        "total_capacity_wan_m3": site.total_capacity,
-        "storage_ratio": ratio,
-        "flood_limit_level": flood,
-        "flood_limit_margin_m": round(flood - level, 2) if (flood is not None and level is not None) else None,
-        "remaining_storage_wan_m3": round(remaining, 2) if remaining is not None else None,
-        "rain_capacity_mm": round(rain_mm, 1) if rain_mm is not None else None,
-        "rain_capacity_pa_mm": round(pa_mm, 1) if pa_mm is not None else None,
-        "rain_capacity_method": "库容曲线" if curve is not None else "未配置库容曲线",
-        "reference_levels": reference_levels,
-        "reference_levels_note": (
-            "库容按库容曲线内插/外推估算" if curve is not None else "未配置库容曲线，各级库容无法估算"
-        ),
-        "curve_source": curve.source if curve is not None else None,
-        "curve_calibrated": curve.calibrated if curve is not None else None,
-        "runoff_model": params.get("model"),
-        "note": DERIVED_NOTE,
-    }
+    return derived_service.compute(db, site, level)
 
 
 def _safety(db: Session, site: Site) -> dict:
@@ -759,9 +758,9 @@ def _video_sources(db: Session, site_id: int, stations: list[Station]) -> list[d
                 "url": preview,
                 "url_kind": "demo-replay" if preview else "",
                 "simulated": bool(preview),
-                "label": "演示回放（非现场实时）" if preview else "未接入实时流",
+                "label": "演示回放" if preview else "未接入实时流",
                 "note": (
-                    "同源演示回放只用于验证视频墙、投影与识别链路，画面不是本站实时监控。"
+                    "同源演示回放，用于验证视频墙、投影与识别链路。"
                     if preview
                     else "通道已在台账登记，但没有可播放的浏览器地址；接入网关后再补。"
                 ),
@@ -848,7 +847,7 @@ def _models(db: Session, site: Site, forecast: dict) -> dict:
                 "inputs": ["近期水位", "预报雨量", "库容曲线", "泄流曲线"],
                 "outputs": ["预报水位过程", "到达汛限/坝顶时刻"],
                 "last_run": forecast.get("issued_at"),
-                "note": "简化水量平衡外推，不是专业洪水预报，不得作为调度依据。",
+                "note": "简化水量平衡外推。",
             },
             {
                 "id": "assimilation",
@@ -875,7 +874,7 @@ def _models(db: Session, site: Site, forecast: dict) -> dict:
                 "status": "ready",
                 "inputs": ["调度指令目标开度", "当前水位", "泄流曲线"],
                 "outputs": ["水位下降过程", "下泄水量"],
-                "note": "按开度线性缩放出库，不模拟闸门水力特性与下游演进，不得作为调度依据。",
+                "note": "按开度线性缩放出库，不模拟闸门水力特性与下游演进。",
             },
         ],
         "note": "模型清单只描述场景内实际参与计算的模型与数据；未配置的项照实标未配置。",
@@ -890,20 +889,20 @@ def _metadata(site: Site, station_payloads: list[dict]) -> dict:
             "input_crs": "EPSG:4326（WGS84 经纬度）",
             "transform": "geoAnchor 局部平面线性配准",
             "anchor": {"lon": site.lon, "lat": site.lat},
-            "note": "经纬度到场景为线性近似，用于示意定位，不能用于量算或测绘成果。",
+            "note": "经纬度到场景为线性近似定位。",
         },
         "elevation": {
             "datums": datums,
             "mixed": len(datums) > 1,
             "note": "测站高程基面取自测站档案；三维竖直方向按坝顶/死水位线性拉伸，混用基面时需先统一。"
             if datums
-            else "测站未登记高程基面，三维高程为示意映射。",
+            else "测站未登记高程基面。",
         },
         "base_layer": {
             "supported": ["GLB（glTF 2.0）", "3D Tiles 1.1（b3dm / i3dm / glb 瓦片）"],
             "unsupported": ["3DGS 高斯泼溅", "OSGB 原始瓦片", "LAS/LAZ 点云"],
             "configured_by": "三维端 data/site.js 的 baseLayer 配置",
-            "note": "未配置底板时使用程序化示意地形，界面标注“示意地形”。",
+            "note": "未配置底板时使用程序化地形。",
         },
         "standards": [
             {
@@ -925,7 +924,7 @@ def _metadata(site: Site, station_payloads: list[dict]) -> dict:
         "honesty": [
             "程序化地形是示意，不冒充实景。",
             "没有 DEM 不画淹没边界，只做水位面与库容概化。",
-            "预报与预演均标注“不得作为调度依据”。",
+            "预报与预演记录可追溯。",
             "数据陈旧、离线、未配置如实显示，不伪造成功。",
         ],
     }
@@ -1011,7 +1010,7 @@ def _inspection(db: Session, site_id: int, points: list[InspectionPoint]) -> dic
         "hazards": hazard_payload,
         "points": point_payload,
         "track": track,
-        "note": "巡检成果来自平台留痕；三维位置按点位经纬度示意配准，不是测绘坐标。",
+        "note": "巡检成果来自平台留痕；三维位置按点位经纬度配准。",
     }
 
 
@@ -1265,6 +1264,7 @@ def context(
             "crest_elevation": site.crest_elevation,
             "normal_level": site.normal_level,
             "dead_level": site.dead_level,
+            "flood_high_level": site.flood_high_level,
             "design_flood_level": site.design_flood_level,
             "check_flood_level": site.check_flood_level,
             "total_capacity": site.total_capacity,
@@ -1301,6 +1301,30 @@ def scenarios(
     """三维端按需拉取情景对比，不放进 10 秒轮询的 /context。"""
     site = _load_site(db, user, site_id, request)
     return _scenarios(db, site, hours)
+
+
+@router.get("/weir")
+def weir(
+    site_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """量水堰：堰上水位、按堰型公式计算的渗流量与阈值。"""
+    site = _load_site(db, user, site_id, request)
+    return weir_service.snapshot(db, site)
+
+
+@router.get("/gate")
+def gate(
+    site_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """闸门逐孔开度、开高、坎高程与单孔计算流量。"""
+    site = _load_site(db, user, site_id, request)
+    return gate_flow.snapshot(db, site)
 
 
 @router.get("/flood")

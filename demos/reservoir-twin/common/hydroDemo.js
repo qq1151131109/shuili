@@ -2,7 +2,7 @@ import { advanceTailwater, advanceWaterBalance, RESERVOIR, SCENARIO_DEFAULTS, TA
 
 // 本地简化演示，非实测、非调度；雨强 mm/h、累计雨量 mm、流量 m³/s。
 // 不读取天气服务。1 实际秒 = 300 情景秒，纯模型不创建 timer。
-const SOURCE = '本地简化水文演示（非实测、非调度依据）'
+const SOURCE = '本地水文情景'
 const RATE = 300
 const TICK = 1 / 60 // 5 情景秒；固定网格，部分步重算保证分帧/大 dt 一致。
 const DURATIONS = { rain: 30, release: 40, full: 75 }

@@ -20,7 +20,7 @@ from . import balance, capacity, forecast, rating
 
 NOTE = (
     "沙盘按分钟推进水量平衡并做比例积分控制，未模拟闸门水力特性、下游演进与调度规则；"
-    "不生成指令、不写库、不下发，结果不得作为调度依据。"
+    "不生成指令、不写库、不下发。"
 )
 KP = 40.0  # %/m
 KI = 0.6  # %/(m·min)
@@ -224,5 +224,5 @@ def rehearse(
         },
         "warnings": warnings,
         "note": NOTE,
-        "decision_note": "沙盘演练不生成调度指令，不下发闸门，不作为调度依据。",
+        "decision_note": "沙盘演练不生成调度指令，不下发闸门。",
     }

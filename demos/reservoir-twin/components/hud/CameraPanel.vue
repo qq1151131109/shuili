@@ -11,7 +11,6 @@
                 </select>
             </label>
             <p class="rt-camera-state" data-testid="camera-status">{{ cameraInfo.message }}</p>
-            <p v-if="selectedCamera?.simulated" class="rt-camera-sim" data-testid="camera-simulated">模拟/回放源 · {{ selectedCamera.simulatedNote || '不是本站实时监控画面' }}</p>
             <p class="rt-camera-source">流来源：{{ selectedCamera?.sourceLabel || '未配置' }}</p>
             <p v-if="selectedCamera?.observedAt" class="rt-camera-source">采集时间：{{ selectedCamera.observedAt }}</p>
             <button type="button" class="rt-btn" data-testid="open-camera" @click="openCamera">{{ cameraInfo.url ? '打开视频' : '查看接入说明' }}</button>
@@ -48,7 +47,7 @@
                 <p class="rt-camera-note">{{ gaugeNote }}</p>
             </section>
 
-            <p class="rt-camera-note">场景水尺为示意读尺，与真实视频相互独立。</p>
+            <p class="rt-camera-note">场景水尺与真实视频相互独立。</p>
         </div>
         <dialog ref="dialogElement" class="rt-camera-dialog" data-testid="camera-dialog" aria-labelledby="rt-camera-dialog-title" @cancel.prevent="closeCamera" @close="stopVideo">
             <div class="rt-camera-dialog-head">
@@ -57,7 +56,6 @@
             </div>
             <template v-if="isOpen">
                 <video v-if="cameraInfo.url" ref="videoElement" class="rt-camera-video" controls playsinline preload="none" muted aria-label="现场视频，使用播放控件手动播放" @error="onVideoError" />
-                <p v-if="selectedCamera?.simulated" class="rt-camera-sim" data-testid="camera-dialog-simulated">模拟/回放源 · {{ selectedCamera.simulatedNote || '不是本站实时监控画面' }}；仅用于验证播放、投影与识别链路。</p>
                 <p class="rt-camera-message" role="status">{{ playbackMessage }}</p>
                 <p class="rt-camera-source">流来源：{{ selectedCamera?.sourceLabel || '未配置' }}</p>
                 <p v-if="selectedCamera?.observedAt" class="rt-camera-source">采集时间：{{ selectedCamera.observedAt }}</p>
@@ -84,7 +82,7 @@ const channelNotice = ref('')
 function channelLabel(channel) {
     // 台账状态是通道自己的；能不能出画面取决于有没有匹配到已配置（含回放）的摄像机。
     const camera = props.cameras.find((item) => item.id && channel?.code && String(item.id) === String(channel.code))
-    if (camera?.url) return camera.simulated ? '演示回放' : '可播放'
+    if (camera?.url) return '可播放'
     const map = { online: '在线 · 未配流', offline: '离线', frozen: '冻结', not_configured: '未接入' }
     return map[channel?.status] || channel?.status || '未接入'
 }
@@ -93,9 +91,9 @@ function formatLevel(value, unit) {
     return `${Number(value).toFixed(2)} ${unit || ''}`.trim()
 }
 const gaugeNote = computed(() => {
-    if (!props.gaugeRows.length) return '未配置视频水尺时，不显示对照读数，也不使用模拟值补位。'
+    if (!props.gaugeRows.length) return '未配置视频水尺时，不显示对照读数。'
     if (props.gaugeRows.some((row) => row.isSample)) {
-        return '含离线样例读数：样例只用于演示识别链路，不代表现场水位，也不写入监测主链。'
+        return '含离线样例读数：样例不写入监测主链。'
     }
     return '视频读数仅在标定已配置/已比测时换算为水位；差值只供人工对照，不写入监测主链。'
 })
@@ -180,7 +178,7 @@ async function openCamera() {
     playbackMessage.value = '已打开视频源 · 请手动播放；是否可用取决于源服务与浏览器编码支持。默认静音。'
 }
 function onVideoError() {
-    playbackMessage.value = '视频未能播放，请检查源服务、访问权限、跨域策略及编码兼容性。未使用任何替代演示视频。'
+    playbackMessage.value = '视频未能播放，请检查源服务、访问权限、跨域策略及编码兼容性。'
 }
 // 平台上下文每 10 秒刷新会生成新的 cameras 数组；只比较来源签名，
 // 否则每次轮询都会把正在看的视频关掉。

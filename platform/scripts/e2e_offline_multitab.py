@@ -25,7 +25,7 @@ from pathlib import Path
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from e2e_smoke import free_port, start_server  # noqa: E402
+from e2e_smoke import block_api_offline, free_port, start_server, unblock_api_offline  # noqa: E402
 
 FAILURES: list[str] = []
 
@@ -112,16 +112,16 @@ async def run(base: str) -> None:
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True)
+            browser = await playwright.chromium.launch(headless=True, channel="chromium")
         except Exception:
             browser = await playwright.chromium.launch(headless=True, channel="chrome")
         context = await browser.new_context(viewport={"width": 1440, "height": 900})
         login = await context.new_page()
-        await login.goto(base, wait_until="domcontentloaded")
+        await login.goto(f"{base}/#/inspection", wait_until="domcontentloaded")
         await login.locator('input[type="text"]').first.fill("inspector")
         await login.locator('input[type="password"]').fill("inspector123")
         await login.locator('form button[type="submit"]').click()
-        await login.wait_for_selector(".console-header, .twin-screen", timeout=20000)
+        await login.wait_for_selector(".console-header", timeout=20000)
         await login.wait_for_timeout(1200)
         await login.evaluate("() => navigator.serviceWorker.ready")
 
@@ -133,6 +133,7 @@ async def run(base: str) -> None:
         check("两个标签都进入巡检工作台", await tab_a.locator("button", has_text="填报").count() > 0 and await tab_b.locator("button", has_text="填报").count() > 0)
 
         await context.set_offline(True)
+        await block_api_offline(context)
         # 场景一：两个标签先后填报（共享队列，uuid 各自新铸）
         await open_editor(tab_a)
         await fill_result(tab_a, "多标签先后-标签页A的记录")
@@ -167,9 +168,10 @@ async def run(base: str) -> None:
 
         # 联网：两个标签同时收到 online，各自全量同步同一队列
         await context.set_offline(False)
+        await unblock_api_offline(context)
         left = await wait_queue_empty([tab_a, tab_b])
         check("联网后两个标签队列都清空", left == 0, f"remaining={left}")
-        check("两个标签都退出离线态", await tab_a.locator('[data-testid="offline-badge"]').count() == 0 and await tab_b.locator('[data-testid="offline-badge"]').count() == 0)
+        check("两个标签都退出离线态", await tab_a.locator('[data-offline="true"]').count() == 0 and await tab_b.locator('[data-offline="true"]').count() == 0)
 
         token = httpx.post(
             f"{base}/api/auth/login", json={"username": "inspector", "password": "inspector123"}, timeout=10

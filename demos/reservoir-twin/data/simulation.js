@@ -122,7 +122,7 @@ export function buildStationReadings({ level, tailwater = TAILWATER_DEFAULTS.lev
     return {
       ...def,
       simulated: true,
-      source: '本地情景模拟（非实测）',
+      source: '本地情景',
       value,
       text: value.toFixed(def.decimals),
       tone: toneOf(def.id, value),

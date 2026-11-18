@@ -346,7 +346,7 @@ def overview(
             "forecast": _card(
                 "预报",
                 "简化外推",
-                "水量平衡 + 面雨量 + 水位流量曲线；非专业洪水预报，不作调度依据",
+                "水量平衡 + 面雨量 + 水位流量曲线",
                 "partial",
             ),
             "warning": _card("预警", f"{len(alarms)} 条 · {rule_count} 条规则", warn_note, warn_status),

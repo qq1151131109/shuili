@@ -98,6 +98,8 @@
 .rt-detail-value b { font-size: 36px; font-weight: 500; line-height: 1.2; letter-spacing: -0.03em; }
 .rt-detail-value > span { font-size: 12px; color: var(--rt-muted); }
 .rt-detail-tone { color: var(--rt-tone, var(--rt-muted)); font-size: 10px; margin-top: 5px !important; }
+.rt-detail-sub { color: var(--rt-muted); font-size: 10px; margin-top: 2px !important; font-variant-numeric: tabular-nums; }
+.rt-detail-pipe { margin-top: 10px; padding-top: 0; border-top: 0; }
 .rt-detail-chart { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rt-line); }
 .rt-chart-head, .rt-chart-axis { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--rt-muted); gap: 4px; }
 .rt-chart-head small { font-size: 9px; }

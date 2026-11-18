@@ -1,4 +1,11 @@
 {
   "private": true,
-  "type": "module"
+  "type": "module",
+  "description": "三维孪生静态检查依赖（与平台前端分离，仅 checks/*.mjs 使用）",
+  "devDependencies": {
+    "@vue/compiler-sfc": "^3.5.21",
+    "three": "^0.180.0",
+    "vue": "^3.5.21",
+    "@tresjs/core": "^5.2.1"
+  }
 }

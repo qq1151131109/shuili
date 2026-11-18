@@ -45,7 +45,7 @@ export DATABASE_URL='postgresql+psycopg://ros:password@127.0.0.1:5432/ros'
 USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8796 --workers 2
 ```
 
-迁移链（共 27 个版本，67 张业务表，SQLite/PostgreSQL 兼容）：
+迁移链（共 31 个版本，69 张业务表，SQLite/PostgreSQL 兼容）：
 
 1. `e28aebe024e3` 初始 16 表
 2. `9b2fc3db650d` 堤防/危险源/应急资源/处置/资产/管护/档案/知识库/上报/流量曲线
@@ -74,6 +74,10 @@ USE_ALEMBIC=1 SEED_DEMO=0 ./.venv/bin/python -m uvicorn app.main:app --host 0.0.
 25. `c2d3e4f5a6b7` 调度开闸下游通知对象
 26. `d3e4f5a6b7c8` 周期养护计划
 27. `e4f5a6b7c8d9` 巡检补录双时间戳与三项防伪标记
+28. `f9a0b1c2d3e4` 测站几何（管口/管底高程、闸门坎高程/门高/净宽/最大开高）与量水堰台账
+29. `b7c8d9e0f1a2` GNSS 变形网（基点/监测点角色、天线高）
+30. `d8e9f0a1b2c3` 派生量小时快照（`derived_snapshots`）
+31. `e9f0a1b2c3d4` 闸门流量系数
 
 已有 SQLite 库升级：
 
@@ -109,7 +113,7 @@ docker compose -f deploy/docker-compose.yml up -d --build
 make build    # 等价于 cd platform/frontend && npm run build
 ```
 
-构建流程会先执行 TypeScript 类型检查，再将干净产物写入 `app/static/console/`。根路径与 `/console/` 同源提供控制台，前端使用 HashRouter，因此刷新 `#/overview`、`#/alarms` 等页面不依赖服务端 history fallback。旧原生 SPA 已移除；`sw.js`/`manifest.webmanifest` 提供离线壳（仅缓存入口，业务数据始终走实时 API）。前端依赖和临时构建目录不会进入 Docker/离线交付包；`app/static/console/` 会随平台静态资源交付。
+构建流程会先执行 TypeScript 类型检查，再将干净产物写入 `app/static/console/`。根路径与 `/console/` 同源提供控制台，前端使用 HashRouter，因此刷新 `#/overview`、`#/alarms` 等页面不依赖服务端 history fallback。旧原生 SPA 已移除；`sw.js`/`manifest.webmanifest` 提供离线壳：预缓存入口与 `app/static/console/.vite/manifest.json` 构建清单内的全部 JS/CSS（含懒加载页面），带 hash 产物命中缓存即返回；离线冷启动依赖该清单存在，打包/交付不要剔除它。业务数据始终走实时 API。前端依赖和临时构建目录不会进入 Docker/离线交付包；`app/static/console/`（含 `.vite/manifest.json`）会随平台静态资源交付。
 
 三维孪生作为同源平台应用运行在 `/twin-app/`：
 
@@ -243,6 +247,8 @@ wheel 与构建机器的操作系统/架构绑定；信创环境需在麒麟/统
 ## 11. 常用环境变量
 
 完整清单见 `platform/.env.example`（与本节一一对应）。重点：
+
+- `.env` 加载：启动时自动读取 `platform/.env`（`make dev` 与直接 uvicorn 都生效）；已有真实环境变量优先，含 `replace`/`example`/`please` 等占位字样的值按未配置跳过。用 `PLATFORM_ENV_FILE=<路径>` 指定其他文件，显式设为空串则完全禁用（测试用）。
 
 - 基础：`DATABASE_URL`、`USE_ALEMBIC`、`SEED_DEMO`、`TIMEZONE`、`APP_VERSION`
 - 认证与会话：`JWT_SECRET`、`JWT_EXPIRE_MINUTES`、`REFRESH_TOKEN_DAYS`、`COOKIE_SECURE`、`LOGIN_MAX_ATTEMPTS`、`PASSWORD_MIN_LENGTH`

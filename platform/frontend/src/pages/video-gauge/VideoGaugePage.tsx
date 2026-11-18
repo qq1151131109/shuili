@@ -177,7 +177,7 @@ const GAUGE_TYPE: Record<string, string> = {
 
 const SOURCE_LABEL: Record<string, { text: string; color: string }> = {
   sample: { text: '离线样例', color: 'orange' },
-  simulated: { text: '模拟演示', color: 'purple' },
+  simulated: { text: '模拟', color: 'purple' },
   algorithm: { text: '算法识别', color: 'blue' },
   manual: { text: '人工录入', color: 'green' },
   ingested: { text: '外部接入', color: 'default' },
@@ -476,7 +476,7 @@ export function VideoGaugePage() {
                         {points.data.map((item) => {
                           const state = pointState(item);
                           const issues = allDiagnostics.filter((diagnostic) => diagnostic.station_id === item.station_id && diagnostic.level !== 'info').sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
-                          const boundary = item.latest?.source === 'sample' ? '离线样例 · 非现场' : item.latest?.source === 'simulated' ? '模拟演示 · 非现场' : item.latest ? (SOURCE_LABEL[item.latest.source]?.text || item.latest.source) : '尚无记录';
+                          const boundary = item.latest ? (SOURCE_LABEL[item.latest.source]?.text || item.latest.source) : '尚无记录';
                           return (
                             <button key={item.station_id} type="button" aria-pressed={item.station_id === activeId} className={`vg-point${item.station_id === activeId ? ' is-active' : ''}`} onClick={() => { setSelected(item.station_id); setImageMode('annotated'); }}>
                               <div className="vg-point-head">
@@ -509,7 +509,7 @@ export function VideoGaugePage() {
                     <Card
                       loading={detail.isLoading}
                       title={<Space wrap><span>{point?.station_name || '水尺点位'}</span>{point?.latest?.source && SOURCE_LABEL[point.latest.source] && <Tag color={SOURCE_LABEL[point.latest.source].color}>{SOURCE_LABEL[point.latest.source].text}</Tag>}{point && !point.comparable && <Tag color="gold">基值未标定</Tag>}</Space>}
-                      extra={<Space wrap><Radio.Group size="small" value={mode} onChange={(event) => setImageMode(event.target.value)} options={[...(hasPreviewVideo ? [{ label: '演示视频', value: 'video' }] : []), { label: '标注图', value: 'annotated' }, { label: '原图', value: 'original' }]} /><Button size="small" icon={<ReloadOutlined />} onClick={() => void detail.refetch()}>刷新</Button></Space>}
+                      extra={<Space wrap><Radio.Group size="small" value={mode} onChange={(event) => setImageMode(event.target.value)} options={[...(hasPreviewVideo ? [{ label: '视频', value: 'video' }] : []), { label: '标注图', value: 'annotated' }, { label: '原图', value: 'original' }]} /><Button size="small" icon={<ReloadOutlined />} onClick={() => void detail.refetch()}>刷新</Button></Space>}
                     >
                       <Row gutter={[16, 16]}>
                         <Col xl={13} span={24}>
@@ -522,11 +522,11 @@ export function VideoGaugePage() {
                           </div>
                           <Typography.Paragraph type="secondary" className="vg-note">
                             {mode === 'video' && hasPreviewVideo
-                              ? '演示视频由样图多帧合成，用于展示识别过程；不是现场直播，不代表实时水位。'
+                              ? '视频由样图多帧合成，用于展示识别过程。'
                               : latest?.source === 'sample'
-                                ? '仓库内离线样图，不是现场实时抓拍；样图水印为曹家河水位站 2021-05-07，与当前水库无关。'
+                                ? '仓库内离线样图。'
                                 : latest?.source === 'simulated'
-                                  ? '模拟演示图，由脚本生成并由真实算法识别，不是现场照片。'
+                                  ? '由脚本生成并由真实算法识别。'
                                   : latest ? '上传图片的识别画面。' : '尚未运行识别。'}
                           </Typography.Paragraph>
                         </Col>

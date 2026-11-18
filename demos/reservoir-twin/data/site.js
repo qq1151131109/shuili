@@ -17,7 +17,7 @@ export const SITE_CONFIG = {
     },
     // 仅供太阳/时间演示；不代表真实水库位置，也不作为实时天气请求坐标。
     solarFallback: {
-        name: '太阳时间演示点（非真实站址）',
+        name: '太阳时间参考点',
         coordinates: { lat: 30, lon: 120 },
         timezone: 'Asia/Shanghai',
     },

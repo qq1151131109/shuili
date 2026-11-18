@@ -39,8 +39,11 @@ const FAMILIES = {
     gate: { mode: 'fixed', y: DAM.crestY + 3, slots: [[-20, 64], [20, 64], [0, 70], [-26, 70]] },
     gate_load: { mode: 'fixed', y: DAM.crestY + 4, slots: [[-26, 64], [26, 64]] },
     pore_pressure: { mode: 'slope', slots: [[62, 87], [62, 95], [70, 91]] },
-    displacement: { mode: 'fixed', y: DAM.crestY + 1.4, slots: [[-51, 72], [-119, 72], [-17, 72]] },
+    // GNSS：基点放两岸（左右各 1），监测点沿坝顶与马道展开
+    displacement: { mode: 'fixed', y: DAM.crestY + 1.4, slots: [[-150, 64], [150, 64], [0, 74], [51, 72], [-17, 72]] },
     flow: { mode: 'ground', slots: [[4, 158], [16, 172]] },
+    seepage_flow: { mode: 'ground', slots: [[74, 108], [80, 114]] },
+    weir_head: { mode: 'ground', slots: [[68, 106]] },
     video: { mode: 'fixed', y: DAM.crestY + 2.5, slots: [[-10, 56], [10, 56]] },
 }
 

@@ -72,7 +72,7 @@ def extrapolation_warning(curve: CapacityCurve | None, level: float) -> str | No
     if level < low - 1e-9:
         return (
             f"当前水位 {level:.2f} m 低于库容曲线最低点 {low:.2f} m，"
-            "蓄量已按曲线底部斜率外推，死水位以下结果仅供参考。"
+            "蓄量已按曲线底部斜率外推。"
         )
     return None
 
@@ -169,11 +169,11 @@ def seed_demo_capacity_curve(db: Session, site: Site) -> bool:
     db.add(
         CapacityCurve(
             site_id=site.id,
-            name="水位—库容曲线（演示概化）",
+            name="水位—库容曲线（概化）",
             points=demo_points(site),
             calibrated=False,
             source="demo",
-            note="演示曲线：按总库容、库面面积与特征水位概化，不是实测断面成果。",
+            note="按总库容、库面面积与特征水位概化。",
             updated_by="system",
         )
     )

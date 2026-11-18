@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
+import { require } from './lib/deps.mjs'
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8')
 const qualitySource = await read('../common/quality.js')
@@ -55,12 +55,7 @@ assert.match(pageSource, /removeEventListener\('orientationchange'/)
 assert.doesNotMatch(cssSource, /position:\s*sticky|repeat\(6,|repeat\(3, 56px\)/)
 assert.match(cssSource, /min-height: max\(54svh, 320px\)/)
 
-const require = createRequire(import.meta.url)
-let compiler
-for (const path of ['@vue/compiler-sfc', '../../../reference/04-frontend3d/three-vue-tres/node_modules/@vue/compiler-sfc']) {
-    try { compiler = require(path); break } catch { /* Optional existing dependency only. */ }
-}
-assert(compiler, '需要现有 @vue/compiler-sfc 运行静态编译检查；不会安装依赖或启动构建。')
+const compiler = require('@vue/compiler-sfc')
 for (const filename of ['../pages/reservoir.vue', ...['StationList', 'StationDetail', 'HudHeader', 'CameraPanel'].map(name => `../components/hud/${name}.vue`)]) {
     const source = await read(filename)
     const { descriptor, errors } = compiler.parse(source, { filename })

@@ -25,6 +25,8 @@ const METRIC_TO_STATION = {
   pore_pressure: 'seep',
   displacement: 'disp',
   flow: 'out',
+  // 坝后渗流量并入演示测点 seepage，避免列表显示“平台暂无数据”而详情却有平台读数
+  seepage_flow: 'seepage',
 }
 
 // 额外测站的名称与配色按指标取，和主测点保持同一套语义。
@@ -37,6 +39,8 @@ const METRIC_META = {
   pore_pressure: { label: '坝体渗压', color: '#8affc1', kind: 'seep' },
   displacement: { label: '位移', color: '#c3a6ff', kind: 'disp' },
   flow: { label: '出库流量', color: '#ffa46b', kind: 'out' },
+  seepage_flow: { label: '坝后渗流量', color: '#70dec3', kind: 'seepage' },
+  weir_head: { label: '量水堰水位', color: '#72d8ed', kind: 'level' },
   video: { label: '视频', color: '#9fb4c7', kind: 'video' },
 }
 
@@ -87,6 +91,16 @@ export async function loadTwinContext({ hours = 48, points = 240 } = {}) {
 
 export async function loadTwinScenarios(hours = 24) {
   return fetchTwin(`/api/twin/scenarios?site_id=${state.siteId}&hours=${hours}`)
+}
+
+/** 闸门逐孔：开度、开高、坎高程与单孔计算流量。 */
+export async function loadTwinGate() {
+  return fetchTwin(`/api/twin/gate?site_id=${state.siteId}`)
+}
+
+/** 量水堰：堰上水位、按堰型计算的渗流量与阈值。 */
+export async function loadTwinWeir() {
+  return fetchTwin(`/api/twin/weir?site_id=${state.siteId}`)
 }
 
 /** 下游洪水演进：最后一次请求结果留在 state，排障时能看到用的哪组参数。 */
@@ -159,6 +173,32 @@ function dataTone(platform, trust, hasValue) {
   return platform.tone || 'normal'
 }
 
+const WATER_UNIT_WEIGHT = 9.80665
+
+/**
+ * 测点的业务显示值：渗压计按客户口径显示“测压管水位 = 测点高程 + 渗压/γw”，
+ * 原始 kPa 仍保留在读数与过程线里，供换算和核查。
+ */
+function displayReading(platform, value, decimals) {
+  if (platform.metric === 'pore_pressure') {
+    const elevation = Number(platform.elevation)
+    if (Number.isFinite(elevation) && Number.isFinite(value)) {
+      return {
+        text: (elevation + value / WATER_UNIT_WEIGHT).toFixed(2),
+        unit: 'm',
+        metricLabel: '测压管水位',
+        pressureKpa: value,
+      }
+    }
+  }
+  return {
+    text: Number.isFinite(value) ? value.toFixed(decimals) : '—',
+    unit: platform.unit || '',
+    metricLabel: platform.metric_label,
+    pressureKpa: null,
+  }
+}
+
 /** 平台里没有固定锚点的测站：保留真实站码、名称、读数与时效。 */
 function extraStation(platform) {
   const meta = METRIC_META[platform.metric]
@@ -168,14 +208,16 @@ function extraStation(platform) {
   const value = hasValue ? Number(platform.value) : null
   const decimals = platform.decimals ?? 2
   const series = Array.isArray(platform.series) ? platform.series : []
+  const display = hasValue ? displayReading(platform, value, decimals) : { text: '—', unit: platform.unit || '', metricLabel: platform.metric_label }
   return {
     id: `p${platform.id}`,
     platformId: platform.id,
     metric: platform.metric,
-    metricLabel: platform.metric_label || meta.label,
+    metricLabel: display.metricLabel || meta.label,
     code: platform.code || '',
     name: platform.name || meta.label,
-    unit: platform.unit || '',
+    unit: display.unit,
+    pressureKpa: display.pressureKpa,
     decimals,
     color: meta.color,
     kind: meta.kind,
@@ -187,7 +229,7 @@ function extraStation(platform) {
     dataAgeMinutes: Number.isFinite(trust.age) ? trust.age : null,
     qualityNote: platform.quality_note || '',
     value,
-    text: hasValue ? value.toFixed(decimals) : '—',
+    text: display.text,
     tone: dataTone(platform, trust, hasValue),
     platform,
     history: series.map((point) => point.value),
@@ -221,10 +263,11 @@ export function mergeSnapshot(payload, demoStations) {
   const stations = demoStations.map((demo) => {
     const platform = byMetric.get(demo.id)
     if (!platform || platform.value === null || platform.value === undefined) {
-      return { ...demo, simulated: true, source: '示意（平台暂无数据）' }
+      return { ...demo, simulated: true, source: '平台暂无数据' }
     }
     const decimals = platform.decimals ?? demo.decimals
     const value = Number(platform.value)
+    const display = displayReading(platform, value, decimals)
     const trust = staleness(platform)
     seriesPoints[demo.id] = platform.series || []
     series[demo.id] = (platform.series || []).map((point) => point.value)
@@ -240,7 +283,10 @@ export function mergeSnapshot(payload, demoStations) {
       dataAgeMinutes: Number.isFinite(trust.age) ? trust.age : null,
       qualityNote: platform.quality_note || '',
       value,
-      text: value.toFixed(decimals),
+      text: display.text,
+      unit: display.unit || demo.unit,
+      metricLabel: display.metricLabel || demo.metricLabel,
+      pressureKpa: display.pressureKpa,
       tone: dataTone(platform, trust, true),
       platform,
       history: series[demo.id],

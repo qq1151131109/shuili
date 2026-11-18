@@ -75,11 +75,6 @@ export function AssistantDrawer({ open, onClose, context }: { open: boolean; onC
         <Space>
           <RobotOutlined style={{ color: '#0f6b87' }} />
           <span>Agent 助手</span>
-          {capabilities.data && (
-            <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
-              {capabilities.data.llm_configured ? capabilities.data.model : '本地规则模式'}
-            </Typography.Text>
-          )}
         </Space>
       }
       extra={
@@ -187,9 +182,6 @@ export function AssistantDrawer({ open, onClose, context }: { open: boolean; onC
           disabled={!siteId}
           placeholder={siteId ? '例如：当前水位是多少？回车发送' : '请先选择水库'}
         />
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
-          回答基于平台数据与知识库检索，重要结论请以页面数据与正式文件为准；预报预演不作调度依据。
-        </Typography.Text>
       </div>
     </Drawer>
   );

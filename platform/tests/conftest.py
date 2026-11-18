@@ -14,6 +14,8 @@ os.environ["UPLOAD_DIR"] = str(Path(tempfile.mkdtemp(prefix="ros-upload-")) / "u
 os.environ["FORECAST_JOB_ENABLED"] = "0"
 # 也不运行演示心跳，避免后台写入改变用例里的观测条数
 os.environ["DEMO_HEARTBEAT_MINUTES"] = "0"
+# 用例不依赖开发者本机 .env 里的真实 LLM 凭据，保证本地与 CI 行为一致
+os.environ["PLATFORM_ENV_FILE"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

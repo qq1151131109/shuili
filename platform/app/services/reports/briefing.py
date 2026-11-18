@@ -30,10 +30,7 @@ from .. import areal, capacity, emergency as emergency_service, forecast, rainfa
 from .. import station_status
 from .templates import BRIEFING_TEMPLATE
 
-DISCLAIMER = (
-    "本简报为平台自动汇总，预报成果由简化水量平衡模型计算，不是专业洪水预报，"
-    "不得作为调度依据；对外发布须由防汛抗旱指挥机构、水行政主管部门或水文机构统一发布。"
-)
+DISCLAIMER = ""
 
 
 def _latest_measurement(db: Session, site_id: int, metric: str) -> tuple | None:

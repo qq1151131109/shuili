@@ -25,6 +25,7 @@
                     :level="liveLevel"
                     :tailwater="hydro.tailwater"
                     :gate="scenario.gate"
+                    :gate-openings="gateOpenings"
                     :stations="allStations"
                     :selected-id="selectedId"
                     :focus="focus"
@@ -41,6 +42,7 @@
                     :base-layer="baseLayerConfig"
                     :dem="SITE_CONFIG.dem"
                     :flood="floodProp"
+                    :weir="weirData"
                     :video-fusion="{ enabled: tools.videoFusionOn, url: videoFusionUrl, corners: SITE_CONFIG.videoFusion?.corners ?? [] }"
                     :compact="embedded"
                     @select="selectStation"
@@ -64,7 +66,6 @@
             <HydroGaugeOverlay
                 :visible="sceneLayer === 'sim' && ['level', 'tailwater'].includes(selectedId)"
                 :label="selectedId === 'tailwater' ? '下游水尺' : '上游水尺'"
-                :source-note="selectedId === 'tailwater' ? '简化泄量—尾水响应 · 示意非实测' : '示意非实测'"
                 :level="gaugeReadout.level" :start-level="gaugeReadout.startLevel" :peak-level="gaugeReadout.peakLevel"
                 :trend="gaugeReadout.trend" :phase-label="hydro.phaseLabel" :playing="playing"
                 @view-gate="selectStation('gate')"
@@ -99,6 +100,7 @@
             @switch-real-scene="toggleSceneLayer"
             @open-assistant="openAssistant"
         />
+        <Compass />
         <AlarmBanner :level="liveLevel" :limit="platformMode ? (platformSite?.flood_limit_level ?? null) : RESERVOIR.floodLimit" :tone="status.tone" :has-detail="!!selectedStation" :mode="platformMode ? 'platform' : 'demo'" />
         <StationList :stations="allStations" :selected-id="selectedId" :playing="playing" :mode="platformMode ? 'platform' : 'demo'" :updated-at="platformUpdatedAt" @select="selectStation" />
         <div class="rt-right-panels" aria-label="测点详情与视频接入">
@@ -111,7 +113,11 @@
             :mode="platformMode ? 'platform' : 'demo'"
             :reference="levelReference"
             :phreatic="phreaticPayload"
+            :phreatic-sections="phreaticSections"
+            :phreatic-section-id="phreaticSectionChoice"
             :gate="gatePayload"
+            @select-section="phreaticSectionChoice = $event"
+            :weir="weirPayload"
             @view-scene="showScene"
             @close="clearSelection"
         />
@@ -217,7 +223,7 @@
             @manual="overrideWeather" @update:mode="overrideWeatherMode" @refresh="refreshWeather"
             @update:quality="quality = $event"
         />
-        <footer class="rt-footnote" :class="{ 'is-select': realSelection }">{{ realSelection ? `已选中：${realSelection.name}${realSelection.description ? ` · ${realSelection.description}` : ''} · 非测绘` : sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · © swisstopo 公开数据 · 非中国水库 · 读数仍为平台当前水库 · 不用于调度决策' : platformMode ? '数据来源：平台 API · 三维场景为示意 · 未接入点位标注“示意” · 不用于调度决策' : standalone ? '未连接平台 · 场景与监测为演示数据 · 不用于调度决策' : '程序化场景 · 监测为模拟数据 · 天气来源见环境面板 · 不用于调度决策' }}</footer>
+        <footer class="rt-footnote" :class="{ 'is-select': realSelection }">{{ realSelection ? `已选中：${realSelection.name}${realSelection.description ? ` · ${realSelection.description}` : ''}` : sceneLayer === 'real' ? '模型：瑞士罗桑大坝 · © swisstopo 公开数据 · 读数仍为平台当前水库' : platformMode ? '数据来源：平台 API' : standalone ? '未连接平台' : '程序化场景 · 天气来源见环境面板' }}</footer>
         <div v-if="narrating" class="rt-narration" data-testid="narration" role="status">
             <span class="rt-narration-step">{{ narrationIndex + 1 }} / {{ narrationLines.length }}</span>
             <p>{{ narrationLines[narrationIndex] }}</p>
@@ -246,6 +252,8 @@ import CameraPanel from '../components/hud/CameraPanel.vue'
 import FusionPanel from '../components/hud/FusionPanel.vue'
 import DispatchPanel from '../components/hud/DispatchPanel.vue'
 import FloodPanel from '../components/hud/FloodPanel.vue'
+import Compass from '../components/hud/Compass.vue'
+import WeirPanel from '../components/hud/WeirPanel.vue'
 import SandboxPanel from '../components/hud/SandboxPanel.vue'
 import ToolsPanel from '../components/hud/ToolsPanel.vue'
 import EnvironmentPanel from '../components/hud/EnvironmentPanel.vue'
@@ -255,7 +263,7 @@ import { SITE_CONFIG } from '../data/site'
 import { resolveQuality } from '../common/quality'
 import { STATION_ANCHORS, STATION_LIMITS } from '../data/stations'
 import { RESERVOIR, SCENARIO_DEFAULTS, advanceWaterBalance, advanceTailwater, tailwaterTarget, buildStationReadings, levelStatus, totalDischarge, volumeWan } from '../data/simulation'
-import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinScenarios, mergeSnapshot } from '../common/platformAdapter'
+import { configurePlatform, isPlatformReady, latestGate, latestLevel, latestRain, latestTailwater, levelToneFromSnapshot, loadTwinContext, loadTwinControlSandbox, loadTwinFlood, loadTwinGate, loadTwinScenarios, loadTwinWeir, mergeSnapshot } from '../common/platformAdapter'
 import { bootstrapStandalonePlatform, isTwinAppStandalone, platformHomeUrl, renewStandalonePlatform, RENEW_MS } from '../common/platformSession'
 import { weatherConditionLabel } from '../data/weather.js'
 import { buildTimeline, formatFrameTime, frameSpanLabel, parseTs, toneForLevel, trendOf } from '../common/timeline'
@@ -307,7 +315,7 @@ const accumulatedRain = ref(0)
 const hydroWeather = ref(false)
 const sceneWeather = computed(() => hydroWeather.value
     ? { ...weather.value, condition: rain.value > 0.1 ? 'rain' : 'cloudy', cloudCover: rain.value > 0.1 ? 100 : 75,
-        intensity: Math.min(1, rain.value / 80), source: 'manual', label: '水文情景天气（模拟）' }
+        intensity: Math.min(1, rain.value / 80), source: 'manual', label: '水文情景天气' }
     : weather.value)
 function overrideWeather(patch) {
     hydroWeather.value = false
@@ -351,7 +359,7 @@ const history = reactive({})
 const playing = ref(false)
 const elapsed = ref(0)
 const activePreset = ref('idle')
-const notice = ref('上下游水尺演示 · 选择降雨涨水、开闸退水或完整演示')
+const notice = ref('上下游水尺 · 选择降雨涨水、开闸退水或完整情景')
 const selectedId = ref('')
 const focus = reactive({ id: '', nonce: 0 })
 const cruise = ref(false)
@@ -399,6 +407,8 @@ const twinModels = ref(null)
 const twinMetadata = ref(null)
 const twinAssets = ref([])
 const scenarioData = ref(null)
+const weirData = ref(null)
+const gateDetail = ref(null)
 const scenarioLoading = ref(false)
 const accessSites = ref([])
 const historyHours = ref(48)
@@ -436,8 +446,8 @@ const platformCameras = computed(() => (videoSources.value || []).map((item) => 
     url: item.url || '',
     type: 'mp4',
     simulated: Boolean(item.simulated),
-    simulatedNote: item.simulated ? '同源演示回放，不是本站实时监控画面' : '',
-    sourceLabel: item.label || (item.url ? '演示回放（非现场实时）' : '未接入'),
+    simulatedNote: item.simulated ? '同源演示回放' : '',
+    sourceLabel: item.label || (item.url ? '演示回放' : '未接入'),
     channelStatus: item.status,
 })))
 const cameras = computed(() => [...(SITE_CONFIG.cameras ?? []), ...platformCameras.value])
@@ -512,50 +522,100 @@ const levelReference = computed(() => {
 })
 // 浸润线挂在渗压站上：优先取该测点归属的断面，测点没进断面时退回第一个可用断面。
 // 主站 seep 的 demo 对象不带 metric，得按 id 识别；补充渗压计（extraStations）有 metric。
+const phreaticSectionChoice = ref(null)
+const phreaticSections = computed(() => {
+    const safety = platformContext.value?.safety
+    return Array.isArray(safety?.sections) ? safety.sections : []
+})
 const phreaticPayload = computed(() => {
     const station = selectedStation.value
     if (!platformMode.value || !station) return null
     if (station.id !== 'seep' && station.metric !== 'pore_pressure') return null
     const safety = platformContext.value?.safety
     if (!safety) return null
-    const sections = Array.isArray(safety.sections) ? safety.sections : []
+    const sections = phreaticSections.value
     if (!sections.length) return { available: false, reason: safety.reason, note: safety.note }
+    const chosen = phreaticSectionChoice.value
+    if (chosen !== null) {
+        const match = sections.find((item) => item.section.id === chosen)
+        if (match) return match
+    }
     const pid = station.platformId
     return sections.find((item) => (item.points || []).some((point) => point.station_id === pid))
         || sections.find((item) => (item.skipped || []).some((point) => point.station_id === pid))
         || sections[0]
 })
+// 切到别的渗压站时回到该站所在断面，避免手动选择跨站残留。
+watch(selectedId, () => { phreaticSectionChoice.value = null })
 // 闸门站下钻：开度标尺量程取测站配置（米或百分比都支持），全孔列表按孔号排序，
 // 合计流量用出库流量站现值——没有流量站就如实标「未接入」，不做折算。
+/** 各孔开度：三维闸叶按孔号独立驱动，缺孔号时回退到全局开度。 */
+const gateOpenings = computed(() => {
+    const result = {}
+    for (const station of [...stations.value, ...extraStations.value]) {
+        if (station.metric !== 'gate' && station.id !== 'gate') continue
+        const gateNo = station.platform?.gate_no
+        const value = Number(String(station.text).replace(/[^0-9.\-]/g, ''))
+        if (gateNo && Number.isFinite(value)) result[String(gateNo)] = value
+    }
+    return result
+})
 const gatePayload = computed(() => {
     const station = selectedStation.value
     if (!platformMode.value || !station) return null
     if (station.id !== 'gate' && station.metric !== 'gate') return null
     const all = [...stations.value, ...extraStations.value]
-    const platform = station.platform || {}
-    const gates = all
-        .filter((item) => item.id === 'gate' || item.metric === 'gate')
-        .map((item) => ({
+    const toNumber = (value) => {
+        const number = Number(value)
+        return Number.isFinite(number) ? number : null
+    }
+    const toGate = (item) => {
+        const platform = item.platform || {}
+        const detail = (gateDetail.value?.gates || []).find((row) => row.station_id === item.platformId)
+        const opening = toNumber(String(item.text).replace(/[^0-9.\-]/g, ''))
+        const openingMax = toNumber(platform.opening_max_m)
+        const sill = toNumber(platform.sill_elevation)
+        const openHeight = opening !== null && openingMax !== null ? (opening / 100) * openingMax : null
+        return {
             key: item.id,
-            label: `${item.platform?.gate_no ? `${item.platform.gate_no} 号孔 · ` : ''}${item.name}`,
+            gateNo: platform.gate_no || '',
+            label: `${platform.gate_no ? `${platform.gate_no} 号孔 · ` : ''}${item.name}`,
             text: item.text,
             unit: item.unit || '%',
+            opening,
+            openingMax,
+            openHeight,
+            sillElevation: sill,
+            gateHeight: toNumber(platform.gate_height_m),
+            gateWidth: toNumber(platform.gate_width_m),
+            openElevation: openHeight !== null && sill !== null ? sill + openHeight : null,
+            maxElevation: openingMax !== null && sill !== null ? sill + openingMax : null,
+            flow_m3s: detail?.flow_m3s ?? null,
+            flowSource: detail?.flow_source ?? null,
+            flowConfigured: detail?.configured ?? false,
+            missing: detail?.missing || [],
+            coefficient: detail?.coefficient ?? platform.gate_coefficient ?? null,
+            head_m: detail?.head_m ?? null,
             isCurrent: item.id === station.id,
-        }))
-        .sort((a, b) => String(a.label).localeCompare(String(b.label), 'zh-CN', { numeric: true }))
+        }
+    }
+    const gates = all
+        .filter((item) => item.id === 'gate' || item.metric === 'gate')
+        .map(toGate)
+        .sort((a, b) => Number(a.gateNo || 0) - Number(b.gateNo || 0))
     const flow = all.find((item) => item.id === 'out' || item.metric === 'flow')
+    const currentGate = gates.find((item) => item.isCurrent) || toGate(station)
     return {
-        current: {
-            name: station.name,
-            text: station.text,
-            unit: station.unit || '%',
-            rangeMin: platform.range_min ?? 0,
-            rangeMax: platform.range_max ?? 100,
-            gateNo: platform.gate_no || '',
-        },
+        current: { ...currentGate, name: station.name, rangeMin: station.platform?.range_min ?? 0, rangeMax: station.platform?.range_max ?? 100 },
         gates,
         flow: flow && flow.text ? { text: flow.text, unit: flow.unit || 'm³/s' } : null,
     }
+})
+const weirPayload = computed(() => {
+    const station = selectedStation.value
+    if (!platformMode.value || !station) return null
+    const isWeir = station.id === 'seepage' || station.metric === 'seepage_flow' || station.metric === 'weir_head'
+    return isWeir ? weirData.value : null
 })
 const floodLimit = computed(() => platformSite.value?.flood_limit_level ?? null)
 const videoChannels = computed(() => (platformContext.value?.objects || []).filter((item) => item.kind === 'video'))
@@ -726,7 +786,7 @@ function applyTimelineFrame(index, { syncSun = true } = {}) {
     syncStationReadings(frame)
     if (syncSun) syncSceneTime(frame.ts)
     notice.value = frame.source === 'forecast'
-        ? `预报帧 · ${platformUpdatedAt.value}（非专业洪水预报，不得作为调度依据）`
+        ? `预报帧 · ${platformUpdatedAt.value}`
         : timeline.active ? `历史帧 · ${platformUpdatedAt.value}` : `平台实时数据 · ${platformSite.value?.name || ''}`
 }
 
@@ -872,13 +932,27 @@ function applyTwinContext(context) {
 }
 
 let platformRefreshing = false
+async function refreshWeir() {
+    try {
+        weirData.value = await loadTwinWeir()
+    } catch (error) {
+        weirData.value = { configured: false, available: false, reason: `量水堰数据加载失败：${error?.message || error}` }
+    }
+}
+async function refreshGateDetail() {
+    try {
+        gateDetail.value = await loadTwinGate()
+    } catch (error) {
+        gateDetail.value = { available: false, reason: `闸门数据加载失败：${error?.message || error}`, gates: [] }
+    }
+}
 async function refreshPlatform() {
     // 推演期间暂停平台覆盖，否则每 10 秒会把推演水位改回实时值。
     if (rehearsal.active || sandboxState.active) return
     if (!isPlatformReady() || platformRefreshing) return
     platformRefreshing = true
     try {
-        const context = await loadTwinContext({ hours: historyHours.value, points: 240 })
+        const [context] = await Promise.all([loadTwinContext({ hours: historyHours.value, points: 240 }), refreshWeir(), refreshGateDetail()])
         applyTwinContext(context)
     } catch (err) {
         platformError.value = err.message || '平台取数失败'
@@ -1408,9 +1482,9 @@ async function connectStandalone() {
         const result = await bootstrapStandalonePlatform()
         if (!result.ok) {
             standaloneNotice.value = result.reason === 'unauthenticated'
-                ? '未登录平台：当前显示演示数据'
+                ? '未登录平台'
                 : result.reason === 'no_site'
-                    ? '当前账号没有可访问的水库：当前显示演示数据'
+                    ? '当前账号没有可访问的水库'
                     : `平台连接失败：${result.message || '请稍后重试'}`
             return
         }
@@ -1420,7 +1494,7 @@ async function connectStandalone() {
         startPlatformAuth(result)
         scheduleSessionRenewal()
     } catch {
-        standaloneNotice.value = '平台连接失败：无法访问平台接口，当前显示演示数据'
+        standaloneNotice.value = '平台连接失败：无法访问平台接口'
     }
 }
 
@@ -1511,7 +1585,7 @@ function advanceTick(realSeconds) {
         if (result.bounded) {
             playing.value = false
             hydro.value = { ...hydro.value, playing: false, completed: true, phaseLabel: '边界停止' }
-            notice.value = '已到演示水位边界，计算暂停'
+            notice.value = '已到水位边界，计算暂停'
         }
     }
     refreshReadings()
@@ -1593,7 +1667,7 @@ function updateScenario(key, value) {
         notice.value = '已设定起始水位并重置过程线；播放后由来水量与下泄量联动'
     } else {
         refreshReadings()
-        notice.value = playing.value ? '参数已生效，按新的净入库量继续演示计算' : '参数已设定；点击播放查看水位联动'
+        notice.value = playing.value ? '参数已生效，按新的净入库量继续计算' : '参数已设定；点击播放查看水位联动'
     }
 }
 function applyPreset(id) {

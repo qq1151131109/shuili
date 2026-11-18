@@ -1,6 +1,7 @@
 import { DownloadOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, DatePicker, Modal, Row, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, DatePicker, Modal, Row, Segmented, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { api, download } from '../../api/client';
@@ -16,6 +17,10 @@ export function ReportsPage() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [month, setMonth] = useState(dayjs());
+  const [reportMode, setReportMode] = useState<'single' | 'combined'>('single');
+  const [reportStationId, setReportStationId] = useState<number | null>(null);
+  const [reportStationIds, setReportStationIds] = useState<number[]>([]);
+  const [reportRange, setReportRange] = useState<[Dayjs, Dayjs]>([dayjs().subtract(7, 'day'), dayjs()]);
 
   const water = stations.find((s) => s.metric === 'water_level');
   const rain = stations.find((s) => s.metric === 'rainfall');
@@ -106,6 +111,74 @@ export function ReportsPage() {
           </Row>
         </Card>
       ))}
+
+      <Card className="section-row" size="small" title="对象报告（时间轴）" extra={<Typography.Text type="secondary">单对象出报告，或多对象按统一时间轴组合</Typography.Text>}>
+        <Space wrap size={12} style={{ marginBottom: 12 }}>
+          <Segmented
+            value={reportMode}
+            onChange={(value) => setReportMode(value as 'single' | 'combined')}
+            options={[{ label: '单对象', value: 'single' }, { label: '多对象组合', value: 'combined' }]}
+          />
+          <DatePicker.RangePicker
+            showTime
+            value={reportRange}
+            onChange={(value) => value && value[0] && value[1] && setReportRange([value[0], value[1]])}
+            allowClear={false}
+          />
+          {reportMode === 'single' ? (
+            <Select
+              aria-label="选择测站"
+              style={{ minWidth: 220 }}
+              placeholder="选择测站"
+              value={reportStationId ?? water?.id ?? stations[0]?.id}
+              onChange={(value) => setReportStationId(value)}
+              options={stations.map((station) => ({ value: station.id, label: `${station.name}（${station.code}）` }))}
+            />
+          ) : (
+            <Select
+              mode="multiple"
+              aria-label="选择多个测站"
+              style={{ minWidth: 320 }}
+              placeholder="最多 12 个测站"
+              maxTagCount="responsive"
+              value={reportStationIds}
+              onChange={(value) => setReportStationIds(value.slice(0, 12))}
+              options={stations.map((station) => ({ value: station.id, label: `${station.name}（${station.code}）` }))}
+            />
+          )}
+          <Button
+            type="primary"
+            icon={<DownloadOutlined />}
+            disabled={reportMode === 'single' ? !(reportStationId ?? water?.id ?? stations[0]?.id) : !reportStationIds.length}
+            onClick={() => {
+              const start = reportRange[0].format('YYYY-MM-DDTHH:mm:ss');
+              const end = reportRange[1].format('YYYY-MM-DDTHH:mm:ss');
+              if (reportMode === 'single') {
+                const stationId = reportStationId ?? water?.id ?? stations[0]?.id;
+                if (!stationId) { message.warning('请选择测站'); return; }
+                void download(`/api/reports/object.docx?site_id=${siteId}&station_id=${stationId}&start=${start}&end=${end}`, `对象报告_${stationId}.docx`);
+                return;
+              }
+              void download(`/api/reports/combined.docx?site_id=${siteId}&station_ids=${reportStationIds.join(',')}&start=${start}&end=${end}`, '多对象时间轴报告.docx');
+            }}
+          >
+            生成 Word
+          </Button>
+          <Button
+            icon={<DownloadOutlined />}
+            onClick={() => {
+              const start = reportRange[0].format('YYYY-MM-DDTHH:mm:ss');
+              const end = reportRange[1].format('YYYY-MM-DDTHH:mm:ss');
+              void download(`/api/reports/deformation.docx?site_id=${siteId}&start=${start}&end=${end}`, 'GNSS变形监测报告.docx');
+            }}
+          >
+            GNSS 变形报表
+          </Button>
+        </Space>
+        <Typography.Paragraph type="secondary" style={{ margin: 0 }}>
+          单对象报告含测站信息、观测统计、过程线、预警记录、蓄量快照与签署；组合报告含对象清单、统一时间轴采样表与逐对象章节；GNSS 变形报表按监测网出三分量与合位移统计。
+        </Typography.Paragraph>
+      </Card>
 
       <Card
         className="section-row"

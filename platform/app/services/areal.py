@@ -20,8 +20,8 @@ from sqlalchemy.orm import Session
 from ..config import platform_now
 from ..models import Measurement, Site, Station
 
-NOTE = "面雨量为站点雨量估算值；站点稀疏时只能反映趋势，不是专业洪水预报成果。"
-GRID_NOTE = "空间分布按站点累计雨量反距离加权插值，仅示意站点间差异，不是雷达回波或等值线产品。"
+NOTE = "面雨量为站点雨量估算值；站点稀疏时只能反映趋势。"
+GRID_NOTE = "空间分布按站点累计雨量反距离加权插值。"
 METHOD_LABELS = {"arithmetic": "算术平均", "thiessen": "泰森多边形"}
 
 

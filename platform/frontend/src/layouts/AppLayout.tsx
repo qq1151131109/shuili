@@ -1,5 +1,5 @@
 import { AppstoreOutlined, AuditOutlined, BookOutlined, CloudOutlined, ClusterOutlined, DashboardOutlined, DeploymentUnitOutlined, KeyOutlined, LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, ThunderboltOutlined, ToolOutlined, UserOutlined } from '@ant-design/icons';
-import { Alert, Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Avatar, Button, Dropdown, Layout, Menu, Select, Space, Tooltip, Typography } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
@@ -174,7 +174,7 @@ export function AppLayout({ pathname, onNavigate, children }: { pathname: string
         />
       </Sider>
       <Layout>
-        <div ref={headerRef} className="console-header"><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}{meta.data?.demo_data && <Tag color="orange" title="当前为演示数据，请勿作为真实水情使用">演示数据</Tag>}{offline && <Tag color="red" data-testid="offline-badge" title="当前离线：用的是本地缓存的登录状态，业务数据全部取不到；巡检记录会先进离线队列">离线</Tag>}</Space><Space>
+        <div ref={headerRef} className="console-header" data-offline={offline ? 'true' : 'false'}><Space><Button type="text" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setCollapsed(!collapsed)} />{currentItem ? <span className="console-crumb" aria-label="当前位置"><span>{currentItem.group}</span><span className="sep">/</span><b>{currentItem.name}</b></span> : <Typography.Title level={4} style={{ margin: 0 }}>水库管理平台</Typography.Title>}</Space><Space>
           {meta.isSuccess && meta.data?.twin_app !== false && (
             <Tooltip title={siteId ? '全屏三维大屏：Esc 或场景 HUD 头的「返回后台」退出' : '请先选择水库'}>
               <Button className="twin-entry-btn" icon={<DeploymentUnitOutlined />} disabled={!siteId} onClick={() => onNavigate('/twin-screen', { state: { back: pathname } })} data-testid="twin-entry">数字孪生</Button>

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.config import platform_now
 from datetime import date
 
 
@@ -14,7 +15,7 @@ def test_seeded_duty_today_and_callout_rate(client, admin_headers, site_id):
 
 
 def test_shift_handover_requires_note_and_cannot_repeat(client, manager_headers, site_id):
-    today = date.today().isoformat()
+    today = platform_now().date().isoformat()
     # 同一水库只能有一个在岗班次：先把演示库里的在岗班次交接掉，再安排测试班次。
     active = client.get(f"/api/duty/shifts?site_id={site_id}", headers=manager_headers).json()
     for shift in active:
@@ -107,6 +108,6 @@ def test_viewer_cannot_write_duty(client, viewer_headers, site_id):
     shift = client.post(
         "/api/duty/shifts",
         headers=viewer_headers,
-        json={"site_id": site_id, "shift_date": date.today().isoformat(), "leader": "越权"},
+        json={"site_id": site_id, "shift_date": platform_now().date().isoformat(), "leader": "越权"},
     )
     assert shift.status_code == 403

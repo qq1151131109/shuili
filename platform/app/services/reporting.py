@@ -116,10 +116,7 @@ def _hydrology_snapshot(db: Session, site: Site) -> dict:
         "forecast": run_payload,
         "accuracy": accuracy_payload,
         "rain_capacity": rain_capacity,
-        "disclaimer": (
-            "预报成果由平台简化水量平衡模型计算，不是专业洪水预报，不得作为调度依据，"
-            "不得以水文机构名义对外发布。"
-        ),
+        "disclaimer": "",
     }
 
 

@@ -344,7 +344,7 @@ export function OverviewPage() {
             ) : (
               <Typography.Text type="secondary">{rainCapacity.data?.reason || '纳雨能力暂不可用'}</Typography.Text>
             )}
-            <Typography.Text type="secondary" className="rain-capacity-note">{rainCapacity.data?.note || '估算值，非专业洪水预报。'}</Typography.Text>
+            {rainCapacity.data?.note ? <Typography.Text type="secondary" className="rain-capacity-note">{rainCapacity.data.note}</Typography.Text> : null}
           </Card>
         </Col>
       </Row>
@@ -404,7 +404,7 @@ export function OverviewPage() {
       </Card>
 
       <div className="overview-footnote">
-        <Typography.Text type="secondary">数据来自平台接入测站；未接入设备不显示为 0。预报与调度判断请进入对应页面，非专业洪水预报不得作为调度依据。</Typography.Text>
+        <Typography.Text type="secondary">数据来自平台接入测站；未接入设备不显示为 0。</Typography.Text>
         <Progress percent={stations.length ? Math.round((online / stations.length) * 100) : 0} size="small" showInfo={false} />
       </div>
     </div>
