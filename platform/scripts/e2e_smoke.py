@@ -268,11 +268,12 @@ async def run_browser(base_url: str) -> dict:
         "--ignore-gpu-blocklist",
     ]
     async with async_playwright() as playwright:
+        headless = not bool(os.environ.get("DISPLAY"))
         try:
-            browser = await playwright.chromium.launch(headless=True, channel="chromium", args=launch_args)
+            browser = await playwright.chromium.launch(headless=headless, channel="chromium", args=launch_args)
         except Exception:
             # 本地未下载 Playwright 浏览器时，退回系统 Chrome；CI 仍用自带 Chromium
-            browser = await playwright.chromium.launch(headless=True, channel="chrome", args=launch_args)
+            browser = await playwright.chromium.launch(headless=headless, channel="chrome", args=launch_args)
         page = await browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
         page.on(
             "console",

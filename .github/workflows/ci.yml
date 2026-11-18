@@ -105,7 +105,7 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Browser smoke
         working-directory: platform
-        run: python scripts/e2e_smoke.py
+        run: xvfb-run -a python scripts/e2e_smoke.py
       - name: Browser failure screenshots
         if: failure()
         uses: actions/upload-artifact@v4
