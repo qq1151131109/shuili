@@ -70,18 +70,18 @@ async def run(base: str) -> None:
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=True)
+            browser = await playwright.chromium.launch(headless=True, channel="chromium")
         except Exception:
             browser = await playwright.chromium.launch(headless=True, channel="chrome")
         context = await browser.new_context(viewport={"width": 1440, "height": 900})
         page = await context.new_page()
         errors: list[str] = []
         page.on("pageerror", lambda exc: errors.append(f"pageerror: {exc}"))
-        await page.goto(base, wait_until="domcontentloaded")
+        await page.goto(f"{base}/#/inspection", wait_until="domcontentloaded")
         await page.locator('input[type="text"]').first.fill("inspector")
         await page.locator('input[type="password"]').fill("inspector123")
         await page.locator('form button[type="submit"]').click()
-        await page.wait_for_selector(".console-header, .twin-screen", timeout=20000)
+        await page.wait_for_selector(".console-header", timeout=20000)
         await page.wait_for_timeout(1200)
         await page.evaluate("() => navigator.serviceWorker.ready")
         await page.goto(f"{base}/#/inspection", wait_until="domcontentloaded")
